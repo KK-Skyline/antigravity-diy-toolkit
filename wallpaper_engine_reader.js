@@ -1,6 +1,6 @@
-const fs = require('fs');
 const path = require('path');
 const child_process = require('child_process');
+const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localAbsolutePath, localEntry, localFile, readLocalFile } = require('./core/wallpaper_paths');
 
 /**
  * 高鲁棒性 Steam 路径嗅探与 Wallpaper Engine 创意工坊壁纸发现引擎
@@ -18,9 +18,10 @@ function getSteamPathFromRegistry() {
 }
 
 function parseLibraryFolders(vdfPath) {
-    if (!fs.existsSync(vdfPath)) return [];
+    const vdf = localEntry(vdfPath, 'file');
+    if (!vdf) return [];
     try {
-        const text = fs.readFileSync(vdfPath, 'utf8');
+        const text = readLocalFile(vdf, 'utf8');
         const libs = [];
         let current = null;
         for (const line of text.split(/\r?\n/)) {
@@ -72,11 +73,10 @@ function getSteamRoots() {
 
 function findWallpaperEngineConfig() {
     const roots = getSteamRoots();
+    const directories = new Map();
     for (const root of roots) {
-        const cfgPath = path.join(root, 'steamapps', 'common', 'wallpaper_engine', 'config.json');
-        if (fs.existsSync(cfgPath)) {
-            return cfgPath.replace(/\\/g, '/');
-        }
+        const config = localFile(root, 'steamapps/common/wallpaper_engine/config.json', undefined, directories);
+        if (config) return config.path.replace(/\\/g, '/');
     }
     return null;
 }
@@ -94,99 +94,61 @@ function parseWallpaperDir(dir, monitorKey = 'Default', configPath = '') {
         fileSize: 0
     };
 
-    const projectPath = path.join(dir, 'project.json');
+    const directories = new Map();
+    const projectFile = localFile(dir, 'project.json', undefined, directories);
     let project = {};
-    if (fs.existsSync(projectPath)) {
+    if (projectFile) {
         try {
-            project = JSON.parse(fs.readFileSync(projectPath, 'utf8'));
-            if (project.title) result.title = project.title;
-        } catch (e) {}
-    }
-
-    // 1. 视频壁纸：直接播放原视频（原始分辨率、完整时长、原生帧率、硬件解码），
-    //    这里只记录视频路径，另外挑一张静态图作为加载完成前的占位封面
-    const projectFile = String(project.file || '').toLowerCase();
-    const isProjectVideo = projectFile.endsWith('.mp4') || projectFile.endsWith('.webm');
-    // 场景壁纸的主画面如果是嵌入视频，prepare_hd_wallpaper.py 会把它提取成 scene_video.mp4，同样按视频播放
-    const sceneVideo = path.join(dir, 'scene_video.mp4');
-    const videoPath = isProjectVideo ? path.join(dir, project.file) : (fs.existsSync(sceneVideo) ? sceneVideo : null);
-    if (videoPath && fs.existsSync(videoPath)) {
-        result.type = 'video';
-        result.videoPath = videoPath.replace(/\\/g, '/');
-        result.videoMime = videoPath.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
-        const posters = [
-            path.join(dir, 'preview_hd.jpg'),
-            path.join(dir, 'preview.jpg'),
-            path.join(dir, 'preview.png'),
-            project.preview ? path.join(dir, project.preview) : null,
-            path.join(dir, 'preview.gif')
-        ].filter(Boolean);
-        for (const p of posters) {
-            if (fs.existsSync(p)) {
-                result.mediaPath = p;
-                const ext = path.extname(p).toLowerCase();
-                result.mediaType = ext === '.gif' ? 'image/gif' : ext === '.png' ? 'image/png' : 'image/jpeg';
-                result.fileSize = fs.statSync(p).size;
-                break;
+            const metadata = JSON.parse(readLocalFile(projectFile, 'utf8'));
+            if (metadata && typeof metadata === 'object') project = metadata;
+            if (typeof project.title === 'string') result.title = project.title;
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) {
+                console.warn('[Wallpaper] Workshop metadata could not be read:', error.code || error.name);
             }
         }
-        return result;
     }
-    // project.json 声明是视频，但视频文件不存在（通常是创意工坊还没下载完）
-    if (projectFile.endsWith('.mp4') || projectFile.endsWith('.webm')) {
+
+    const isProjectVideo = typeof project.file === 'string' && /\.(mp4|webm)$/i.test(project.file);
+    const video = (isProjectVideo && localFile(dir, project.file, VIDEO_EXTENSIONS, directories))
+        || localFile(dir, 'scene_video.mp4', VIDEO_EXTENSIONS, directories);
+    if (video) {
+        result.type = 'video';
+        result.videoPath = video.path.replace(/\\/g, '/');
+        result.videoMime = path.extname(video.path).toLowerCase() === '.webm' ? 'video/webm' : 'video/mp4';
+    } else if (isProjectVideo) {
         result.videoMissing = true;
     }
 
-    // 2. 场景 / 图片壁纸的智能多级回退候选链：
-    // ① 高清超清动画帧 preview_animated.webp (1600x900 丝滑动态，清晰度与动感兼得)
-    // ② 高清重构原画 preview_hd.jpg / preview_hd.png (2560x1440 4K 超清)
-    // ③ preview.gif 动画帧
-    // ④ project.preview 指定的预览帧
-    // ⑤ 高清 preview.png / preview.jpg
-    const candidates = [
-        path.join(dir, 'preview_animated.webp'),
-        path.join(dir, 'preview_hd.jpg'),
-        path.join(dir, 'preview_hd.png'),
-        path.join(dir, 'preview.gif'),
-        project.preview ? path.join(dir, project.preview) : null,
-        path.join(dir, 'preview.png'),
-        path.join(dir, 'preview.jpg'),
-        path.join(dir, 'preview.jpeg')
-    ].filter(Boolean);
-
-    for (const cand of candidates) {
-        if (fs.existsSync(cand)) {
-            result.mediaPath = cand;
-            const ext = path.extname(cand).toLowerCase().replace('.', '');
-            if (ext === 'gif') {
-                result.type = 'gif';
-                result.mediaType = 'image/gif';
-            } else if (ext === 'webp') {
-                result.type = 'webp';
-                result.mediaType = 'image/webp';
-            } else if (ext === 'png') {
-                result.type = 'image';
-                result.mediaType = 'image/png';
-            } else {
-                result.type = 'image';
-                result.mediaType = 'image/jpeg';
-            }
-            result.fileSize = fs.statSync(cand).size;
-            return result;
-        }
+    const candidates = video
+        ? ['preview_hd.jpg', 'preview.jpg', 'preview.png', project.preview, 'preview.gif']
+        : ['preview_animated.webp', 'preview_hd.jpg', 'preview_hd.png', 'preview.gif', project.preview,
+            'preview.png', 'preview.jpg', 'preview.jpeg'];
+    for (const name of candidates) {
+        const media = localFile(dir, name, IMAGE_EXTENSIONS, directories);
+        if (!media) continue;
+        const ext = path.extname(media.path).toLowerCase();
+        const mediaKind = ext === '.gif' ? 'gif' : ext === '.webp' ? 'webp' : ext === '.png' ? 'png' : 'jpeg';
+        result.mediaPath = media.path;
+        result.mediaType = 'image/' + mediaKind;
+        result.fileSize = Number(media.stat.size);
+        if (!video && (mediaKind === 'gif' || mediaKind === 'webp')) result.type = mediaKind;
+        break;
     }
 
     return result;
 }
 
 function getWallpaperById(workshopId) {
-    if (!workshopId) return null;
+    if (!['string', 'number'].includes(typeof workshopId) || !/^\d{1,20}$/.test(String(workshopId))) return null;
     const roots = getSteamRoots();
+    const directories = new Map();
     for (const root of roots) {
-        const itemDir = path.join(root, 'steamapps', 'workshop', 'content', '431960', String(workshopId));
-        if (fs.existsSync(itemDir)) {
-            return parseWallpaperDir(itemDir, 'Workshop_' + workshopId);
-        }
+        const base = localAbsolutePath(root);
+        if (!base) continue;
+        const item = localEntry(path.join(base, 'steamapps', 'workshop', 'content', '431960', String(workshopId)),
+            'directory', directories);
+        if (item) return parseWallpaperDir(item.path, 'Workshop_' + workshopId);
     }
     return null;
 }
@@ -210,7 +172,9 @@ function getActiveWallpaper(customMonitor = null, targetWorkshopId = null) {
     }
 
     try {
-        const raw = fs.readFileSync(configPath, 'utf8');
+        const config = localEntry(configPath, 'file');
+        if (!config) return { error: '未找到本地壁纸配置' };
+        const raw = readLocalFile(config, 'utf8');
         const cfg = JSON.parse(raw);
         let selectedWallpapers = null;
 
@@ -239,19 +203,26 @@ function getActiveWallpaper(customMonitor = null, targetWorkshopId = null) {
             return { error: `显示器 [${monKey}] 未设置有效壁纸` };
         }
 
-        const filePath = selected.file.replace(/\\\\/g, '/');
-        const dir = path.dirname(filePath);
-        return parseWallpaperDir(dir, monKey, configPath);
+        const filePath = localAbsolutePath(selected.file);
+        const dir = filePath && localEntry(path.dirname(filePath), 'directory');
+        if (dir) return parseWallpaperDir(dir.path, monKey, configPath);
+        const fallback = getWallpaperById('3284620554');
+        return fallback && fallback.mediaPath ? fallback : { error: '未找到本地壁纸目录' };
     } catch (e) {
         const fallbackLevi = getWallpaperById('3284620554');
         if (fallbackLevi && fallbackLevi.mediaPath) return fallbackLevi;
-        return { error: '解析壁纸时出错: ' + e.message };
+        return { error: '解析壁纸时出错' };
     }
 }
 
 if (require.main === module) {
-    const res = getActiveWallpaper(null, '3284620554');
-    console.log(JSON.stringify(res, null, 2));
+    const result = getActiveWallpaper();
+    console.log(JSON.stringify({
+        type: result?.type || null,
+        hasPreview: Boolean(result?.mediaPath),
+        hasVideo: Boolean(result?.videoPath),
+        unavailable: Boolean(result?.error)
+    }, null, 2));
 }
 
 module.exports = {

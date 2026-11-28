@@ -9,6 +9,15 @@
   const v = document.getElementById('ag-wallpaper-video');
   const rain = document.getElementById('ag-rain-canvas');
   const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+  const safeNumber = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+  const videoStatus = v?.dataset?.hasSource !== undefined ? {
+    hasSource: v.dataset.hasSource === 'true', paused: v.dataset.paused === 'true',
+    t: +safeNumber(v.dataset.time).toFixed(1), duration: Math.round(safeNumber(v.dataset.duration)),
+    size: safeNumber(v.dataset.width) + 'x' + safeNumber(v.dataset.height), frames: safeNumber(v.dataset.frames),
+    dropped: safeNumber(v.dataset.dropped), error: null
+  } : v?.currentSrc !== undefined ? { hasSource: Boolean(v.currentSrc), paused: v.paused, t: +v.currentTime.toFixed(1),
+    duration: Math.round(v.duration || 0), size: v.videoWidth + 'x' + v.videoHeight, frames: q && q.totalVideoFrames,
+    dropped: q && q.droppedVideoFrames, error: v.error && v.error.code } : null;
   const bg = sel => {
     const el = document.querySelector(sel);
     return el ? getComputedStyle(el).backgroundColor : 'missing';
@@ -28,7 +37,7 @@
       composerCard: bg('.surface-composer-card')
     },
     staticWallpaper: i > 0 ? css.slice(i + 10, css.indexOf(';', i)) + ' ' + Math.round((css.indexOf('"', i + 5) - i) / 1024) + 'KB' : 'none',
-    video: v ? { src: v.currentSrc.slice(0, 40), paused: v.paused, t: +v.currentTime.toFixed(1), duration: Math.round(v.duration || 0), size: v.videoWidth + 'x' + v.videoHeight, frames: q && q.totalVideoFrames, dropped: q && q.droppedVideoFrames, error: v.error && v.error.code } : null,
+    video: videoStatus,
     rain: rain ? { connected: rain.isConnected, size: rain.width + 'x' + rain.height } : null,
     windowHidden: document.hidden,
     vars: {

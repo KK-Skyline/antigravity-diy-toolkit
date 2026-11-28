@@ -282,7 +282,7 @@ function runSandboxMode(inputAsar, sandboxRoot, modeConfig) {
 
         const syntaxTargets = ['preload.js', 'main.js', 'menu.js', 'tray.js', 'debugConsole.js', 'keybindings.js', 'updater.js', 'utils.js'];
         if (useWallpaper) syntaxTargets.push('agWallpaperVideo.js');
-        if (enable.includes('wallpaper-hub-launcher')) syntaxTargets.push('agWallpaperHubLauncher.js');
+        if (enable.includes('wallpaper-hub-launcher')) syntaxTargets.push('agWallpaperHubLauncher.js', 'agWallpaperHubSession.js');
         for (const rel of syntaxTargets) {
             const p = path.join(distDir, rel);
             if (fs.existsSync(p)) {
@@ -290,8 +290,8 @@ function runSandboxMode(inputAsar, sandboxRoot, modeConfig) {
                 result.checkedFiles.push(`dist/${rel}`);
             } else if (rel === 'agWallpaperVideo.js' && useWallpaper) {
                 throw new Error('Missing dist/agWallpaperVideo.js after wallpaper patchMain');
-            } else if (rel === 'agWallpaperHubLauncher.js') {
-                throw new Error('Missing dist/agWallpaperHubLauncher.js after launcher patchMain');
+            } else if (rel === 'agWallpaperHubLauncher.js' || rel === 'agWallpaperHubSession.js') {
+                throw new Error('Missing generated launcher module: ' + rel);
             }
         }
 
@@ -332,8 +332,8 @@ function runSandboxMode(inputAsar, sandboxRoot, modeConfig) {
             const idxLauncher = outPreloadText.indexOf('antigravity-hub-launcher-style');
             const dataUrlCount = outPreloadText.split(SYNTHETIC_DATA_URL).length - 1;
             result.assertions.layerOrder = idxBlue !== -1 && idxBlue < idxWe && idxWe < idxAcrylic && idxAcrylic < idxLauncher;
-            result.assertions.singleDataUrl = dataUrlCount === 1;
-            result.assertions.videoServerInjected = result.checkedFiles.includes('dist/agWallpaperVideo.js');
+            result.assertions.noBakedWallpaper = dataUrlCount === 0;
+            result.assertions.videoProtocolInjected = result.checkedFiles.includes('dist/agWallpaperVideo.js');
             const launcher = asar.extractFile(outAsar, path.join('dist', 'agWallpaperHubLauncher.js'));
             result.assertions.launcherPackaged = launcher.equals(snap('agWallpaperHubLauncher.js'));
             result.assertions.launcherMenu = readPatched('menu.js').includes('AG WALLPAPER HUB MENU START');

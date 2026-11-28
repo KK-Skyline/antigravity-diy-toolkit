@@ -98,13 +98,16 @@ module.exports = {
         const original = fs.readFileSync(mainPath, 'utf8');
         const loc = labels(ctx);
         const config = {
-            hubDir: ctx.rootDir,
-            nodeExec: process.execPath,
             openMode: ctx.pluginConfig.openMode,
             title: loc.title,
             ...(loc.messages ? { messages: loc.messages } : {})
         };
-        const moduleCode = "'use strict';\nmodule.exports = (" + registerWallpaperHub.toString() + ')(' + JSON.stringify(config) + ');\n';
+        const sessionFile = path.join(ctx.rootDir, 'core', 'hub_session.js');
+        fs.copyFileSync(sessionFile, path.join(ctx.distDir, 'agWallpaperHubSession.js'));
+        fs.copyFileSync(path.join(ctx.rootDir, 'core', 'wallpaper_state.js'), path.join(ctx.distDir, 'agWallpaperState.js'));
+        fs.copyFileSync(path.join(ctx.rootDir, 'core', 'file_identity.js'), path.join(ctx.distDir, 'file_identity.js'));
+        const moduleCode = "'use strict';\nmodule.exports = (" + registerWallpaperHub.toString() + ')(' +
+            JSON.stringify(config) + ", require('./agWallpaperHubSession'), require('./agWallpaperState'));\n";
         fs.writeFileSync(path.join(ctx.distDir, 'agWallpaperHubLauncher.js'), moduleCode, 'utf8');
         const load = "require('./agWallpaperHubLauncher')";
         if (!original.includes(load)) {

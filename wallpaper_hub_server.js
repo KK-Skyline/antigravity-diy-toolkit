@@ -2,13 +2,19 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const child_process = require('child_process');
+const { createHubAuth, getPrivateRuntimeDir, loadHubKey, requestHubTicket, createBrowserLaunchDocument,
+    clearBrowserLaunchDocuments } = require('./core/hub_session');
+const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES } = require('./core/wallpaper_state');
+const { probeInstallationDir, resolveResourcesDir } = require('./core/host_env');
 
-const weReader = require('./wallpaper_engine_reader');
+const { IMAGE_EXTENSIONS, localEntry, localFile, openLocalFile, readLocalFile, relativeMediaPath,
+    prepareLocalLookup } = require('./core/wallpaper_paths');
 
 const PORT = 3210;
 const HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 64 * 1024;
-const CFG_FILE = path.join(__dirname, 'wallpaper_config.json');
+const openBrowser = process.argv.includes('--open-browser') || Boolean(process.stdout.isTTY);
+const wallpaperState = createWallpaperState(getPrivateRuntimeDir());
 
 function sendJson(res, status, value) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -49,37 +55,48 @@ function readJsonBody(req) {
     });
 }
 
-const NUMBER_RANGES = {
-    opacity: [0.15, 1], blur: [0, 25], brightness: [50, 150],
-    contrast: [50, 160], saturate: [30, 180], darken: [0, 50]
-};
+function registeredInstallation(account, scope) {
+    const { resourcesDir } = account?.installations?.[scope] || {};
+    if (typeof resourcesDir !== 'string' || !path.isAbsolute(resourcesDir) ||
+        !fs.existsSync(path.join(resourcesDir, 'app.asar')) || installationKey(resourcesDir) !== scope) return null;
+    return wallpaperState.readInstallation(resourcesDir, account);
+}
 
-// 读取当前配置
-function readConfig() {
-    let cfg = {
-        enabled: true,
-        workshopId: "3284620554",
-        monitor: "Monitor0",
-        opacity: 0.68,
-        blur: 0,
-        brightness: 105,
-        contrast: 110,
-        saturate: 110,
-        darken: 18,
-        flipHorizontal: false,
-        caretColor: "#4f8cff"
-    };
-    if (fs.existsSync(CFG_FILE)) {
-        try { Object.assign(cfg, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); } catch(e) {}
+function selectDefaultTarget() {
+    try {
+        const account = wallpaperState.read();
+        let latest;
+        for (const scope of Object.keys(account?.installations || {})) {
+            const installation = registeredInstallation(account, scope);
+            if (installation && (!latest || (installation.updated || 0) > latest.updated)) {
+                latest = { scope, updated: installation.updated || 0 };
+            }
+        }
+        if (latest) return { scope: latest.scope };
+        const resources = resolveResourcesDir(probeInstallationDir());
+        if (resources) return { scope: installationKey(resources), bootstrap: true };
+    } catch (error) {
+        recordHubError('INSTALLATION_SELECT_FAILED', error);
     }
-    return cfg;
+    return null;
+}
+
+function readConfig(target) {
+    try {
+        const state = wallpaperState.read() || wallpaperState.readLegacy(__dirname) || {};
+        const current = target && registeredInstallation(state, target.scope);
+        return wallpaperSettings(current?.settings || (!target || target.bootstrap ? state : {}));
+    } catch (error) {
+        recordHubError('CONFIG_READ_FAILED', error);
+        return wallpaperSettings();
+    }
 }
 
 // 缓存壁纸列表
 let cachedWallpapers = null;
 let lastScanTime = 0;
 
-function scanWallpapers(force = false) {
+function scanWallpapers(force = false, directories = new Map()) {
     const now = Date.now();
     if (!force && cachedWallpapers && (now - lastScanTime < 15000)) {
         return cachedWallpapers;
@@ -94,65 +111,57 @@ function scanWallpapers(force = false) {
         'F:/SteamLibrary/steamapps/workshop/content/431960'
     ];
 
-    const currentCfg = readConfig();
     const map = new Map();
 
-    for (const baseDir of candidateDirs) {
-        if (!fs.existsSync(baseDir)) continue;
+    for (const root of candidateDirs) {
+        const base = localEntry(root, 'directory', directories);
+        if (!base) continue;
+        let items;
         try {
-            const items = fs.readdirSync(baseDir);
-            for (const id of items) {
-                if (!/^\d{1,20}$/.test(id)) continue;
-                if (map.has(id)) continue;
-                const itemDir = path.join(baseDir, id);
+            items = fs.readdirSync(base.path, { withFileTypes: true });
+        } catch (error) {
+            console.warn('[Hub] Workshop library could not be read:', error.code || error.name);
+            continue;
+        }
+        directories.set(base.path, items);
+        for (const entry of items) {
+            const id = entry.name;
+            if (!entry.isDirectory() || !/^\d{1,20}$/.test(id) || map.has(id)) continue;
+            const item = localEntry(path.join(base.path, id), 'directory', directories);
+            if (!item) continue;
+
+            const itemDirectories = new Map(directories);
+            const manifest = localFile(item.path, 'project.json', undefined, itemDirectories);
+            let metadata = {};
+            if (manifest) {
                 try {
-                    const stat = fs.lstatSync(itemDir);
-                    if (!stat.isDirectory()) continue;
-                    
-                    const projectPath = path.join(itemDir, 'project.json');
-                    let title = 'Wallpaper ' + id;
-                    let type = 'scene';
-                    let preview = null;
-                    let desc = '';
-                    let tags = [];
-
-                    if (fs.existsSync(projectPath)) {
-                        try {
-                            const p = JSON.parse(fs.readFileSync(projectPath, 'utf8'));
-                            if (p.title) title = p.title;
-                            if (p.type) type = p.type.toLowerCase();
-                            if (p.preview) preview = p.preview;
-                            if (p.description) desc = p.description;
-                            if (p.tags) tags = Array.isArray(p.tags) ? p.tags : [p.tags];
-                        } catch(e) {}
+                    const value = JSON.parse(readLocalFile(manifest, 'utf8'));
+                    if (value && typeof value === 'object') metadata = value;
+                } catch (error) {
+                    if (!(error instanceof SyntaxError)) {
+                        console.warn('[Hub] Workshop metadata could not be read:', error.code || error.name);
                     }
-
-                    // 检查是否有可用预览文件
-                    const hasAnimated = fs.existsSync(path.join(itemDir, 'preview_animated.webp'));
-                    const hasGif = fs.existsSync(path.join(itemDir, 'preview.gif'));
-                    const hasPreview = fs.existsSync(path.join(itemDir, preview || 'preview.jpg')) ||
-                                      fs.existsSync(path.join(itemDir, 'preview.jpg')) ||
-                                      fs.existsSync(path.join(itemDir, 'preview.png')) ||
-                                      hasGif || hasAnimated;
-
-                    map.set(id, {
-                        id,
-                        title,
-                        type,
-                        previewFile: preview || 'preview.jpg',
-                        hasAnimated,
-                        hasGif,
-                        hasPreview,
-                        tags,
-                        desc: desc.substring(0, 300),
-                        dir: itemDir.replace(/\\/g, '/'),
-                        baseDir,
-                        mtime: stat.mtimeMs,
-                        isActive: String(id) === String(currentCfg.workshopId)
-                    });
-                } catch(e) {}
+                }
             }
-        } catch(e) {}
+            const customPreview = relativeMediaPath(metadata.preview);
+            const preview = getBestPreviewFile(item.path, customPreview, itemDirectories);
+            map.set(id, {
+                id,
+                title: typeof metadata.title === 'string' ? metadata.title : 'Wallpaper ' + id,
+                type: typeof metadata.type === 'string' ? metadata.type.toLowerCase() : 'scene',
+                previewFile: preview ? path.relative(item.path, preview.path).replace(/\\/g, '/') : 'preview.jpg',
+                hasAnimated: Boolean(localFile(item.path, 'preview_animated.webp', IMAGE_EXTENSIONS, itemDirectories)),
+                hasGif: Boolean(localFile(item.path, 'preview.gif', IMAGE_EXTENSIONS, itemDirectories)),
+                hasPreview: Boolean(preview),
+                tags: Array.isArray(metadata.tags) ? metadata.tags.filter(tag => typeof tag === 'string')
+                    : typeof metadata.tags === 'string' ? [metadata.tags] : [],
+                desc: typeof metadata.description === 'string' ? metadata.description.slice(0, 300) : '',
+                dir: item.path,
+                baseDir: base.path,
+                customPreview,
+                mtime: Number(item.stat.mtimeMs),
+            });
+        }
     }
 
     cachedWallpapers = Array.from(map.values()).sort((a, b) => b.mtime - a.mtime);
@@ -161,32 +170,93 @@ function scanWallpapers(force = false) {
 }
 
 // 寻找壁纸目录下的最佳预览图
-function getBestPreviewFile(itemDir) {
-    const candidates = [
-        'preview_animated.webp',
-        'preview_hd.jpg',
-        'preview_hd.png',
-        'preview.gif',
-        'preview.jpg',
-        'preview.png',
-        'preview.jpeg'
-    ];
-    for (const c of candidates) {
-        const full = path.join(itemDir, c);
-        if (fs.existsSync(full)) return full;
+function getBestPreviewFile(itemDir, customPreview, directories = new Map()) {
+    const candidates = ['preview_animated.webp', 'preview_hd.jpg', 'preview_hd.png', 'preview.gif',
+        'preview.jpg', 'preview.png', 'preview.jpeg', customPreview];
+    for (const name of candidates) {
+        const file = localFile(itemDir, name, IMAGE_EXTENSIONS, directories);
+        if (file) return file;
     }
     return null;
 }
 
+async function servePreview(id, res) {
+    const directories = await prepareLocalLookup();
+    if (res.destroyed) return;
+    const wp = scanWallpapers(false, directories).find(item => item.id === id);
+    const preview = wp && getBestPreviewFile(wp.dir, wp.customPreview, directories);
+    if (!preview) {
+        res.writeHead(404);
+        res.end(wp ? 'Preview not found' : 'Wallpaper not found');
+        return;
+    }
+    const mime = { '.webp': 'image/webp', '.gif': 'image/gif', '.png': 'image/png' };
+    const fd = openLocalFile(preview);
+    const stream = fs.createReadStream(null, { fd });
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    res.writeHead(200, { 'Content-Type': mime[path.extname(preview.path).toLowerCase()] || 'image/jpeg' });
+    stream.pipe(res);
+}
+
+function publicConfig(target) {
+    const config = readConfig(target);
+    const workshopId = typeof config.workshopId === 'string' && /^\d{1,20}$/.test(config.workshopId) ? config.workshopId : '0';
+    const settings = { enabled: config.enabled === true, workshopId };
+    for (const [name, [min, max]] of Object.entries(NUMBER_RANGES)) {
+        const value = config[name];
+        if (typeof value === 'number' && value >= min && value <= max) settings[name] = value;
+    }
+    if (typeof config.flipHorizontal === 'boolean') settings.flipHorizontal = config.flipHorizontal;
+    return settings;
+}
+
+function recordHubError(operation, error) {
+    const code = error?.code || error?.name;
+    console.error('[Hub]', operation, typeof code === 'number' || /^[A-Z][A-Z0-9_]{0,47}$/.test(code) ? code : 'FAILED');
+}
+
+function handleAuthRoute(req, res, route, origin, auth) {
+    const nonce = req.headers['x-hub-nonce'];
+    if (route === '/_hub/challenge' && req.method === 'GET') {
+        const challenge = auth.challenge(origin, nonce);
+        sendJson(res, challenge ? 200 : 400, challenge || { code: 'INVALID_CHALLENGE' });
+        return;
+    }
+    if (route === '/_hub/launch' && req.method === 'POST') {
+        const grant = auth.launch(origin, nonce, Number(req.headers['x-hub-expires']), req.headers['x-hub-proof'],
+            req.headers['x-hub-installation']);
+        sendJson(res, grant ? 200 : 401, grant || { code: 'INVALID_LAUNCH' });
+        return;
+    }
+    if (route === '/_hub/session' && req.method === 'POST') {
+        if (req.headers.origin !== origin) {
+            sendJson(res, 403, { code: 'INVALID_ORIGIN' });
+            return;
+        }
+        const header = req.headers['authorization'];
+        const ticket = typeof header === 'string' && /^Bearer ([0-9a-f]{64})$/.exec(header);
+        const session = ticket && auth.exchange(origin, ticket[1]);
+        if (session) removeLaunchDocuments(ticket[1]);
+        sendJson(res, session ? 200 : 401, session ? { session } : { code: 'INVALID_TICKET' });
+        return;
+    }
+    sendJson(res, 404, { code: 'NOT_FOUND' });
+}
+
 // HTTP 服务器
 let applyInFlight = false;
+let auth;
+let key;
 const server = http.createServer((req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader('X-Frame-Options', 'DENY');
-    const allowedHosts = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`]);
-    const allowedOrigins = new Set([`http://${HOST}:${PORT}`, `http://localhost:${PORT}`]);
-    if (!allowedHosts.has(req.headers.host) ||
-        (req.headers.origin && !allowedOrigins.has(req.headers.origin))) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const allowedHosts = [HOST + ':' + PORT, 'localhost:' + PORT];
+    const origin = 'http://' + req.headers.host;
+    if (!allowedHosts.includes(req.headers.host) ||
+        (req.headers.origin !== undefined && req.headers.origin !== origin)) {
         res.writeHead(403);
         res.end();
         return;
@@ -194,14 +264,30 @@ const server = http.createServer((req, res) => {
     let requestUrl;
     try { requestUrl = new URL(req.url, `http://${req.headers.host}`); }
     catch (error) { res.writeHead(400); res.end(); return; }
-    if (!allowedOrigins.has(requestUrl.origin)) { res.writeHead(403); res.end(); return; }
+    if (requestUrl.origin !== origin) { res.writeHead(403); res.end(); return; }
     const pathname = requestUrl.pathname;
+    if (pathname.startsWith('/_hub/')) {
+        res.setHeader('Cache-Control', 'no-store');
+        handleAuthRoute(req, res, pathname, origin, auth);
+        return;
+    }
+    let target;
+    if (pathname.startsWith('/api/')) {
+        res.setHeader('Cache-Control', 'no-store');
+        const session = auth.authorizedSession(origin, req.headers.authorization);
+        if (req.method !== 'OPTIONS' && !session) {
+            sendJson(res, 401, { code: 'HUB_SESSION_REQUIRED', error: '请从本机启动入口重新打开壁纸库。' });
+            return;
+        }
+        target = session?.target;
+    }
 
     // 1. 获取壁纸列表 API
-    if (pathname === '/api/wallpapers') {
+    if (pathname === '/api/wallpapers' && req.method === 'GET') {
         const list = scanWallpapers(requestUrl.searchParams.get('refresh') === '1');
-        const cfg = readConfig();
-        const result = list.map(({ dir, baseDir, ...item }) => ({ ...item, isActive: item.id === String(cfg.workshopId) }));
+        const cfg = publicConfig(target);
+        const result = list.map(({ id, title, type, hasAnimated, hasPreview }) =>
+            ({ id, title, type, hasAnimated, hasPreview, isActive: id === cfg.workshopId }));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({
             count: result.length,
@@ -212,41 +298,19 @@ const server = http.createServer((req, res) => {
     }
 
     // 2. 获取壁纸预览图 API
-    if (pathname.startsWith('/api/preview/')) {
-        const id = pathname.replace('/api/preview/', '').split('/')[0];
-        const list = scanWallpapers();
-        const wp = list.find(w => w.id === id);
-        if (!wp) {
-            res.writeHead(404);
-            res.end('Wallpaper not found');
-            return;
-        }
-
-        const previewPath = getBestPreviewFile(wp.dir);
-        if (!previewPath || !fs.existsSync(previewPath)) {
-            res.writeHead(404);
-            res.end('Preview not found');
-            return;
-        }
-
-        const ext = path.extname(previewPath).toLowerCase();
-        let mime = 'image/jpeg';
-        if (ext === '.webp') mime = 'image/webp';
-        else if (ext === '.gif') mime = 'image/gif';
-        else if (ext === '.png') mime = 'image/png';
-
-        res.writeHead(200, {
-            'Content-Type': mime,
-            'Cache-Control': 'public, max-age=86400'
+    if (/^\/api\/preview\/\d{1,20}$/.test(pathname) && req.method === 'GET') {
+        const id = pathname.slice('/api/preview/'.length);
+        servePreview(id, res).catch(error => {
+            recordHubError('PREVIEW_READ_FAILED', error);
+            if (res.headersSent || res.destroyed) res.destroy();
+            else { res.writeHead(404); res.end('Preview not found'); }
         });
-        fs.createReadStream(previewPath).pipe(res);
         return;
     }
 
     // 3. 获取当前配置 API
-    if (pathname === '/api/config') {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(readConfig()));
+    if (pathname === '/api/config' && req.method === 'GET') {
+        sendJson(res, 200, publicConfig(target));
         return;
     }
 
@@ -255,6 +319,12 @@ const server = http.createServer((req, res) => {
         readJsonBody(req).then(data => {
             let validated = false;
             let ownsApplyLock = false;
+            let requestId;
+            const removeRequest = () => {
+                if (!requestId) return;
+                try { wallpaperState.removeRequest(requestId); }
+                catch (error) { recordHubError('CONFIG_REQUEST_CLEANUP_FAILED', error); }
+            };
             try {
                 for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {
                     if (data[key] !== undefined &&
@@ -271,6 +341,10 @@ const server = http.createServer((req, res) => {
                     throw new Error('Invalid workshopId');
                 }
                 validated = true;
+                if (!target) {
+                    sendJson(res, 409, { success: false, code: 'INSTALLATION_REQUIRED', error: '请安装客户端后重新打开壁纸库。' });
+                    return;
+                }
                 if (applyInFlight) {
                     sendJson(res, 409, { success: false, code: 'APPLY_BUSY', error: '已有应用任务正在执行。' });
                     return;
@@ -284,40 +358,39 @@ const server = http.createServer((req, res) => {
 
                 // 执行注入打包引擎
                 const scriptPath = path.join(__dirname, 'localization_engine.js');
-                const args = [scriptPath, '--wallpaper', '--hub-config', JSON.stringify(patch)];
+                requestId = wallpaperState.createRequest({ ...target, config: patch });
+                const args = [scriptPath, '--wallpaper', '--hub-config-request', requestId];
                 args.push(data.autoRestart ? '--close-app' : '--no-kill');
-                console.log('[Hub] 正在执行应用指令:', process.execPath, args);
                 
-                child_process.execFile(process.execPath, args, { cwd: __dirname, windowsHide: true, shell: false }, (err, stdout, stderr) => {
+                child_process.execFile(process.execPath, args, { cwd: __dirname, windowsHide: true, shell: false }, (err, _stdout, stderr) => {
+                    removeRequest();
                     applyInFlight = false;
                     if (err) {
-                        console.error('[Hub] 应用壁纸失败:', stderr || err.message);
+                        recordHubError('APPLY_FAILED', err);
                         const busy = err.code === 75 && /(?:^|\n)(?:\[错误\] )?ASAR_BUSY:?(?:\s|$)/.test(stderr || '');
                         sendJson(res, busy ? 409 : 500, busy
                             ? { success: false, code: 'APPLY_BUSY', error: '已有应用任务正在执行。' }
                             : { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
                         return;
                     }
-                    console.log('[Hub] 壁纸应用成功，输出:\n', stdout);
-                    // 引擎的警告走 stderr（如「只有低清预览，改用上一张壁纸」），必须带给网页，否则会显示成功却没换
-                    const warnings = String(stderr || '').split(/\r?\n/)
-                        .filter(line => line.includes('[壁纸引擎]'))
-                        .map(line => line.replace(/^.*?\[壁纸引擎\]\s*/, '').trim());
-                    if (warnings.length) console.warn('[Hub] 引擎警告:\n ' + warnings.join('\n '));
+                    const substituted = String(stderr || '').split(/\r?\n/).some(
+                        line => line.includes('[壁纸引擎]') && /继续使用上一张|本次不使用/.test(line));
+                    const warnings = substituted ? ['所选壁纸的素材暂不可用。'] : [];
 
                     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
                     res.end(JSON.stringify({
                         success: true,
                         restarting: !!data.autoRestart,
                         warnings,
-                        substituted: warnings.some(w => w.includes('继续使用上一张') || w.includes('本次不使用')),
+                        substituted,
                         message: '壁纸应用成功！' + (data.autoRestart ? ' 客户端正在自动重启...' : ' 请手动重启客户端以生效。'),
                         workshopId: id
                     }));
                 });
             } catch(e) {
+                removeRequest();
                 if (ownsApplyLock) applyInFlight = false;
-                console.error('[Hub] 应用请求失败:', e);
+                if (validated) recordHubError('APPLY_FAILED', e);
                 sendJson(res, validated ? 500 : 400, validated
                     ? { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' }
                     : { success: false, code: 'INVALID_REQUEST', error: '请求参数无效。' });
@@ -342,17 +415,16 @@ const server = http.createServer((req, res) => {
                     sendJson(res, 400, { success: false, code: 'INVALID_REQUEST', error: '未找到壁纸。' });
                     return;
                 }
-                const base = fs.realpathSync(wp.baseDir);
-                const dir = fs.realpathSync(wp.dir);
-                if (path.dirname(dir) !== base || !fs.statSync(dir).isDirectory()) throw new Error('Invalid wallpaper directory');
-                const child = child_process.spawn('explorer.exe', [dir], { shell: false, detached: true, stdio: 'ignore' });
+                const dir = localEntry(wp.dir, 'directory');
+                if (!dir || path.dirname(dir.path) !== wp.baseDir) throw new Error('Invalid wallpaper directory');
+                const child = child_process.spawn('explorer.exe', [dir.path], { shell: false, detached: true, stdio: 'ignore' });
                 child.once('spawn', () => { child.unref(); sendJson(res, 200, { success: true }); });
                 child.once('error', e => {
-                    console.error('[Hub] 打开壁纸目录失败:', e);
+                    recordHubError('OPEN_FOLDER_FAILED', e);
                     sendJson(res, 500, { success: false, code: 'OPEN_FOLDER_FAILED', error: '无法打开壁纸目录。' });
                 });
             } catch(e) {
-                console.error('[Hub] 打开壁纸目录失败:', e);
+                recordHubError('OPEN_FOLDER_FAILED', e);
                 sendJson(res, 500, { success: false, code: 'OPEN_FOLDER_FAILED', error: '无法打开壁纸目录。' });
             }
         }).catch(e => {
@@ -376,7 +448,7 @@ const server = http.createServer((req, res) => {
 
     // 6. 默认页面：主交互式 Web 控制台
     if (pathname === '/' || pathname === '/index.html') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(renderDashboardHtml());
         return;
     }
@@ -541,7 +613,7 @@ function renderDashboardHtml() {
     <div class="flex-1 overflow-y-auto p-5 space-y-5">
       <!-- 预览大卡片 -->
       <div class="relative rounded-2xl overflow-hidden aspect-video bg-black/40 border border-cardBorder group shadow-inner">
-        <img id="drawerPreviewImg" src="" class="w-full h-full object-cover transition-all duration-150" />
+        <img id="drawerPreviewImg" class="w-full h-full object-cover transition-all duration-150" />
         <div id="drawerMask" class="absolute inset-0 pointer-events-none transition-all"></div>
         <div class="absolute bottom-2 left-2 right-2 p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 flex items-center justify-between text-xs text-white">
           <span id="drawerTitle" class="font-medium truncate mr-2"></span>
@@ -627,7 +699,7 @@ function renderDashboardHtml() {
 
         <div class="flex items-center justify-between text-xs text-slate-400 px-1 pt-1">
           <button data-action="open-folder" class="hover:text-slate-200 transition underline">打开壁纸本地目录</button>
-          <a id="steamLink" href="#" target="_blank" class="hover:text-blue-400 transition flex items-center gap-1">
+          <a id="steamLink" href="#" target="_blank" rel="noopener noreferrer" class="hover:text-blue-400 transition flex items-center gap-1">
             <span>在 Steam 工坊中查看</span>
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
           </a>
@@ -644,18 +716,63 @@ function renderDashboardHtml() {
 </html>`;
 }
 
+async function openAuthenticatedBrowser() {
+    const origin = 'http://' + HOST + ':' + PORT;
+    const grant = await requestHubTicket(origin, key, Date.now() + 2000);
+    if (grant.status !== 'ready') {
+        throw Object.assign(new Error('Hub identity could not be verified'), { code: 'HUB_NOT_VERIFIED' });
+    }
+    const file = createBrowserLaunchDocument(origin, grant.ticket);
+    const program = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'rundll32.exe')
+        : process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open';
+    const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', file] : [file];
+    try {
+        await new Promise((resolve, reject) => {
+            const child = child_process.spawn(program, args, { shell: false, detached: true, stdio: 'ignore', windowsHide: true });
+            child.once('error', reject);
+            child.once('spawn', () => { child.unref(); resolve(); });
+        });
+    } catch (error) {
+        removeLaunchDocuments(grant.ticket);
+        throw error;
+    }
+}
+
+function removeLaunchDocuments(ticket) {
+    try { clearBrowserLaunchDocuments(ticket); }
+    catch (error) { recordHubError('HUB_BROWSER_CLEANUP_FAILED', error); }
+}
+
+function openBrowserOnRequest() {
+    openAuthenticatedBrowser().catch(error => {
+        recordHubError('HUB_BROWSER_OPEN_FAILED', error);
+        process.exitCode = 1;
+    });
+}
+
 server.on('error', error => {
+    if (error.code === 'EADDRINUSE' && openBrowser) {
+        openBrowserOnRequest();
+        return;
+    }
     if (error.code === 'EADDRINUSE') {
-        console.error(`[错误] 端口 ${HOST}:${PORT} 已被占用，请关闭已有 Hub 实例。`);
+        console.error('[错误] 端口 ' + HOST + ':' + PORT + ' 已被占用，请关闭已有 Hub 实例。');
     } else {
-        console.error('[错误] Hub 启动失败:', error);
+        recordHubError('HUB_START_FAILED', error);
     }
     process.exitCode = 1;
 });
 
-server.listen(PORT, HOST, () => {
-    console.log(`====================================================`);
-    console.log(`  Antigravity 壁纸控制中心已启动！`);
-    console.log(`  访问地址: http://${HOST}:${PORT}`);
-    console.log(`====================================================`);
-});
+try {
+    key = loadHubKey({ create: true });
+    auth = createHubAuth(key, selectDefaultTarget);
+    server.listen(PORT, HOST, () => {
+        removeLaunchDocuments();
+        setInterval(removeLaunchDocuments, 30_000).unref();
+        console.log('Antigravity 壁纸控制中心已启动: http://' + HOST + ':' + PORT);
+        if (openBrowser) openBrowserOnRequest();
+    });
+} catch (error) {
+    recordHubError('HUB_START_FAILED', error);
+    process.exitCode = 1;
+}

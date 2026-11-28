@@ -16,7 +16,6 @@ const injector = require('../core/injector');
 const launcher = 'wallpaper-hub-launcher';
 const moduleName = 'agWallpaperHubLauncher.js';
 const channel = 'antigravity:open-wallpaper-hub';
-const hubUrl = 'http://127.0.0.1:3210';
 const menuSource = 'const electron_1 = require("electron");\n' +
     'module.exports = function(menu) {\n    electron_1.Menu.setApplicationMenu(menu);\n};\n';
 const styleId = 'antigravity-hub-launcher-style';
@@ -366,6 +365,9 @@ function testRendererPositioning() {
 
 async function testMainProcess() {
     const hubDir = path.join(tmp, 'hub');
+    const hubSession = require('../core/hub_session.js');
+    const key = require('node:crypto').randomBytes(32);
+    const serverAuth = hubSession.createHubAuth(key);
     const validConfig = JSON.stringify({ enabled: true, workshopId: '123', opacity: 0.68, blur: 0 });
     fs.mkdirSync(hubDir);
     fs.writeFileSync(path.join(hubDir, 'hub.js'), 'original hub asset');
@@ -381,14 +383,52 @@ async function testMainProcess() {
             req.once('close', () => { state = 'ready'; });
             return;
         }
-        if (req.url === '/api/config') {
-            res.end(state === 'ready' ? validConfig : '{}');
+        if (state === 'foreign') {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(validConfig);
             return;
         }
-        res.end('unrelated');
+        const requestOrigin = 'http://' + req.headers.host;
+        const nonce = req.headers['x-hub-nonce'];
+        const response = req.url === '/_hub/challenge'
+            ? serverAuth.challenge(requestOrigin, nonce)
+            : serverAuth.launch(requestOrigin, nonce, Number(req.headers['x-hub-expires']), req.headers['x-hub-proof'],
+                req.headers['x-hub-installation']);
+        res.writeHead(response ? 200 : 401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(response));
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    const hubOrigin = 'http://127.0.0.1:' + server.address().port;
+    const runtimeDirectory = path.join(tmp, 'launcher-profile');
+    fs.mkdirSync(path.join(runtimeDirectory, 'hub'), { recursive: true, mode: 0o700 });
+    const mockedSession = {
+        ...hubSession,
+        createBrowserLaunchDocument: (origin, ticket) => hubSession.createBrowserLaunchDocument(origin, ticket, runtimeDirectory),
+        clearBrowserLaunchDocuments: ticket => hubSession.clearBrowserLaunchDocuments(ticket, runtimeDirectory),
+        loadHubKey: () => key,
+        requestHubTicket(origin, identity, deadline, scope) {
+            assert.equal(origin, hubOrigin);
+            assert.equal(scope, 'a'.repeat(64));
+            if (state === 'offline') return Promise.resolve({ status: 'offline' });
+            return hubSession.requestHubTicket(origin, identity, deadline, scope);
+        }
+    };
+    const isLaunchUrl = target => {
+        const full = new URL(target);
+        return full.origin === hubOrigin && full.pathname === '/' &&
+            full.search === '' && /^#launch=[a-f0-9]{64}$/.test(full.hash);
+    };
+    const isLaunchFile = target => {
+        assert.equal(path.dirname(target), path.join(runtimeDirectory, 'hub', 'launch'));
+        let launched;
+        const document = fs.readFileSync(target, 'utf8');
+        vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(document)[1], {
+            location: { replace: url => { launched = url; } }
+        });
+        assert.equal(target.includes(new URL(launched).hash.slice('#launch='.length)), false);
+        return isLaunchUrl(launched);
+    };
     let handler;
     let spawnCount = 0;
     let spawnError = false;
@@ -416,27 +456,16 @@ async function testMainProcess() {
     const electron = {
         BrowserWindow,
         ipcMain: { handle(name, fn) { assert.equal(name, channel); handler = fn; } },
-        shell: { async openExternal(url) { opened.push(url); } },
+        shell: { async openPath(file) { opened.push(file); return ''; } },
         dialog: { async showMessageBox(options) { dialogs.push(options); } }
     };
     function register(openMode) {
         const source = fs.readFileSync(path.join(rootDir, 'plugins', launcher, 'main.js'), 'utf8');
         const sandbox = {
-            module: {}, process, Buffer, AbortSignal, URL,
+            module: {}, process: { ...process, getuid: () => 1000 }, Buffer, AbortSignal, URL,
             console: { error: (...args) => loggedErrors.push(args.join(' ')), log() {}, warn() {} },
             require(id) {
                 if (id === 'electron') return electron;
-                if (id === 'node:http') return {
-                    get(url, options, callback) {
-                        assert.ok(url.startsWith(hubUrl + '/'));
-                        if (state !== 'offline') {
-                            return http.get(url.replace(hubUrl, 'http://127.0.0.1:' + server.address().port), options, callback);
-                        }
-                        const request = new EventEmitter();
-                        queueMicrotask(() => request.emit('error', Object.assign(new Error('offline'), { code: 'ECONNREFUSED' })));
-                        return request;
-                    }
-                };
                 if (id === 'node:child_process') return {
                     spawn(command, [entry], options) {
                         spawnCount++;
@@ -469,14 +498,17 @@ async function testMainProcess() {
             }
         };
         vm.runInNewContext(source, sandbox);
-        return sandbox.module.exports({ hubDir, nodeExec: process.execPath, openMode });
+        const runtime = { launcher: { hubDir, nodeExec: process.execPath } };
+        return sandbox.module.exports({ openMode, hubOrigin }, mockedSession, {
+            createWallpaperState: () => ({ readInstallation: () => runtime }), installationKey: () => 'a'.repeat(64)
+        });
     }
 
     try {
         const { openWallpaperHub } = register('browser');
         const senderFrame = {};
         const event = { senderFrame, sender: { mainFrame: senderFrame } };
-        assert.equal(handler(event, hubUrl).error, 'invalid_invocation');
+        assert.equal(handler(event, hubOrigin).error, 'invalid_invocation');
         assert.equal(handler({ ...event, senderFrame: {} }).error, 'invalid_invocation');
         const missing = await handler(event);
         assert.equal(missing.error, 'hub_script_missing');
@@ -484,11 +516,15 @@ async function testMainProcess() {
         fs.writeFileSync(script, '');
         const first = handler(event);
         assert.equal(openWallpaperHub(), first);
-        assert.equal((await first).ok, true);
+        const firstResult = await first;
+        assert.equal(firstResult.ok, true);
+        assert.equal(firstResult.url, hubOrigin);
         assert.equal(stalledProbes, 1, 'startup must recover from a probe deadline');
         assert.equal((await handler(event)).ok, true);
         assert.equal(spawnCount, 1);
-        assert.deepEqual(opened, [hubUrl, hubUrl]);
+        assert.equal(opened.length, 2);
+        assert.ok(opened.every(isLaunchFile));
+        assert.ok(opened[0] !== opened[1]);
 
         // Initial probe returning pending must retry and recover to ready
         state = 'starting';
@@ -504,6 +540,7 @@ async function testMainProcess() {
 
         state = 'foreign';
         assert.equal((await handler(event)).error, 'hub_port_in_use');
+        assert.equal(opened.length, 4, 'The matching public JSON must not open a window');
         assert.equal(spawnCount, 1);
         state = 'offline';
         spawnError = true;
@@ -524,22 +561,23 @@ async function testMainProcess() {
         }
         spawnStartsHub = false;
         assert.equal((await handler(event)).error, 'hub_start_timeout');
-        assert.deepEqual(opened, [hubUrl, hubUrl, hubUrl, hubUrl]);
+        assert.equal(opened.length, 4);
+        assert.ok(opened.every(isLaunchFile));
 
         state = 'ready';
         register('window');
         assert.equal((await handler(event)).mode, 'window');
-        assert.equal((await handler(event)).url, hubUrl);
+        assert.equal((await handler(event)).url, hubOrigin);
         assert.equal(windows.length, 1);
         const [win] = windows;
-        assert.equal(win.url, hubUrl);
+        assert.ok(isLaunchUrl(win.url));
         assert.equal(win.restored && win.focused, true);
         assert.equal(win.options.webPreferences.sandbox, true);
         assert.equal(win.options.webPreferences.contextIsolation, true);
         assert.equal(win.options.webPreferences.nodeIntegration, false);
         for (const type of ['will-navigate', 'will-redirect']) {
             for (const [url, allowed] of [
-                [hubUrl + '/?view=hub', true], ['http://localhost:3210/', true],
+                [hubOrigin + '/?view=hub', true], [hubOrigin.replace('127.0.0.1', 'localhost') + '/', false],
                 ['http://localhost:3211/', false], ['https://example.invalid/', false]
             ]) {
                 let denied = false;
@@ -547,7 +585,7 @@ async function testMainProcess() {
                 assert.equal(denied, !allowed);
             }
         }
-        for (const allowedUrl of ['http://127.0.0.1:3210/', 'http://localhost:3210/']) {
+        for (const allowedUrl of [hubOrigin + '/', hubOrigin + '/?view=hub']) {
             const res = win.openHandler({ url: allowedUrl });
             assert.equal(res.action, 'allow');
             assert.equal(res.overrideBrowserWindowOptions.webPreferences.sandbox, true);
@@ -591,12 +629,13 @@ async function testCli() {
     const runCli = (installDir, args) => execFileSync(process.execPath,
         ['--require', shim, path.join(toolkit, 'localization_engine.js'),
             '--install-dir', installDir, '--confirm-unverified-baseline', ...args],
-        { cwd: toolkit, env: { ...process.env, AG_BASELINE_STORE: path.join(tmp, 'store') } }
+        { cwd: toolkit, env: { ...process.env, AG_BASELINE_STORE: path.join(tmp, 'store'),
+            HOME: tmp, USERPROFILE: tmp, LOCALAPPDATA: tmp } }
     );
 
     const parseInjectedConfig = launcherMain => {
-        const match = launcherMain.match(/\)\(([\s\S]*)\);\s*$/);
-        assert.ok(match, 'agWallpaperHubLauncher.js must end with )(config);');
+        const match = launcherMain.match(/\)\(([\s\S]*), require\('\.\/agWallpaperHubSession'\), require\('\.\/agWallpaperState'\)\);\s*$/);
+        assert.ok(match, 'agWallpaperHubLauncher.js must load the packaged Hub session implementation.');
         return JSON.parse(match[1]);
     };
 
@@ -623,6 +662,12 @@ async function testCli() {
         const hasModule = asar.listPackage(appAsar).some(entry => entry.endsWith('/' + moduleName) ||
             entry.endsWith('\\' + moduleName));
         assert.equal(hasModule, button);
+        const sessionModule = asar.listPackage(appAsar).some(entry => /[/\\]agWallpaperHubSession\.js$/.test(entry));
+        assert.equal(sessionModule, button || args.includes('--wallpaper'));
+        if (sessionModule) {
+            assert.deepEqual(asar.extractFile(appAsar, 'dist/agWallpaperHubSession.js'),
+                fs.readFileSync(path.join(toolkit, 'core', 'hub_session.js')));
+        }
         const preload = asar.extractFile(appAsar, 'dist/preload.js').toString();
         const menu = asar.extractFile(appAsar, 'dist/menu.js').toString();
         assert.equal(preload.includes(styleId), button);

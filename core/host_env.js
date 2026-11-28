@@ -335,7 +335,41 @@ function ensureWritePermission(targetDir) {
     }
 }
 
+function wallpaperStateOwner() {
+    const uid = Number(process.env.SUDO_UID);
+    const gid = Number(process.env.SUDO_GID);
+    const user = process.env.SUDO_USER;
+    if (process.platform !== 'darwin' || process.getuid?.() !== 0 || !user) {
+        return { run: action => action() };
+    }
+    if (!Number.isSafeInteger(uid) || uid < 1 || !Number.isSafeInteger(gid) || gid < 1 || !/^[\w.-]+$/.test(user)) {
+        throw new Error('Invalid sudo account for wallpaper state');
+    }
+    const record = child_process.execFileSync('/usr/bin/dscl', ['.', '-read', '/Users/' + user,
+        'UniqueID', 'PrimaryGroupID', 'NFSHomeDirectory'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const home = /^NFSHomeDirectory: (\/[^\r\n]+)$/m.exec(record)?.[1];
+    if (!home || Number(/^UniqueID: (\d+)$/m.exec(record)?.[1]) !== uid ||
+        Number(/^PrimaryGroupID: (\d+)$/m.exec(record)?.[1]) !== gid) {
+        throw new Error('Cannot verify sudo account for wallpaper state');
+    }
+    return {
+        home, uid,
+        run(action) {
+            const originalGid = process.getegid();
+            process.setegid(gid);
+            try {
+                process.seteuid(uid);
+                return action();
+            } finally {
+                process.seteuid(0);
+                process.setegid(originalGid);
+            }
+        }
+    };
+}
+
 module.exports = {
+    wallpaperStateOwner,
     macClientPids,
     checkIfAppIsRunning,
     closeAntigravityProcesses,

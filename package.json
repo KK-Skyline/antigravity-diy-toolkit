@@ -12,7 +12,9 @@
     "test:maintenance": "node tools/harness_maintenance_regression.mjs",
     "test:adapt": "node tools/adapt_2_34_regression.mjs",
     "test:asar": "node asar_transaction_regression.mjs",
-    "test:security": "node security_regression.js"
+    "test:security": "node security_regression.js",
+    "test:desktop-wallpaper-privacy": "node --test tools/desktop_wallpaper_privacy_regression.mjs",
+    "test:workshop-privacy": "node --test tools/workshop_privacy_regression.mjs && python -B tools/workshop_privacy_regression.py"
   },
   "dependencies": {
     "@electron/asar": "4.3.1",

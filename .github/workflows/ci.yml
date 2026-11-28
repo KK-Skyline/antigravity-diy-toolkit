@@ -50,6 +50,12 @@ jobs:
       - name: Run Wallpaper Hub security regression
         run: node security_regression.js
 
+      - name: Run Workshop privacy regression
+        run: npm run test:workshop-privacy
+
+      - name: Run desktop wallpaper privacy regression
+        run: npm run test:desktop-wallpaper-privacy
+
       - name: Run plugin architecture regression
         run: node tools/plugin_architecture_regression.mjs
 

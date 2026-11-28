@@ -26,7 +26,7 @@ echo ========================================================
 echo  [√] Wallpaper Engine 动态壁纸与失重亚克力主题已注入完成！
 echo  - 适配 Antigravity 2.34+ Shell/Sheet 与悬浮岛毛玻璃设计
 echo  - 支持视频壁纸原画播放、场景壁纸合成与亮度自适应
-echo  - 配置文件: %~dp0wallpaper_config.json（可通过壁纸选择库调整）
+echo  - 配置文件: %LOCALAPPDATA%\antigravity2-cn\wallpaper\wallpaper_config.json（可通过壁纸选择库调整）
 echo ========================================================
 echo.
 echo 请【完全关闭并重新启动 Antigravity 客户端】以加载最新壁纸与汉化！

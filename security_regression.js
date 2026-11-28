@@ -4,12 +4,13 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const vm = require('node:vm');
 const { spawn } = require('child_process');
+const { requestHubTicket } = require('./core/hub_session');
+const { installationKey } = require('./core/wallpaper_state');
 
-const realConfig = path.join(__dirname, 'wallpaper_config.json');
 const hash = file => fs.existsSync(file)
     ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
-const realConfigBefore = hash(realConfig);
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-hub-test-'));
 const fixtureConfig = path.join(fixture, 'wallpaper_config.json');
 const calls = path.join(fixture, 'localizer.calls');
@@ -18,47 +19,90 @@ const failFlag = path.join(fixture, 'localizer.fail');
 const busyFlag = path.join(fixture, 'localizer.busy');
 const exit75Flag = path.join(fixture, 'localizer.exit75');
 const waitFlag = path.join(fixture, 'localizer.wait');
+const browserInvocation = path.join(fixture, 'browser.invocation');
 let server;
 let competingServer;
+let browserEntrypoint;
+let fixturePort;
+let fixtureSession;
+const runtimeBase = process.platform === 'win32' ? fixture
+    : process.platform === 'darwin' ? path.join(fixture, 'Library', 'Application Support')
+        : path.join(fixture, '.local', 'state');
+const fixtureKey = path.join(runtimeBase, 'antigravity2-cn', 'hub', 'identity.key');
+const privateConfig = path.join(runtimeBase, 'antigravity2-cn', 'wallpaper', 'wallpaper_config.json');
 
 function prepareFixture() {
     const wallpaperRoot = path.join(fixture, 'workshop');
     fs.mkdirSync(path.join(wallpaperRoot, '123'), { recursive: true });
+    fs.writeFileSync(path.join(wallpaperRoot, '123', 'preview.png'), 'synthetic thumbnail');
     const source = fs.readFileSync(path.join(__dirname, 'wallpaper_hub_server.js'), 'utf8');
     const roots = source.match(/const candidateDirs = \[[\s\S]*?\n    \];/g);
     assert.strictEqual(roots?.length, 1, 'Wallpaper root insertion point changed');
     fs.writeFileSync(path.join(fixture, 'wallpaper_hub_server.js'),
-        source.replace(roots[0], 'const candidateDirs = [' + JSON.stringify(wallpaperRoot) + '];'));
+        source.replace(roots[0], 'const candidateDirs = [' + JSON.stringify(wallpaperRoot) + '];')
+            .replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
+            .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
     for (const file of ['hub.css', 'hub.js']) fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
-    fs.writeFileSync(path.join(fixture, 'wallpaper_engine_reader.js'), 'module.exports = {};\n');
+    fs.mkdirSync(path.join(fixture, 'core'));
+    for (const f of ['wallpaper_paths.js', 'hub_session.js', 'wallpaper_state.js', 'file_identity.js']) {
+        fs.copyFileSync(path.join(__dirname, 'core', f), path.join(fixture, 'core', f));
+    }
+    const bootstrapResources = path.join(fixture, 'automatically-detected', 'resources');
+    fs.mkdirSync(bootstrapResources, { recursive: true });
+    fs.writeFileSync(path.join(bootstrapResources, 'app.asar'), 'synthetic installation');
+    fs.writeFileSync(path.join(fixture, 'core', 'host_env.js'),
+        'exports.probeInstallationDir = () => ' + JSON.stringify(path.dirname(bootstrapResources)) + ';\n' +
+        "exports.resolveResourcesDir = dir => dir && require('path').join(dir, 'resources');\n");
     fs.writeFileSync(path.join(fixture, 'localization_engine.js'), [
         "const fs = require('fs');",
         "if (fs.existsSync(process.env.HUB_STUB_BUSY)) { process.stderr.write('ASAR_BUSY\\n'); process.exit(75); }",
         "if (fs.existsSync(process.env.HUB_STUB_EXIT75)) process.exit(75);",
         "const args = process.argv.slice(2);",
-        "const configArg = args.indexOf('--hub-config');",
-        "if (configArg < 0) throw new Error('Missing locked Hub config');",
+        "const configArg = args.indexOf('--hub-config-request');",
+        "if (configArg < 0 || !/^[a-f0-9]{64}$/.test(args[configArg + 1]) || args.some(arg => arg.includes('workshopId'))) throw new Error('Expected an opaque Hub request');",
         "const invocation = JSON.stringify(args.filter((_, i) => i !== configArg && i !== configArg + 1)) + '\\n';",
         "if (fs.existsSync(process.env.HUB_STUB_FAIL)) {",
         "    fs.appendFileSync(process.env.HUB_STUB_CALLS, invocation);",
         "    process.stderr.write('PRIVATE_LOCALIZER_DETAILS\\n');",
         "    process.exit(17);",
         "}",
-        "const configFile = require('path').join(__dirname, 'wallpaper_config.json');",
-        "const next = { ...JSON.parse(fs.readFileSync(configFile, 'utf8')), ...JSON.parse(args[configArg + 1]) };",
-        "fs.writeFileSync(configFile, JSON.stringify(next, null, 2));",
+        "const { createWallpaperState } = require('./core/wallpaper_state');",
+        "const state = createWallpaperState(require('./core/hub_session').getPrivateRuntimeDir());",
+        "const previous = state.read() || state.readLegacy(__dirname);",
+        "const requested = state.readRequest(args[configArg + 1]);",
+        "const target = previous.installations?.[requested.scope];",
+        "if (!target && !requested.bootstrap) throw new Error('Unexpected unbound fixture request');",
+        "const next = target ? previous : { ...previous, ...requested.config };",
+        "if (target) Object.assign(target.settings, requested.config);",
+        "fs.writeFileSync(state.file, JSON.stringify(next, null, 2), { mode: 0o600 });",
         "fs.appendFileSync(process.env.HUB_STUB_CALLS, invocation);",
         "fs.appendFileSync(process.env.HUB_STUB_APPLIED, JSON.stringify(next) + '\\n');",
         "if (fs.existsSync(process.env.HUB_STUB_WAIT)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);"
     ].join('\n'));
-    fs.writeFileSync(fixtureConfig, '{}');
+    fs.writeFileSync(path.join(fixture, 'stub-browser.cjs'), [
+        "const { EventEmitter } = require('node:events');",
+        "const { writeFileSync } = require('node:fs');",
+        "require('node:child_process').spawn = (_program, args) => {",
+        "    writeFileSync(process.env.HUB_BROWSER_INVOCATION, JSON.stringify(args));",
+        "    const fakeBrowser = new EventEmitter();",
+        "    fakeBrowser.unref = () => {};",
+        "    queueMicrotask(() => fakeBrowser.emit('spawn'));",
+        "    return fakeBrowser;",
+        "};"
+    ].join('\n'));
+    fs.writeFileSync(fixtureConfig, JSON.stringify({ privateMarker: 'FIXTURE_CONFIG_PRIVATE' }));
 }
 
-function spawnHub() {
-    const child = spawn(process.execPath, [path.join(fixture, 'wallpaper_hub_server.js')], {
+function spawnHub(port = 0, browser = false) {
+    const args = [path.join(fixture, 'wallpaper_hub_server.js')];
+    if (browser) {
+        args.unshift('--require', path.join(fixture, 'stub-browser.cjs'));
+        args.push('--open-browser');
+    }
+    const child = spawn(process.execPath, args, {
         cwd: fixture, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, HUB_STUB_CALLS: calls, HUB_STUB_APPLIED: appliedConfigs, HUB_STUB_FAIL: failFlag,
-            HUB_STUB_BUSY: busyFlag, HUB_STUB_EXIT75: exit75Flag, HUB_STUB_WAIT: waitFlag }
+        env: { ...process.env, HOME: fixture, LOCALAPPDATA: fixture, USERPROFILE: fixture, HUB_TEST_PORT: String(port), HUB_STUB_CALLS: calls, HUB_STUB_APPLIED: appliedConfigs, HUB_STUB_FAIL: failFlag,
+            HUB_STUB_BUSY: busyFlag, HUB_STUB_EXIT75: exit75Flag, HUB_STUB_WAIT: waitFlag, HUB_BROWSER_INVOCATION: browserInvocation }
     });
     child.output = { stdout: '', stderr: '' };
     child.stdout.on('data', chunk => { child.output.stdout += chunk; });
@@ -70,7 +114,11 @@ function waitForStart(child) {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Hub did not start: ' + child.output.stderr)), 5000);
         child.stdout.on('data', () => {
-            if (child.output.stdout.includes('访问地址')) { clearTimeout(timer); resolve(); }
+            const address = child.output.stdout.match(/http:\/\/127\.0\.0\.1:(\d+)/);
+            if (address) {
+                clearTimeout(timer);
+                resolve(Number(address[1]));
+            }
         });
         child.once('exit', code => {
             clearTimeout(timer);
@@ -89,8 +137,8 @@ function waitForExit(child) {
 
 function request(pathname, { method = 'GET', headers = {}, body = '' } = {}) {
     return new Promise((resolve, reject) => {
-        const req = http.request({ hostname: '127.0.0.1', port: 3210, path: pathname, method,
-            headers: { Host: '127.0.0.1:3210', ...headers } }, res => {
+        const req = http.request({ hostname: '127.0.0.1', port: fixturePort, path: pathname, method,
+            headers: { Host: '127.0.0.1:' + fixturePort, ...(fixtureSession ? { Authorization: 'Bearer ' + fixtureSession } : {}), ...headers } }, res => {
             let text = '';
             res.setEncoding('utf8');
             res.on('data', chunk => { text += chunk; });
@@ -104,7 +152,47 @@ function request(pathname, { method = 'GET', headers = {}, body = '' } = {}) {
 async function main() {
     prepareFixture();
     server = spawnHub();
-    await waitForStart(server);
+    fixturePort = await waitForStart(server);
+
+    assert.notStrictEqual(fixturePort, 3210, 'Do not use the workstation Hub port');
+    for (const endpoint of ['/api/wallpapers', '/api/wallpapers?refresh=1', '/api/config', '/api/preview/123']) {
+        const privateRead = await request(endpoint);
+        assert.strictEqual(privateRead.status, 401, endpoint + ' must require a Hub session');
+        assert.strictEqual(privateRead.headers['cache-control'], 'no-store');
+    }
+    for (const [endpoint, data] of [['/api/apply', { workshopId: '123' }], ['/api/open-folder', { id: '123' }]]) {
+        const privateWrite = await request(endpoint, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+        });
+        assert.strictEqual(privateWrite.status, 401, endpoint + ' must require a Hub session');
+    }
+    assert.strictEqual(fs.existsSync(calls), false);
+
+    const origin = 'http://127.0.0.1:' + fixturePort;
+    const key = fs.readFileSync(fixtureKey);
+    assert.strictEqual((await requestHubTicket(origin, Buffer.alloc(32))).status, 'foreign');
+    const grant = await requestHubTicket(origin, key);
+    assert.strictEqual(grant.status, 'ready');
+    const ticketHeader = { Origin: origin, Authorization: 'Bearer ' + grant.ticket };
+    assert.strictEqual((await request('/_hub/session', { method: 'POST', headers: { Authorization: ticketHeader.Authorization } })).status, 403);
+    const exchanged = await request('/_hub/session', { method: 'POST', headers: ticketHeader });
+    assert.strictEqual(exchanged.status, 200);
+    assert.strictEqual(exchanged.headers['cache-control'], 'no-store');
+    assert.equal(exchanged.headers['set-cookie'], undefined);
+    fixtureSession = JSON.parse(exchanged.text).session;
+    assert.ok(/^[0-9a-f]{64}$/.test(fixtureSession));
+    assert.strictEqual((await request('/_hub/session', { method: 'POST', headers: ticketHeader })).status, 401);
+    assert.strictEqual((await request('/api/config', { headers: { Host: 'localhost:' + fixturePort } })).status, 401);
+
+    const configResponse = await request('/api/config');
+    assert.strictEqual(configResponse.status, 200);
+    assert.strictEqual(configResponse.headers['cache-control'], 'no-store');
+    assert.doesNotMatch(configResponse.text, /privateMarker|FIXTURE_CONFIG_PRIVATE|caretColor|monitor/);
+    const previewResponse = await request('/api/preview/123');
+    assert.strictEqual(previewResponse.status, 200);
+    assert.strictEqual(previewResponse.headers['cache-control'], 'no-store');
+    assert.strictEqual(previewResponse.headers['content-type'], 'image/png');
+    assert.strictEqual(previewResponse.text, 'synthetic thumbnail');
 
     const page = await request('/');
     assert.strictEqual(page.status, 200);
@@ -121,9 +209,9 @@ async function main() {
     const list = await request('/api/wallpapers');
     assert.strictEqual(list.status, 200);
     assert.ok(JSON.parse(list.text).wallpapers.some(item => item.id === '123'));
+    assert.strictEqual(list.headers['cache-control'], 'no-store');
     for (const item of JSON.parse(list.text).wallpapers) {
-        assert.ok(!Object.prototype.hasOwnProperty.call(item, 'dir') &&
-            !Object.prototype.hasOwnProperty.call(item, 'baseDir'));
+        assert.deepStrictEqual(Object.keys(item).sort(), ['hasAnimated', 'hasPreview', 'id', 'isActive', 'title', 'type']);
     }
     const badHost = await request('/', { headers: { Host: 'evil.example' } });
     assert.strictEqual(badHost.status, 403);
@@ -131,7 +219,7 @@ async function main() {
     assert.strictEqual(badHost.headers['x-frame-options'], 'DENY');
     assert.strictEqual((await request('/', { headers: { Origin: 'https://evil.example' } })).status, 403);
     assert.strictEqual((await request('/', { headers: { Origin: 'null' } })).status, 403);
-    assert.strictEqual((await request('/', { headers: { Origin: 'http://localhost:3210' } })).status, 200);
+    assert.strictEqual((await request('/', { headers: { Host: 'localhost:' + fixturePort, Origin: 'http://localhost:' + fixturePort } })).status, 200);
     assert.strictEqual((await request('/api/apply', { method: 'POST',
         headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
         body: '{"workshopId":"123"}' })).status, 403);
@@ -157,39 +245,42 @@ async function main() {
 
     assert.strictEqual((await post('/api/apply', { workshopId: '123', opacity: 0.4, autoRestart: false })).status, 200);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim()), ['--wallpaper', '--no-kill']);
-    assert.strictEqual(JSON.parse(fs.readFileSync(fixtureConfig, 'utf8')).workshopId, '123');
-    assert.strictEqual(JSON.parse(fs.readFileSync(fixtureConfig, 'utf8')).opacity, 0.4);
+    assert.strictEqual(JSON.parse(fs.readFileSync(privateConfig, 'utf8')).workshopId, '123');
+    assert.strictEqual(JSON.parse(fs.readFileSync(privateConfig, 'utf8')).opacity, 0.4);
+    assert.strictEqual(hash(fixtureConfig), fixtureConfigBefore, 'Hub applies never write the checkout configuration');
+    assert.ok(!fs.readdirSync(path.dirname(privateConfig)).some(name => name.startsWith('request-')));
     assert.strictEqual(JSON.parse(fs.readFileSync(appliedConfigs, 'utf8').trim()).opacity, 0.4);
 
     fs.writeFileSync(failFlag, '');
-    const configBeforeFailure = fs.readFileSync(fixtureConfig);
+    const configBeforeFailure = fs.readFileSync(privateConfig);
     const failedApply = await post('/api/apply', { workshopId: '123', opacity: 0.3, autoRestart: false });
     assert.strictEqual(failedApply.status, 500);
     assert.deepStrictEqual(JSON.parse(failedApply.text),
         { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
     assert.doesNotMatch(failedApply.text, /PRIVATE_LOCALIZER_DETAILS|details|stderr|localization_engine/);
-    assert.match(server.output.stderr, /PRIVATE_LOCALIZER_DETAILS/);
-    assert.deepStrictEqual(fs.readFileSync(fixtureConfig), configBeforeFailure, 'Failed apply mutated config');
+    assert.doesNotMatch(server.output.stderr, /PRIVATE_LOCALIZER_DETAILS/);
+    assert.match(server.output.stderr, /APPLY_FAILED/);
+    assert.deepStrictEqual(fs.readFileSync(privateConfig), configBeforeFailure, 'Failed apply mutated config');
 
     fs.unlinkSync(failFlag);
-    fs.renameSync(fixtureConfig, fixtureConfig + '.saved');
-    fs.mkdirSync(fixtureConfig);
+    fs.renameSync(privateConfig, privateConfig + '.saved');
+    fs.mkdirSync(privateConfig);
     const failedWrite = await post('/api/apply', { workshopId: '123', autoRestart: false });
     assert.strictEqual(failedWrite.status, 500);
     assert.deepStrictEqual(JSON.parse(failedWrite.text),
         { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
     assert.doesNotMatch(failedWrite.text, /wallpaper_config|EISDIR|details/);
     assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 2);
-    fs.rmdirSync(fixtureConfig);
-    fs.renameSync(fixtureConfig + '.saved', fixtureConfig);
+    fs.rmdirSync(privateConfig);
+    fs.renameSync(privateConfig + '.saved', privateConfig);
 
     fs.writeFileSync(busyFlag, '');
-    const configBeforeBusy = fs.readFileSync(fixtureConfig);
+    const configBeforeBusy = fs.readFileSync(privateConfig);
     const crossProcessBusy = await post('/api/apply', { workshopId: '123', opacity: 0.2, autoRestart: false });
     assert.strictEqual(crossProcessBusy.status, 409);
     assert.deepStrictEqual(JSON.parse(crossProcessBusy.text),
         { success: false, code: 'APPLY_BUSY', error: '已有应用任务正在执行。' });
-    assert.deepStrictEqual(fs.readFileSync(fixtureConfig), configBeforeBusy, 'Busy apply mutated config');
+    assert.deepStrictEqual(fs.readFileSync(privateConfig), configBeforeBusy, 'Busy apply mutated config');
     assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 2);
     fs.unlinkSync(busyFlag);
     fs.writeFileSync(exit75Flag, '');
@@ -210,13 +301,84 @@ async function main() {
         ['--wallpaper', '--close-app']);
     fs.unlinkSync(waitFlag);
 
-    competingServer = spawnHub();
+    competingServer = spawnHub(fixturePort);
     const conflictingExit = await waitForExit(competingServer);
     assert.strictEqual(conflictingExit, 1);
-    assert.match(competingServer.output.stderr, /端口 127\.0\.0\.1:3210 已被占用/);
+    assert.ok(competingServer.output.stderr.includes('端口 127.0.0.1:' + fixturePort + ' 已被占用'));
     assert.strictEqual((await request('/')).status, 200);
 
+    browserEntrypoint = spawnHub(fixturePort, true);
+    assert.strictEqual(await waitForExit(browserEntrypoint), 0, browserEntrypoint.output.stderr);
+    const launchArgs = JSON.parse(fs.readFileSync(browserInvocation, 'utf8'));
+    const launchedFile = launchArgs.at(-1);
+    assert.ok(path.isAbsolute(launchedFile), 'the system browser receives a private launcher file');
+    assert.ok(path.relative(runtimeBase, launchedFile).startsWith(path.join('antigravity2-cn', 'hub') + path.sep));
+    const launchDocument = fs.readFileSync(launchedFile, 'utf8');
+    const script = /<script>([\s\S]*)<\/script>/.exec(launchDocument)?.[1];
+    assert.ok(script);
+    let opened;
+    vm.runInNewContext(script, { location: { replace: value => { opened = value; } } });
+    const browserUrl = new URL(opened);
+    assert.strictEqual(browserUrl.origin, origin);
+    assert.strictEqual(browserUrl.search, '');
+    const browserTicket = new URLSearchParams(browserUrl.hash.slice(1)).get('launch');
+    assert.ok(/^[a-f0-9]{64}$/.test(browserTicket));
+    assert.ok(!launchArgs.some(arg => arg.includes(browserTicket) || arg.includes('#launch=')));
+    if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(launchedFile).mode & 0o077, 0);
+        assert.equal(fs.statSync(path.dirname(launchedFile)).mode & 0o077, 0);
+    }
+    assert.ok(!(browserEntrypoint.output.stdout + browserEntrypoint.output.stderr).includes(browserTicket));
+    const browserSession = await request('/_hub/session', {
+        method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + browserTicket }
+    });
+    assert.strictEqual(browserSession.status, 200);
+    assert.strictEqual(fs.existsSync(launchedFile), false, 'the Hub deletes the launcher after redemption');
+    const authenticated = await request('/api/config', {
+        headers: { Authorization: 'Bearer ' + JSON.parse(browserSession.text).session }
+    });
+    assert.strictEqual(authenticated.status, 200);
+
+    const registeredFixture = name => {
+        const installDir = path.join(fixture, name);
+        const resourcesDir = path.join(installDir, 'resources');
+        fs.mkdirSync(resourcesDir, { recursive: true });
+        fs.writeFileSync(path.join(resourcesDir, 'app.asar'), 'synthetic installation');
+        return { installDir, resourcesDir };
+    };
+    const installA = registeredFixture('registered-a');
+    const installB = registeredFixture('registered-b');
+    const scopeA = installationKey(installA.resourcesDir);
+    const scopeB = installationKey(installB.resourcesDir);
+    const account = JSON.parse(fs.readFileSync(privateConfig, 'utf8'));
+    account.installations = { [scopeA]: { ...installA, settings: { workshopId: '301', blur: 4 } },
+        [scopeB]: { ...installB, settings: { workshopId: '401', blur: 8 } } };
+    fs.writeFileSync(privateConfig, JSON.stringify(account));
+    const launchScope = async (scope, clockOffset = 0) => {
+        let launch;
+        const wallClock = Date.now;
+        try {
+            Date.now = () => wallClock() + clockOffset;
+            launch = await requestHubTicket(origin, key, undefined, scope);
+        } finally { Date.now = wallClock; }
+        assert.equal(launch.status, 'ready');
+        const exchange = await request('/_hub/session', { method: 'POST',
+            headers: { Origin: origin, Authorization: 'Bearer ' + launch.ticket } });
+        assert.equal(exchange.status, 200);
+        return 'Bearer ' + JSON.parse(exchange.text).session;
+    };
+    const aSession = await launchScope(scopeA, -500);
+    const bSession = await launchScope(scopeB);
+    assert.equal(JSON.parse((await request('/api/config', { headers: { Authorization: aSession } })).text).blur, 4);
+    assert.equal(JSON.parse((await request('/api/config', { headers: { Authorization: bSession } })).text).blur, 8);
+    assert.equal((await post('/api/apply', { workshopId: '123', blur: 9 },
+        { Authorization: bSession, 'X-Hub-Installation': scopeA })).status, 200);
+    const scopedUpdate = JSON.parse(fs.readFileSync(privateConfig, 'utf8'));
+    assert.equal(scopedUpdate.installations[scopeA].settings.blur, 4);
+    assert.equal(scopedUpdate.installations[scopeB].settings.blur, 9);
+
     await request('/api/wallpapers?refresh=1');
+    fs.unlinkSync(path.join(fixture, 'workshop', '123', 'preview.png'));
     fs.rmdirSync(path.join(fixture, 'workshop', '123'));
     const vanishedFolder = await post('/api/open-folder', { id: '123' });
     assert.strictEqual(vanishedFolder.status, 500);
@@ -228,19 +390,21 @@ async function main() {
     const engine = fs.readFileSync(path.join(__dirname, 'localization_engine.js'), 'utf8');
     assert.match(engine, /execFileSync\('python', \[prepScript, String\(userCfg\.workshopId\)\]/);
     assert.doesNotMatch(engine, /execSync\(`python/);
-    assert.strictEqual(hash(realConfig), realConfigBefore, 'Real config changed');
-    console.log('security regression: PASS; EADDRINUSE exit=' + conflictingExit +
-        '; real config sha256=' + realConfigBefore);
+    const output = server.output.stdout + server.output.stderr;
+    assert.ok(!output.includes(grant.ticket) && !output.includes(fixtureSession) && !output.includes(key.toString('hex')));
+    assert.ok(!output.includes(fixture), 'Hub logs must omit private paths');
+    console.log('security regression: PASS; EADDRINUSE exit=' + conflictingExit);
 }
 
 main().catch(error => { console.error(error, server?.output, competingServer?.output); process.exitCode = 1; })
     .finally(async () => {
+        if (browserEntrypoint?.exitCode === null) browserEntrypoint.kill();
         if (competingServer?.exitCode === null) competingServer.kill();
         if (server?.exitCode === null) server.kill();
+        if (browserEntrypoint) await waitForExit(browserEntrypoint);
         if (competingServer) await waitForExit(competingServer);
         if (server) await waitForExit(server);
         fs.rmSync(fixture, { recursive: true, force: true });
-        assert.strictEqual(hash(realConfig), realConfigBefore, 'Real config changed');
-        console.log('fixture servers exited: ' + (server?.pid ?? 'none') + ', ' +
+            console.log('fixture servers exited: ' + (server?.pid ?? 'none') + ', ' +
             (competingServer?.pid ?? 'none'));
     });

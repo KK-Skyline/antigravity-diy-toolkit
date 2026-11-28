@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import * as asar from '@electron/asar';
 import { escape as escapeGlob } from 'minimatch';
 import { extractSubtree as fastExtractSubtree, buildPatchedAsar } from './core/asar_fast_patch.mjs';
+import wallpaperState from './core/wallpaper_state.js';
+const { installationKey, scopedJournalPath, abortedConfigPath, reconcileInstallation, TRANSACTION_ID } = wallpaperState;
 const literalGlob = name => escapeGlob(name).replaceAll(',', '\\,');
 
 const SIGNATURE = '/* --- ANTIGRAVITY CHINESE LOCALIZATION START --- */';
@@ -119,10 +121,10 @@ function syncSidecar(dir, files) {
     syncDir(dir);
 }
 
-function writeJson(file, value) {
+function writeJson(file, value, mode) {
     const temp = `${file}.new-${unique()}`;
     try {
-        fs.writeFileSync(temp, JSON.stringify(value, null, 2), { flag: 'wx' });
+        fs.writeFileSync(temp, JSON.stringify(value, null, 2), { flag: 'wx', mode });
         syncFile(temp);
         fs.renameSync(temp, file);
         syncDir(path.dirname(file));
@@ -506,20 +508,120 @@ export function prepareBaseline(dir, { confirmUnverified = false, txCtx = null }
     return baseline.file;
 }
 
-function recoverPendingConfig(dir, configFile) {
+function configJournal(target, id) {
+    return `${target}.rollback-${id}`;
+}
+
+function configStagePath(target, id, scope) {
+    return `${target}.new-${scope ? `${scope}-` : ''}${id}`;
+}
+
+function readConfigMarker(dir) {
+    const file = configMarkerPath(dir);
+    if (!fs.existsSync(file)) return null;
+    const contents = fs.readFileSync(file, 'utf8');
+    try { return JSON.parse(contents); }
+    catch { throw new Error('Invalid ASAR config marker JSON'); }
+}
+
+export function hasSharedConfigRecovery(dir) {
+    return readConfigMarker(dir)?.version === 3;
+}
+
+function recoverSharedConfig(dir) {
+    const marker = readConfigMarker(dir);
+    if (marker?.version !== 3) return false;
+    if (marker.mode !== 'config' || !TRANSACTION_ID.test(marker.id) || !SHA.test(marker.previous) || !SHA.test(marker.next)) {
+        throw new Error('Invalid shared ASAR config marker');
+    }
+    const live = livePath(dir);
+    const rollback = `${live}.rollback`;
+    let discarded;
+    if (fs.existsSync(rollback)) {
+        if (hashFile(rollback) !== marker.previous) throw new Error('Shared ASAR rollback hash mismatch');
+        inspectArchive(rollback, `${live}.unpacked`);
+        if (fs.existsSync(live)) {
+            if (hashFile(live) !== marker.next) throw new Error('Shared ASAR changed before recovery');
+            discarded = `${live}.failed-${unique()}`;
+            fs.renameSync(live, discarded);
+        }
+        fs.renameSync(rollback, live);
+        syncDir(dir);
+    } else {
+        if (hashFile(live) !== marker.previous) throw new Error('Shared ASAR rollback source unavailable');
+        inspectArchive(live);
+    }
+    writeJson(abortedConfigPath(dir, marker.id), { version: 3, id: marker.id });
+    fs.unlinkSync(configMarkerPath(dir));
+    syncDir(dir);
+    if (discarded) fs.unlinkSync(discarded);
+    return true;
+}
+
+function settlePrivateConfig(dir, target, runPrivate = action => action()) {
+    if (!target) return;
+    const directory = path.dirname(target);
+    const scope = installationKey(dir);
+    const stagePrefix = `${path.basename(target)}.new-${scope}-`;
+    const journalPrefix = `${path.basename(target)}.rollback-${scope}-`;
+    const pending = readConfigMarker(dir)?.id;
+    const settledAborts = runPrivate(() => {
+        if (!fs.existsSync(directory)) return [];
+        const result = [];
+        let changed = false;
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            if (!entry.isFile()) continue;
+            const isJournal = entry.name.startsWith(journalPrefix);
+            const prefix = isJournal ? journalPrefix : stagePrefix;
+            if (!entry.name.startsWith(prefix)) continue;
+            const id = entry.name.slice(prefix.length);
+            if (!TRANSACTION_ID.test(id) || id === pending) continue;
+            const file = path.join(directory, entry.name);
+            if (isJournal && fs.existsSync(abortedConfigPath(dir, id))) {
+                if (fs.existsSync(target)) {
+                    const value = JSON.parse(fs.readFileSync(target, 'utf8'));
+                    const updated = reconcileInstallation(value, scope, id, JSON.parse(fs.readFileSync(file, 'utf8')));
+                    if (updated !== value) writeJson(target, updated, 0o600);
+                }
+                result.push(id);
+            }
+            fs.unlinkSync(file);
+            changed = true;
+        }
+        if (changed) syncDir(directory);
+        return result;
+    });
+    for (const id of settledAborts) fs.unlinkSync(abortedConfigPath(dir, id));
+    if (settledAborts.length) syncDir(dir);
+}
+
+function recoverPendingConfig(dir, configFile, legacyConfigFile, runPrivate = action => action()) {
     const markerFile = configMarkerPath(dir);
     if (!fs.existsSync(markerFile)) return;
     const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
-    if (marker.mode !== 'config' || !configFile || marker.file !== path.resolve(configFile) ||
-        typeof marker.hadConfig !== 'boolean' || typeof marker.original !== 'string' ||
-        typeof marker.originalSha256 !== 'string' ||
-        !/^wallpaper_config\.json\.new-[0-9a-f-]+$/.test(marker.stage)) {
-        throw new Error('Invalid ASAR config marker; manual review required');
+    if (marker.mode !== 'config' || !configFile) throw new Error('Invalid ASAR config marker');
+    const target = path.resolve(configFile);
+    const modern = marker.version === 2 && typeof marker.id === 'string' &&
+        /^\d+-[a-f0-9-]{36}$/.test(marker.id);
+    const legacy = marker.version === undefined && marker.file === path.resolve(legacyConfigFile || configFile) &&
+        /^wallpaper_config\.json\.new-[0-9a-f-]+$/.test(marker.stage);
+    if (!modern && !legacy) throw new Error('Invalid ASAR config marker; manual review required');
+    const journalFile = modern ? configJournal(target, marker.id) : null;
+    const journal = modern
+        ? runPrivate(() => {
+            if (!fs.existsSync(journalFile)) throw new Error('ASAR config recovery requires the original account');
+            return JSON.parse(fs.readFileSync(journalFile, 'utf8'));
+        })
+        : marker;
+    if (typeof journal.hadConfig !== 'boolean' || typeof journal.original !== 'string' ||
+        !SHA.test(journal.originalSha256) || (journal.scope !== undefined && !SHA.test(journal.scope))) {
+        throw new Error('Invalid ASAR config rollback journal');
     }
-    const original = Buffer.from(marker.original, 'base64');
-    if (crypto.createHash('sha256').update(original).digest('hex') !== marker.originalSha256) {
+    const original = Buffer.from(journal.original, 'base64');
+    if (crypto.createHash('sha256').update(original).digest('hex') !== journal.originalSha256) {
         throw new Error('ASAR config rollback hash mismatch');
     }
+
     const live = livePath(dir);
     const rollback = `${live}.rollback`;
     let discarded = null;
@@ -530,38 +632,53 @@ function recoverPendingConfig(dir, configFile) {
         }
         fs.renameSync(rollback, live);
         syncDir(dir);
-        inspectArchive(live);
-    } else {
-        inspectArchive(live);
     }
-    const target = path.resolve(configFile);
-    if (marker.hadConfig) {
-        const stagedRestore = `${target}.restore-${unique()}`;
-        try {
-            fs.writeFileSync(stagedRestore, original, { flag: 'wx' });
-            syncFile(stagedRestore);
-            fs.renameSync(stagedRestore, target);
-            syncDir(path.dirname(target));
-        } finally {
-            if (fs.existsSync(stagedRestore)) fs.unlinkSync(stagedRestore);
+    inspectArchive(live);
+    runPrivate(() => {
+        let restore = original;
+        const migrateLegacy = legacy && legacyConfigFile && path.resolve(legacyConfigFile) !== target;
+        if (journal.scope) {
+            const current = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : null;
+            const installations = current?.installations;
+            restore = null;
+            if (installations?.[journal.scope]?.transaction === marker.id) {
+                if (journal.hadConfig) installations[journal.scope] = JSON.parse(original);
+                else delete installations[journal.scope];
+                restore = Buffer.from(JSON.stringify(current, null, 2));
+            }
         }
-    } else if (fs.existsSync(target)) {
-        fs.unlinkSync(target);
-        syncDir(path.dirname(target));
-    }
-    const stage = path.join(path.dirname(target), marker.stage);
-    if (fs.existsSync(stage)) fs.unlinkSync(stage);
+        if (restore && (journal.scope || journal.hadConfig) && (!migrateLegacy || !fs.existsSync(target))) {
+            const stagedRestore = `${target}.restore-${unique()}`;
+            try {
+                fs.writeFileSync(stagedRestore, restore, { flag: 'wx', mode: 0o600 });
+                syncFile(stagedRestore);
+                fs.renameSync(stagedRestore, target);
+                syncDir(path.dirname(target));
+            } finally {
+                if (fs.existsSync(stagedRestore)) fs.unlinkSync(stagedRestore);
+            }
+        } else if (!journal.scope && !migrateLegacy && !journal.hadConfig && fs.existsSync(target)) {
+            fs.unlinkSync(target);
+            syncDir(path.dirname(target));
+        }
+        const stage = modern ? `${target}.new-${marker.id}` : path.join(path.dirname(marker.file), marker.stage);
+        if (fs.existsSync(stage)) fs.unlinkSync(stage);
+    });
     fs.unlinkSync(markerFile);
     syncDir(dir);
+    if (journalFile) runPrivate(() => fs.unlinkSync(journalFile));
     if (discarded) fs.unlinkSync(discarded);
 }
 
-export function recover(dir, { rescueSidecar = false, configFile = null, confirmUnverified = false, txCtx = null } = {}) {
+export function recover(dir, { rescueSidecar = false, configFile = null, legacyConfigFile = null, runPrivate, confirmUnverified = false, txCtx = null } = {}) {
+    const recoveredShared = recoverSharedConfig(dir);
+    settlePrivateConfig(dir, configFile, runPrivate);
+    if (recoveredShared) return;
     preflightBaselineConsent(dir, { confirmUnverified, txCtx });
     if (confirmUnverified && fs.existsSync(pointerPath(dir))) {
         verifiedConfirmedBaseline(dir, readPointer(dir), true, txCtx);
     }
-    recoverPendingConfig(dir, configFile);
+    recoverPendingConfig(dir, configFile, legacyConfigFile, runPrivate);
     if (fs.existsSync(restoreMarkerPath(dir))) recoverPendingRestore(dir);
     const live = livePath(dir);
     const rollback = `${live}.rollback`;
@@ -604,7 +721,7 @@ export function recover(dir, { rescueSidecar = false, configFile = null, confirm
     inspectArchive(live);
 }
 
-export function cleanupOrphanStages(dir, configFile) {
+export function cleanupOrphanStages(dir, configFile, runPrivate = action => action()) {
     const owner = JSON.parse(fs.readFileSync(path.join(dir, 'app.asar.install.lock'), 'utf8'));
     if (owner.pid !== process.pid) throw new Error('ASAR install lock is required for stage cleanup');
     if (fs.existsSync(configMarkerPath(dir)) || fs.existsSync(restoreMarkerPath(dir))) return;
@@ -625,7 +742,10 @@ export function cleanupOrphanStages(dir, configFile) {
         if (changed) syncDir(root);
     };
     sweep(dir, new RegExp(`^app\\.asar\\.new-${suffix}(\\.unpacked)?$`), true);
-    sweep(path.dirname(configFile), new RegExp(`^wallpaper_config\\.json\\.new-${suffix}$`));
+    runPrivate(() => {
+        if (!fs.existsSync(path.dirname(configFile))) return;
+        sweep(path.dirname(configFile), new RegExp(`^wallpaper_config\\.json\\.new-${suffix}$`));
+    });
 }
 
 function readRestoreMarker(dir) {
@@ -779,6 +899,8 @@ function collectPatchMap(patchRootDir, subdirs = ['dist']) {
 
 function commitStagedAsar(dir, next, config, original, inspectSidecar, txCtx) {
     let configStage = null;
+    let journalFile = null;
+    const runPrivate = config?.runPrivate || (action => action());
     const configFile = config ? path.resolve(config.file) : null;
     try {
         const packed = inspectSidecar ? inspectArchive(next, inspectSidecar) : inspectArchive(next);
@@ -795,33 +917,59 @@ function commitStagedAsar(dir, next, config, original, inspectSidecar, txCtx) {
         if (fs.existsSync(`${next}.unpacked`)) fs.rmSync(`${next}.unpacked`, { recursive: true });
         syncFile(next);
         const nextSha256 = hashFile(next);
-        let markerWritten = false;
         if (config) {
             if (fs.existsSync(configMarkerPath(dir))) throw new Error('Unresolved ASAR config transaction exists');
-            const originalConfig = fs.existsSync(configFile) ? fs.readFileSync(configFile) : null;
-            configStage = `${configFile}.new-${unique()}`;
-            fs.writeFileSync(configStage, JSON.stringify(config.value, null, 2), { flag: 'wx' });
-            syncFile(configStage);
-            syncDir(path.dirname(configFile));
-            writeJson(configMarkerPath(dir), { mode: 'config', file: configFile,
-                hadConfig: originalConfig !== null, original: originalConfig?.toString('base64') || '',
-                originalSha256: crypto.createHash('sha256').update(originalConfig || Buffer.alloc(0)).digest('hex'),
-                stage: path.basename(configStage) });
-            markerWritten = true;
+            const id = unique();
+            const scope = config.scope;
+            if (scope && scope !== installationKey(dir)) throw new Error('Invalid ASAR installation scope');
+            configStage = configStagePath(configFile, id, scope);
+            journalFile = scope ? scopedJournalPath(configFile, scope, id) : configJournal(configFile, id);
+            runPrivate(() => {
+                let original = fs.existsSync(configFile) ? fs.readFileSync(configFile) : null;
+                let value = config.value;
+                if (config.scope) {
+                    if (!SHA.test(config.scope) || !value.installations?.[config.scope]) {
+                        throw new Error('Invalid ASAR installation scope');
+                    }
+                    const previous = original && JSON.parse(original)?.installations?.[config.scope];
+                    original = previous ? Buffer.from(JSON.stringify(previous)) : null;
+                    value = { ...value, installations: { ...value.installations,
+                        [config.scope]: { ...value.installations[config.scope], transaction: id } } };
+                }
+                fs.writeFileSync(configStage, JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 });
+                fs.writeFileSync(journalFile, JSON.stringify({ hadConfig: original !== null,
+                    scope: config.scope,
+                    original: original?.toString('base64') || '',
+                    originalSha256: crypto.createHash('sha256').update(original || Buffer.alloc(0)).digest('hex')
+                }), { flag: 'wx', mode: 0o600 });
+                syncFile(configStage);
+                syncFile(journalFile);
+                syncDir(path.dirname(configFile));
+            });
+            const marker = scope ? { mode: 'config', version: 3, id, previous: hashFile(livePath(dir)), next: nextSha256 }
+                : { mode: 'config', version: 2, id };
+            writeJson(configMarkerPath(dir), marker);
         }
         try {
             replace(dir, next, !!config, { alreadyInspectedNext: true, verifiedNextSha256: nextSha256 });
             if (config) {
-                fs.renameSync(configStage, configFile);
-                syncDir(path.dirname(configFile));
+                runPrivate(() => {
+                    fs.renameSync(configStage, configFile);
+                    syncDir(path.dirname(configFile));
+                });
                 fs.unlinkSync(configMarkerPath(dir));
                 syncDir(dir);
                 try { fs.unlinkSync(`${livePath(dir)}.rollback`); syncDir(dir); }
                 catch (error) { console.warn(`[ASAR] 已提交配置与新包，旧包清理失败: ${error.message}`); }
             }
         } catch (error) {
-            if (markerWritten) {
-                try { recoverPendingConfig(dir, configFile); }
+            if (config && fs.existsSync(configMarkerPath(dir))) {
+                try {
+                    if (config.scope) {
+                        recoverSharedConfig(dir);
+                        settlePrivateConfig(dir, configFile, runPrivate);
+                    } else recoverPendingConfig(dir, configFile, null, runPrivate);
+                }
                 catch (rollbackError) { throw new AggregateError([error, rollbackError], 'ASAR/config rollback failed'); }
             }
             throw error;
@@ -829,7 +977,10 @@ function commitStagedAsar(dir, next, config, original, inspectSidecar, txCtx) {
     } finally {
         if (fs.existsSync(next)) fs.unlinkSync(next);
         if (fs.existsSync(`${next}.unpacked`)) fs.rmSync(`${next}.unpacked`, { recursive: true });
-        if (configStage && fs.existsSync(configStage)) fs.unlinkSync(configStage);
+        if (configStage && !fs.existsSync(configMarkerPath(dir))) runPrivate(() => {
+            if (fs.existsSync(configStage)) fs.unlinkSync(configStage);
+            if (fs.existsSync(journalFile)) fs.unlinkSync(journalFile);
+        });
     }
 }
 

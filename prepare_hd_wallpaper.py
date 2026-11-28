@@ -9,10 +9,13 @@ Antigravity 2K 2560*1440 60FPS 超清动态壁纸预设处理管线
 """
 
 import os
+import re
 import sys
 import math
 import time
 from PIL import Image
+
+from wallpaper_paths import local_path, wallpaper_destination, wallpaper_file
 
 TARGET_W = 2560
 TARGET_H = 1440
@@ -23,6 +26,7 @@ NUM_FRAMES = int(TARGET_FPS * LOOP_DURATION_SEC) # 120 帧
 DURATIONS = [round((i + 1) * 1000 / TARGET_FPS) - round(i * 1000 / TARGET_FPS) for i in range(NUM_FRAMES)]
 
 STEAM_WORKSHOP_ROOT = "E:/SteamLibrary/steamapps/workshop/content/431960"
+VIDEO_EXTENSIONS = {".mp4", ".webm"}
 
 # 创意工坊自带的 preview.gif 通常只是 160~400px 的正方形缩略图。
 # 短边低于这个值的 GIF 不再放大成"2K 动图"——放大 10 倍以上只会得到拉伸变形的马赛克。
@@ -70,13 +74,18 @@ def fit_16x9(img):
     return img
 
 def find_wallpaper_dir(target):
-    if os.path.isdir(target):
-        return target
-    # 尝试作为工坊 ID
-    cand = os.path.join(STEAM_WORKSHOP_ROOT, str(target))
-    if os.path.isdir(cand):
-        return cand
+    if not isinstance(target, str) or not target:
+        return None
+    if not os.path.splitdrive(target)[0] and not target.startswith(("/", "\\")):
+        local = local_path(os.path.abspath(target), directory=True)
+    else:
+        local = local_path(target, directory=True)
+    if local:
+        return local
+    if re.fullmatch(r"[0-9]{1,20}", target):
+        return local_path(os.path.join(STEAM_WORKSHOP_ROOT, target), directory=True)
     return None
+
 
 # preview_hd.jpg 的生成算法版本。旧版本（取最大材质、丢弃透明通道）生成的原画会被自动重新生成。
 HD_META_VERSION = 2
@@ -85,7 +94,10 @@ HD_META_VERSION = 2
 def hd_meta_version(wp_dir):
     import json
     try:
-        with open(os.path.join(wp_dir, "preview_hd.meta.json"), "r", encoding="utf-8") as f:
+        filename = wallpaper_file(wp_dir, "preview_hd.meta.json")
+        if not filename:
+            return 0
+        with open(filename, "r", encoding="utf-8") as f:
             return int(json.load(f).get("version", 0))
     except Exception:
         return 0
@@ -94,7 +106,10 @@ def hd_meta_version(wp_dir):
 def write_hd_meta(wp_dir, source):
     import json
     try:
-        with open(os.path.join(wp_dir, "preview_hd.meta.json"), "w", encoding="utf-8") as f:
+        filename = wallpaper_destination(wp_dir, "preview_hd.meta.json")
+        if not filename:
+            return
+        with open(filename, "w", encoding="utf-8") as f:
             json.dump({"version": HD_META_VERSION, "source": source}, f, ensure_ascii=False)
     except Exception:
         pass
@@ -276,9 +291,13 @@ def extract_scene_video(wp_dir, pkg_path):
     if best is None:
         return None
     raw = best[1]
-    out = os.path.join(wp_dir, SCENE_VIDEO_NAME)
+    out = wallpaper_destination(wp_dir, SCENE_VIDEO_NAME)
+    if not out:
+        return None
     if not (os.path.isfile(out) and os.path.getsize(out) == len(raw)):
-        tmp = out + ".tmp"
+        tmp = wallpaper_destination(wp_dir, SCENE_VIDEO_NAME + ".tmp")
+        if not tmp:
+            return None
         with open(tmp, "wb") as f:
             f.write(raw)
         os.replace(tmp, out)
@@ -291,7 +310,10 @@ def write_video_poster(video_path, out_hd, at_seconds=1.0):
     很多视频开头是黑场：跳过空白帧，取之后第一张有内容的画面，最多找到第 15 秒。"""
     import av
     img = last = None
-    with av.open(video_path) as container:
+    is_webm = os.path.splitext(video_path)[1].lower() == ".webm"
+    demuxer = "matroska" if is_webm else "mov"
+    options = {} if is_webm else {"enable_drefs": "0"}
+    with open(video_path, "rb") as video, av.open(video, format=demuxer, options=options) as container:
         for frame in container.decode(container.streams.video[0]):
             t = frame.time
             if t is not None and t < at_seconds:
@@ -310,44 +332,46 @@ def write_video_poster(video_path, out_hd, at_seconds=1.0):
 
 def process_scene_wallpaper(wp_dir):
     """处理场景壁纸: 从 scene.pkg 提取最高画质材质并升级至 2K"""
-    pkg_path = os.path.join(wp_dir, "scene.pkg")
-    if not os.path.isfile(pkg_path):
+    pkg_path = wallpaper_file(wp_dir, "scene.pkg")
+    if not pkg_path:
         return False
-        
-    out_hd = os.path.join(wp_dir, "preview_hd.jpg")
-    out_webp = os.path.join(wp_dir, "preview_animated.webp")
-    
-    gif_path = os.path.join(wp_dir, "preview.gif")
+
+    out_hd = wallpaper_destination(wp_dir, "preview_hd.jpg")
+    out_webp = wallpaper_destination(wp_dir, "preview_animated.webp")
+    gif_path = wallpaper_file(wp_dir, "preview.gif")
 
     # 主画面是嵌入视频的场景：提取原视频，走视频播放通道；封面只在缺失时生成
     try:
         scene_video = extract_scene_video(wp_dir, pkg_path)
-    except Exception as e:
+    except Exception:
         scene_video = None
-        print(f"  !! 检查场景嵌入视频失败: {e}")
+        print("  !! 检查场景嵌入视频失败。")
     if scene_video:
-        if not os.path.isfile(out_hd):
+        if out_hd and not os.path.isfile(out_hd):
             try:
                 if write_video_poster(scene_video, out_hd):
                     write_hd_meta(wp_dir, "scene-video")
                     print("  √ 已从视频截取封面: preview_hd.jpg")
-            except Exception as e:
-                print(f"  !! 截取视频封面失败（不影响视频播放）: {e}")
+            except Exception:
+                print("  !! 截取视频封面失败（不影响视频播放）。")
         return True
 
     # 旧版本会把小缩略图 GIF 硬放大成"2K 动图"（马赛克 + 拉伸）。这种动图不能再用：
     # 改名备份，让读取器回退到清晰的 preview_hd.jpg。
-    if os.path.isfile(out_webp) and os.path.isfile(gif_path) and webp_is_upscaled_gif(out_webp, gif_path):
-        bad = os.path.join(wp_dir, "preview_animated.lowres-backup.webp")
-        try:
-            os.replace(out_webp, bad)
-            print(f"  !! 检测到由低清缩略图放大的动图，已停用并备份为: {os.path.basename(bad)}")
-        except Exception as e:
-            print(f"  !! 停用低清动图失败: {e}")
+    if out_webp and os.path.isfile(out_webp) and gif_path and webp_is_upscaled_gif(out_webp, gif_path):
+        bad = wallpaper_destination(wp_dir, "preview_animated.lowres-backup.webp")
+        if bad:
+            try:
+                os.replace(out_webp, bad)
+                print("  !! 已停用并备份由低清缩略图放大的动图。")
+            except OSError:
+                print("  !! 停用低清动图失败。")
 
     # 如果已经有可用的 2K WebP 或 2K 原画，跳过
-    if os.path.isfile(out_webp) and os.path.getsize(out_webp) > 100000:
+    if out_webp and os.path.isfile(out_webp) and os.path.getsize(out_webp) > 100000:
         return True
+    if not out_hd:
+        return False
     if os.path.isfile(out_hd) and hd_meta_version(wp_dir) >= HD_META_VERSION:
         try:
             with Image.open(out_hd) as existing:
@@ -355,14 +379,16 @@ def process_scene_wallpaper(wp_dir):
                     return True
             print("  !! 已有的 preview_hd.jpg 是空白图，停用并重新生成")
             try:
-                os.replace(out_hd, os.path.join(wp_dir, "preview_hd.blank-backup.jpg"))
-            except Exception as e:
-                print(f"  !! 停用空白图失败: {e}")
-        except Exception as e:
+                backup = wallpaper_destination(wp_dir, "preview_hd.blank-backup.jpg")
+                if backup:
+                    os.replace(out_hd, backup)
+            except Exception:
+                print("  !! 停用空白图失败。")
+        except Exception:
             # 已有原画打不开（损坏 / 写了一半）：重新生成，而不是继续沿用坏文件
-            print(f"  !! 已有的 preview_hd.jpg 无法读取（{e}），重新生成")
+            print("  !! 已有的 preview_hd.jpg 无法读取。，重新生成")
 
-    print(f"[2K-60FPS] 正在从 scene.pkg 提取超清材质: {pkg_path}")
+    print("[2K-60FPS] 正在从场景包提取超清材质。")
     import extract_scene_pkg
     
     # 优先：按 scene.json 把背景层、人物层等带透明通道合成完整画面
@@ -370,8 +396,8 @@ def process_scene_wallpaper(wp_dir):
     hd_source = "composite"
     try:
         best_img = composite_scene(pkg_path)
-    except Exception as e:
-        print(f"  !! 场景图层合成失败，改用最大材质: {e}")
+    except Exception:
+        print("  !! 场景图层合成失败，改用最大材质。")
     if best_img is not None and _is_blank(best_img):
         print("  !! 场景图层合成结果是空白图，改用最大材质")
         best_img = None
@@ -410,7 +436,7 @@ def process_scene_wallpaper(wp_dir):
                         if pixels > best_pixel_count:
                             best_pixel_count = pixels
                             best_img = img.convert('RGB')
-            except Exception as e:
+            except Exception:
                 pass
                 
     if best_img is not None and _is_blank(best_img):
@@ -425,9 +451,9 @@ def process_scene_wallpaper(wp_dir):
         print(f"  √ 超清静态原画已生成: preview_hd.jpg ({hd_2k.width}x{hd_2k.height})")
 
         # 只有 preview.gif 本身足够清晰时，才升级成 2K 60FPS 动图；小缩略图直接用静态原画
-        if os.path.isfile(gif_path) and not gif_is_hd(gif_path):
+        if gif_path and not gif_is_hd(gif_path):
             print(f"  preview.gif 只是低清缩略图，不放大成动图，使用静态原画。")
-        elif os.path.isfile(gif_path):
+        elif gif_path and out_webp:
             try:
                 gif_im = Image.open(gif_path)
                 n_frames = getattr(gif_im, 'n_frames', 1)
@@ -457,8 +483,8 @@ def process_scene_wallpaper(wp_dir):
                     )
                     print(f"  √ GIF 已升级至 2K 60FPS WebP!")
                     return True
-            except Exception as e:
-                print(f"  !! GIF 升级失败: {e}")
+            except Exception:
+                print("  !! GIF 升级失败。")
                 
         return True
         
@@ -467,36 +493,35 @@ def process_scene_wallpaper(wp_dir):
 def prepare_hd_wallpaper(target):
     wp_dir = find_wallpaper_dir(target)
     if not wp_dir:
-        print(f"[错误] 未找到壁纸目录: {target}")
+        print("[错误] 未找到本地壁纸目录。")
         return False
-        
-    print(f"[壁纸高清引擎] 正在检查并预设 2K 60FPS 资源: {wp_dir}")
-    
-    # 1. 检查是否存在直接视频文件
+
+    print("[壁纸高清引擎] 正在检查本地壁纸资源。")
+
     import json
-    project_file = os.path.join(wp_dir, "project.json")
+    project_file = wallpaper_file(wp_dir, "project.json")
     vpath = None
-    if os.path.isfile(project_file):
+    if project_file:
         try:
-            with open(project_file, 'r', encoding='utf-8') as f:
-                pj = json.load(f)
-                if pj.get('file') and (pj['file'].endswith('.mp4') or pj['file'].endswith('.webm')):
-                    cand = os.path.join(wp_dir, pj['file'])
-                    if os.path.isfile(cand):
-                        vpath = cand
-        except Exception:
+            with open(project_file, "r", encoding="utf-8") as manifest:
+                metadata = json.load(manifest)
+            if isinstance(metadata, dict):
+                vpath = wallpaper_file(wp_dir, metadata.get("file"), VIDEO_EXTENSIONS)
+        except (UnicodeError, json.JSONDecodeError):
             pass
-            
+
     if not vpath:
-        for f in os.listdir(wp_dir):
-            if f.endswith('.mp4') or f.endswith('.webm'):
-                vpath = os.path.join(wp_dir, f)
+        for filename in os.listdir(wp_dir):
+            vpath = wallpaper_file(wp_dir, filename, VIDEO_EXTENSIONS)
+            if vpath:
                 break
-                
+
     if vpath:
         # 视频壁纸运行时直接播放原视频（不再转动图）；这里只确保有一张有内容的封面，
         # 用于视频加载完成前显示和取色。旧版本截的是第一帧，常常是黑场。
-        out_hd = os.path.join(wp_dir, "preview_hd.jpg")
+        out_hd = wallpaper_destination(wp_dir, "preview_hd.jpg")
+        if not out_hd:
+            return True
         try:
             with Image.open(out_hd) as existing:
                 need_poster = _is_blank(existing)
@@ -504,19 +529,20 @@ def prepare_hd_wallpaper(target):
             need_poster = True
         if need_poster:
             if os.path.isfile(out_hd):
-                os.replace(out_hd, os.path.join(wp_dir, "preview_hd.blank-backup.jpg"))
+                backup = wallpaper_destination(wp_dir, "preview_hd.blank-backup.jpg")
+                if backup:
+                    os.replace(out_hd, backup)
                 print("  !! 已有的视频封面是空白图，已停用并重新截取")
             try:
                 if write_video_poster(vpath, out_hd):
                     write_hd_meta(wp_dir, "video")
                     print("  √ 已从视频截取封面: preview_hd.jpg")
-            except Exception as e:
-                print(f"  !! 截取视频封面失败（不影响视频播放）: {e}")
+            except Exception:
+                print("  !! 截取视频封面失败（不影响视频播放）。")
         return True
         
     # 2. 如果是 scene.pkg 场景壁纸
-    scene_pkg = os.path.join(wp_dir, "scene.pkg")
-    if os.path.isfile(scene_pkg):
+    if wallpaper_file(wp_dir, "scene.pkg"):
         return process_scene_wallpaper(wp_dir)
         
     return True

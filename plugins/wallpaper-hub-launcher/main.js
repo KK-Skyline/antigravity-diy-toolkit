@@ -1,10 +1,9 @@
 'use strict';
 
-module.exports = function registerWallpaperHub(config) {
+module.exports = function registerWallpaperHub(config, hubSession, wallpaperState) {
     const { BrowserWindow, dialog, ipcMain, shell } = require('electron');
     const { spawn } = require('node:child_process');
     const fs = require('node:fs');
-    const http = require('node:http');
     const path = require('node:path');
     const { setTimeout: delay } = require('node:timers/promises');
 
@@ -21,71 +20,31 @@ module.exports = function registerWallpaperHub(config) {
         ...DEFAULT_MESSAGES,
         ...(config.messages && typeof config.messages === 'object' ? config.messages : {})
     };
-    const HUB_WEB_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true };
-    const url = 'http://127.0.0.1:3210';
-    const hubScript = path.join(config.hubDir, 'wallpaper_hub_server.js');
+    const HUB_WEB_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'ag-wallpaper-hub' };
+    const url = config.hubOrigin || 'http://127.0.0.1:3210';
     let inFlight;
     let hubWindow;
 
-    function getBody(route, limit, deadline) {
-        return new Promise((resolve, reject) => {
-            const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-            const request = http.get(url + route, { signal }, response => {
-                response.on('error', reject);
-                if (response.statusCode !== 200) {
-                    resolve(null);
-                    response.destroy();
-                    return;
-                }
-                const chunks = [];
-                let size = 0;
-                response.on('data', chunk => {
-                    size += chunk.length;
-                    if (size > limit) {
-                        resolve(null);
-                        response.destroy();
-                        return;
-                    }
-                    chunks.push(chunk);
-                });
-                response.on('end', () => resolve(Buffer.concat(chunks)));
-            });
-            request.on('error', reject);
-        });
-    }
-
-    function isValidHubConfig(cfg) {
-        return Boolean(cfg && typeof cfg === 'object' && !Array.isArray(cfg) &&
-            typeof cfg.enabled === 'boolean' &&
-            typeof cfg.workshopId === 'string' &&
-            typeof cfg.opacity === 'number' &&
-            typeof cfg.blur === 'number');
-    }
-
     async function probeHub(deadline) {
+        let key;
         try {
-            const body = await getBody('/api/config', 65536, deadline);
-            if (!body) return 'foreign';
-            const cfg = JSON.parse(body.toString('utf8'));
-            return isValidHubConfig(cfg) ? 'ready' : 'foreign';
+            key = hubSession.loadHubKey();
         } catch (error) {
-            if (error instanceof SyntaxError) return 'foreign';
-            if (error.code === 'ECONNREFUSED') return 'offline';
-            if (['ABORT_ERR', 'ECONNRESET', 'EPIPE'].includes(error.code)) return 'pending';
-            throw error;
+            if (error.code !== 'ENOENT') throw error;
         }
+        return hubSession.requestHubTicket(url, key, deadline, wallpaperState.installationKey(process.resourcesPath));
     }
 
-    async function startHub(deadline) {
+    async function startHub(deadline, toolkit, hubScript) {
         const onWindows = process.platform === 'win32';
         const entry = onWindows
-            ? path.join(config.hubDir, 'plugins', 'wallpaper-hub-launcher', 'start-hub.js')
+            ? path.join(toolkit.hubDir, 'plugins', 'wallpaper-hub-launcher', 'start-hub.js')
             : hubScript;
-        const node = fs.existsSync(config.nodeExec) ? config.nodeExec : 'node';
+        const node = fs.existsSync(toolkit.nodeExec) ? toolkit.nodeExec : 'node';
         await fs.promises.access(entry, fs.constants.R_OK);
         return new Promise((resolve, reject) => {
             const child = spawn(node, [entry], {
-                cwd: config.hubDir, detached: !onWindows,
+                cwd: toolkit.hubDir, detached: !onWindows,
                 stdio: onWindows ? ['ignore', 'ignore', 'pipe'] : 'ignore',
                 windowsHide: true, shell: false,
                 signal: onWindows ? AbortSignal.timeout(Math.max(1, deadline - Date.now())) : undefined
@@ -111,16 +70,16 @@ module.exports = function registerWallpaperHub(config) {
     function allowedNavigation(target) {
         try {
             const dest = new URL(target);
-            return !dest.username && !dest.password &&
-                (dest.origin === url || dest.origin === 'http://localhost:3210');
+            return !dest.username && !dest.password && dest.origin === url;
         } catch {
             return false;
         }
     }
 
-    async function openWindow() {
+    async function openWindow(launchUrl) {
         if (hubWindow && !hubWindow.isDestroyed()) {
             if (hubWindow.isMinimized()) hubWindow.restore();
+            await hubWindow.loadURL(launchUrl);
             hubWindow.focus();
             return;
         }
@@ -145,7 +104,7 @@ module.exports = function registerWallpaperHub(config) {
             };
         });
         try {
-            await win.loadURL(url);
+            await win.loadURL(launchUrl);
         } catch (error) {
             if (!win.isDestroyed()) win.destroy();
             throw error;
@@ -174,19 +133,27 @@ module.exports = function registerWallpaperHub(config) {
         while (Date.now() < deadline) {
             if (delayFirst) await delay(Math.min(150, Math.max(0, deadline - Date.now())));
             state = await probeHub(Math.min(deadline, Date.now() + 600));
-            if (shouldStop(state)) break;
+            if (shouldStop(state.status)) break;
             if (!delayFirst) await delay(Math.min(150, Math.max(0, deadline - Date.now())));
         }
         return state;
     }
 
     async function launch() {
+        if (process.getuid?.() === 0) return fail('hub_start_failed', messages.hubStartFailed);
         const timeout = () => fail('hub_start_timeout', messages.hubStartTimeout);
         let state = await probeHub(Date.now() + 600);
-        if (state === 'pending') {
+        if (state.status === 'pending') {
             state = await waitForHub(Date.now() + 5000, s => s !== 'pending', true) ?? state;
         }
-        if (state === 'offline') {
+        if (state.status === 'offline') {
+            const runtime = wallpaperState.createWallpaperState(hubSession.getPrivateRuntimeDir());
+            const toolkit = runtime.readInstallation(process.resourcesPath)?.launcher;
+            if (typeof toolkit?.hubDir !== 'string' || !path.isAbsolute(toolkit.hubDir) ||
+                typeof toolkit.nodeExec !== 'string' || !path.isAbsolute(toolkit.nodeExec)) {
+                return fail('hub_script_missing', messages.hubScriptMissing);
+            }
+            const hubScript = path.join(toolkit.hubDir, 'wallpaper_hub_server.js');
             try {
                 await fs.promises.access(hubScript, fs.constants.R_OK);
             } catch (error) {
@@ -197,17 +164,25 @@ module.exports = function registerWallpaperHub(config) {
             }
             const deadline = Date.now() + 5000;
             try {
-                await startHub(deadline);
+                await startHub(deadline, toolkit, hubScript);
             } catch (error) {
                 if (error.code === 'ABORT_ERR') return timeout();
                 return fail('hub_start_failed', messages.hubStartFailed, error);
             }
             state = await waitForHub(deadline, s => s === 'ready' || s === 'foreign', false) ?? state;
         }
-        if (state === 'foreign') return fail('hub_port_in_use', messages.hubPortInUse);
-        if (state !== 'ready') return timeout();
-        if (config.openMode === 'window') await openWindow();
-        else await shell.openExternal(url);
+        if (state.status === 'foreign') return fail('hub_port_in_use', messages.hubPortInUse);
+        if (state.status !== 'ready') return timeout();
+        if (config.openMode === 'window') await openWindow(hubSession.hubLaunchURL(url, state.ticket));
+        else {
+            const file = hubSession.createBrowserLaunchDocument(url, state.ticket);
+            try {
+                if (await shell.openPath(file)) throw new Error('Could not open the Hub launch file');
+            } catch (error) {
+                hubSession.clearBrowserLaunchDocuments(state.ticket);
+                throw error;
+            }
+        }
         return { ok: true, mode: config.openMode, url };
     }
 

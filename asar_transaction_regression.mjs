@@ -9,6 +9,7 @@ import * as asar from '@electron/asar';
 import { escape as escapeGlob } from 'minimatch';
 import { wrappedFs as asarFs } from './node_modules/@electron/asar/lib/wrapped-fs.js';
 import * as tx from './asar_transaction.mjs';
+import wallpaperState from './core/wallpaper_state.js';
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-asar-test-'));
 // 官方原版备份仓库放进测试目录，不碰真实的用户数据目录；子进程通过 env 继承
@@ -293,7 +294,7 @@ try {
     fs.cpSync(`${live}.unpacked`, `${integrationLive}.unpacked`, { recursive: true });
     const enginePath = fileURLToPath(new URL('./localization_engine.js', import.meta.url));
     const env = { ...process.env, HOME: safeHome, USERPROFILE: safeHome,
-        APPDATA: path.join(safeHome, 'AppData', 'Roaming'), XDG_CONFIG_HOME: path.join(safeHome, '.config') };
+        APPDATA: path.join(safeHome, 'AppData', 'Roaming'), LOCALAPPDATA: safeHome, XDG_CONFIG_HOME: path.join(safeHome, '.config') };
     const homedir = spawnSync(process.execPath, ['-e', "process.stdout.write(require('os').homedir())"], { env, encoding: 'utf8' });
     assert.equal(homedir.stdout, safeHome);
     const installRun = spawnSync(process.execPath, [enginePath, '--confirm-unverified-baseline', '--install-dir', integration], { env, encoding: 'utf8' });
@@ -301,7 +302,9 @@ try {
     assert.equal(tx.inspectArchive(integrationLive).localized, true);
     const localizedHash = hash(integrationLive);
     const releaseIntegration = tx.acquireLock(integrationResources);
-    const engineConfig = path.join(path.dirname(enginePath), 'wallpaper_config.json');
+    const runtimeBase = process.platform === 'win32' ? safeHome : process.platform === 'darwin'
+        ? path.join(safeHome, 'Library', 'Application Support') : path.join(safeHome, '.local', 'state');
+    const engineConfig = path.join(runtimeBase, 'antigravity2-cn', 'wallpaper', 'wallpaper_config.json');
     const configBeforeBusy = fs.existsSync(engineConfig) ? fs.readFileSync(engineConfig) : null;
     const busyApply = spawnSync(process.execPath, [enginePath, '--wallpaper', '--hub-config',
         JSON.stringify({ workshopId: '123', opacity: 0.2 }), '--install-dir', integration], { env, encoding: 'utf8' });
@@ -633,7 +636,8 @@ cp.execFileSync = (command, args, options) => {
             '--wallpaper', '--hub-config', JSON.stringify({ workshopId: '123', opacity: 0.2 }),
             '--confirm-unverified-baseline', '--install-dir', isolatedInstall], { env, encoding: 'utf8' });
         assert.equal(hubRun.status, 0, hubRun.stderr);
-        assert.equal(JSON.parse(fs.readFileSync(isolatedConfig)).opacity, 0.2);
+        assert.equal(JSON.parse(fs.readFileSync(isolatedConfig)).opacity, 0.4);
+        assert.equal(Object.values(JSON.parse(fs.readFileSync(engineConfig)).installations)[0].settings.opacity, 0.2);
         assert.equal(tx.inspectArchive(path.join(isolatedResources, 'app.asar')).localized, true);
     }
     }
@@ -807,6 +811,69 @@ cp.execFileSync = (command, args, options) => {
     finally { releaseLiveStage(); }
     assert.equal(fs.readFileSync(liveStage, 'utf8'), 'active owner');
     fs.unlinkSync(liveStage);
+    const directoryB = path.join(mixed, 'resources-b');
+    fs.mkdirSync(directoryB);
+    const stateA = wallpaperState.installationKey(mixedResources);
+    const stateB = wallpaperState.installationKey(directoryB);
+    fs.copyFileSync(mixedBackup, path.join(directoryB, 'app.asar'));
+    fs.cpSync(`${mixedLive}.unpacked`, path.join(directoryB, 'app.asar.unpacked'), { recursive: true });
+    const baselineB = tx.prepareBaseline(directoryB, { confirmUnverified: true });
+    const aBefore = { settings: { workshopId: '301' }, media: { poster: 'old-a.png' }, launcher: { nodeExec: 'old-a' } };
+    const aInterrupted = { settings: { workshopId: '302' }, media: { poster: 'interrupted-a.png' }, launcher: { nodeExec: 'interrupted-a' } };
+    const bCommitted = { settings: { workshopId: '401' }, media: { poster: 'committed-b.png' }, launcher: { nodeExec: 'committed-b' } };
+    fs.writeFileSync(mixedConfig, JSON.stringify({ installations: { [stateA]: aBefore } }));
+    const crashA = spawnSync(process.execPath, ['--input-type=module', '-e',
+        `import fs from 'node:fs'; import { packAndReplace } from ${JSON.stringify(new URL('./asar_transaction.mjs', import.meta.url).href)}; const rename = fs.renameSync; fs.renameSync = (from, to) => { const result = rename(from, to); if (to === ${JSON.stringify(mixedConfig)} && from.includes('.new-')) process.exit(94); return result; }; await packAndReplace(${JSON.stringify(mixedResources)}, ${JSON.stringify(mixedExtracted)}, ${JSON.stringify(mixedBackup)}, ${JSON.stringify({ file: mixedConfig, scope: stateA, value: { installations: { [stateA]: aInterrupted } } })});`],
+        { encoding: 'utf8' });
+    assert.equal(crashA.status, 94, crashA.stderr);
+    const accountState = JSON.parse(fs.readFileSync(mixedConfig, 'utf8'));
+    accountState.installations[stateB] = bCommitted;
+    await tx.packAndReplace(directoryB, mixedExtracted, baselineB, { file: mixedConfig, scope: stateB, value: accountState });
+    const committedPackageB = hash(path.join(directoryB, 'app.asar'));
+    const accountBeforeRecovery = JSON.parse(fs.readFileSync(mixedConfig, 'utf8'));
+    const anotherHome = path.join(mixed, 'another-account');
+    fs.mkdirSync(anotherHome);
+    const anotherConfig = path.join(anotherHome, 'wallpaper_config.json');
+    const otherRecord = '{"otherAccount":true}';
+    fs.writeFileSync(anotherConfig, otherRecord);
+    const pendingMarker = path.join(mixedResources, 'app.asar.config.pending');
+    const sharedMarker = JSON.parse(fs.readFileSync(pendingMarker, 'utf8'));
+    assert.deepEqual(Object.keys(sharedMarker).sort(), ['id', 'mode', 'next', 'previous', 'version']);
+    assert.equal(sharedMarker.version, 3);
+    const priorBaselineStore = process.env.AG_BASELINE_STORE;
+    process.env.AG_BASELINE_STORE = path.join(anotherHome, 'no-baseline-store');
+    try {
+        fs.writeFileSync(pendingMarker, JSON.stringify({ ...sharedMarker, previous: '0'.repeat(64) }));
+        assert.throws(() => tx.recover(mixedResources, { configFile: anotherConfig }), /Shared ASAR rollback hash mismatch/);
+        assert.ok(fs.existsSync(`${mixedLive}.rollback`));
+        fs.writeFileSync(pendingMarker, JSON.stringify(sharedMarker));
+        tx.recover(mixedResources, { configFile: anotherConfig });
+    } finally { process.env.AG_BASELINE_STORE = priorBaselineStore; }
+    assert.equal(hash(mixedLive), committedMixedHash);
+    assert.equal(fs.readFileSync(anotherConfig, 'utf8'), otherRecord);
+    assert.deepEqual(JSON.parse(fs.readFileSync(mixedConfig, 'utf8')), accountBeforeRecovery);
+    tx.recover(mixedResources, { configFile: mixedConfig });
+    assert.equal(hash(mixedLive), committedMixedHash);
+    assert.equal(hash(path.join(directoryB, 'app.asar')), committedPackageB);
+    const restoredAccount = JSON.parse(fs.readFileSync(mixedConfig, 'utf8'));
+    assert.deepEqual(restoredAccount.installations[stateA], aBefore);
+    assert.deepEqual(restoredAccount.installations[stateB], accountBeforeRecovery.installations[stateB]);
+    const committedIntent = { ...restoredAccount, installations: { ...restoredAccount.installations, [stateA]: aInterrupted } };
+    const crashAfterCommit = spawnSync(process.execPath, ['--input-type=module', '-e',
+        `import fs from 'node:fs'; import { packAndReplace } from ${JSON.stringify(new URL('./asar_transaction.mjs', import.meta.url).href)}; const unlink = fs.unlinkSync; fs.unlinkSync = file => { unlink(file); if (file === ${JSON.stringify(pendingMarker)}) process.exit(95); }; await packAndReplace(${JSON.stringify(mixedResources)}, ${JSON.stringify(mixedExtracted)}, ${JSON.stringify(mixedBackup)}, ${JSON.stringify({ file: mixedConfig, scope: stateA, value: committedIntent })});`],
+        { encoding: 'utf8' });
+    assert.equal(crashAfterCommit.status, 95, crashAfterCommit.stderr);
+    assert.equal(fs.existsSync(pendingMarker), false);
+    const journals = () => fs.readdirSync(path.dirname(mixedConfig)).filter(name => name.startsWith('wallpaper_config.json.rollback-'));
+    assert.equal(journals().length, 1);
+    const releaseCommitCleanup = tx.acquireLock(mixedResources);
+    try {
+        tx.recover(mixedResources, { configFile: mixedConfig });
+        tx.cleanupOrphanStages(mixedResources, mixedConfig);
+    } finally { releaseCommitCleanup(); }
+    assert.deepEqual(journals(), []);
+    assert.equal(JSON.parse(fs.readFileSync(mixedConfig, 'utf8')).installations[stateA].settings.workshopId, '302');
+    fs.writeFileSync(mixedConfig, committedConfig);
     const beforeDiskFull = snapshot(mixedResources);
     const writeMixed = fs.writeFileSync;
     fs.writeFileSync = (file, ...args) => {
@@ -864,7 +931,15 @@ cp.execFileSync = (command, args, options) => {
     assert.deepEqual(fs.readFileSync(mixedConfig), committedConfig);
     fs.renameSync = (from, to) => {
         const result = renameMixed(from, to);
-        if (to === mixedConfig && from.includes('.new-')) throw new Error('simulated crash after config rename');
+        if (to === mixedConfig && from.includes('.new-')) {
+            const pending = fs.readFileSync(path.join(mixedResources, 'app.asar.config.pending'), 'utf8');
+            const marker = JSON.parse(pending);
+            assert.deepEqual(Object.keys(marker).sort(), ['id', 'mode', 'version']);
+            assert.equal(marker.version, 2);
+            assert.ok(!pending.includes(String(committedConfig)) && !pending.includes(committedConfig.toString('base64')));
+            assert.equal(fs.existsSync(`${mixedConfig}.rollback-${marker.id}`), true);
+            throw new Error('simulated crash after config rename');
+        }
         return result;
     };
     try {
@@ -879,8 +954,8 @@ cp.execFileSync = (command, args, options) => {
             { encoding: 'utf8' });
         assert.equal(configCrash.signal, 'SIGKILL', configCrash.stderr);
         assert.ok(fs.existsSync(path.join(mixedResources, 'app.asar.config.pending')));
-        const pendingStageName = JSON.parse(fs.readFileSync(path.join(mixedResources, 'app.asar.config.pending'))).stage;
-        const pendingConfigStage = path.join(path.dirname(mixedConfig), pendingStageName);
+        const oldPending = JSON.parse(fs.readFileSync(path.join(mixedResources, 'app.asar.config.pending')));
+        const pendingConfigStage = `${mixedConfig}.new-${oldPending.id}`;
         const pendingAsarStage = path.join(mixedResources, `app.asar.new-999999999-${crypto.randomUUID()}`);
         fs.writeFileSync(pendingConfigStage, 'recoverable stage');
         fs.writeFileSync(pendingAsarStage, 'unrelated orphan');
@@ -921,6 +996,20 @@ cp.execFileSync = (command, args, options) => {
     } finally { fs.renameSync = renameMixed; }
     assert.equal(fs.existsSync(mixedConfig), false);
     assert.equal(hash(mixedLive), committedMixedHash);
+    const legacyDirectory = path.join(mixed, 'legacy-config');
+    fs.mkdirSync(legacyDirectory, { mode: 0o700 });
+    const legacyConfig = path.join(legacyDirectory, 'wallpaper_config.json');
+    fs.writeFileSync(legacyConfig, '{"workshopId":"902"}');
+    const legacyValue = Buffer.from('{"workshopId":"901"}');
+    const legacyStage = path.basename(legacyConfig) + '.new-' + crypto.randomUUID();
+    fs.writeFileSync(path.join(legacyDirectory, legacyStage), '{}');
+    fs.writeFileSync(path.join(mixedResources, 'app.asar.config.pending'), JSON.stringify({ mode: 'config', file: legacyConfig,
+        stage: legacyStage, hadConfig: true, original: legacyValue.toString('base64'),
+        originalSha256: crypto.createHash('sha256').update(legacyValue).digest('hex') }));
+    tx.recover(mixedResources, { configFile: mixedConfig, legacyConfigFile: legacyConfig });
+    assert.deepEqual(fs.readFileSync(mixedConfig), legacyValue);
+    assert.equal(fs.readFileSync(legacyConfig, 'utf8'), '{"workshopId":"902"}');
+    assert.equal(fs.existsSync(path.join(mixedResources, 'app.asar.config.pending')), false);
     for (const script of ['一键彻底还原官方英文(保底防炸).bat', '一键彻底还原官方英文(保底防炸).ps1']) {
         const content = fs.readFileSync(new URL(script, import.meta.url), 'utf8');
         assert.match(content, /localization_engine\.js/);

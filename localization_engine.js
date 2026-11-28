@@ -3,6 +3,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const child_process = require('child_process');
+const { getPrivateRuntimeDir } = require('./core/hub_session');
+const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES } = require('./core/wallpaper_state');
 
 // --tw 參數：使用繁體中文字典 (dicts_tw/)，否則使用預設簡體字典 (dicts/)
 const USE_TW = process.argv.includes('--tw');
@@ -183,14 +185,13 @@ const hostHelpers = {
     }
 };
 
-function generateJs(configOverride = null) {
+function generateJs() {
     const { active, allConfigs } = getActivePlugins();
     const baseCtx = injector.buildContextBase({
         rootDir: __dirname,
         isV2: false,
         cliFlags: { USE_TW, USE_DARK_BLUE, USE_WALLPAPER, BRAND_TITLE_MODE, NO_I18N },
         allConfigs,
-        shared: { configOverride },
         hostHelpers
     });
     injector.runPrepare(active, baseCtx);
@@ -219,7 +220,7 @@ const {
 // ==========================================
 // Antigravity 2.0 汉化引擎 (ASAR打包注入模式)
 // ==========================================
-async function install20(resourcesDir, transaction, confirmUnverified, configPlan, txCtx = null) {
+async function install20(resourcesDir, transaction, confirmUnverified, options, txCtx = null) {
     const asarPath = path.join(resourcesDir, "app.asar");
     if (!fs.existsSync(asarPath)) {
         console.error(`[错误] 未在资源目录中找到 app.asar: ${resourcesDir}`);
@@ -244,7 +245,13 @@ async function install20(resourcesDir, transaction, confirmUnverified, configPla
         return false;
     }
 
-    const { active, allConfigs } = getActivePlugins();
+    const { active, allConfigs } = options.plugins;
+    const { state, owner, hubConfig, manageState } = options;
+    const key = manageState ? installationKey(resourcesDir) : null;
+    const stored = manageState ? owner.run(state.read) : null;
+    const saved = stored || (manageState ? owner.run(() => state.readLegacy(__dirname)) : null) || {};
+    const previous = saved.installations?.[key] || {};
+    const settings = wallpaperSettings({ ...(previous.settings || saved), ...hubConfig });
     const ctx = injector.buildContextBase({
         rootDir: __dirname,
         tempDir,
@@ -252,10 +259,20 @@ async function install20(resourcesDir, transaction, confirmUnverified, configPla
         isV2: true,
         cliFlags: { USE_TW, USE_DARK_BLUE, USE_WALLPAPER, BRAND_TITLE_MODE, NO_I18N },
         allConfigs,
-        shared: { configOverride: configPlan?.value || null },
-        hostHelpers
+        shared: { wallpaperState: settings, wallpaperPrevious: previous, firstWallpaperInstall: !stored },
+        hostHelpers: owner.uid ? {} : hostHelpers
     });
-    injector.runPrepare(active, ctx);
+    owner.run(() => injector.runPrepare(active, ctx));
+    const configPlan = manageState ? { file: state.file, scope: key, runPrivate: owner.run, value: {
+        ...saved,
+        installations: { ...saved.installations, [key]: {
+            settings, updated: Date.now(), installDir: options.installDir, resourcesDir,
+            media: ctx.shared.wallpaperMedia || null,
+            lastGood: ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            launcher: active.some(plugin => plugin.manifest.id === 'wallpaper-hub-launcher')
+                ? { hubDir: __dirname, nodeExec: process.execPath } : null
+        } }
+    } } : null;
 
     console.log(`[修改] 正在向 preload.js 注入汉化代码...`);
     let content = fs.readFileSync(preloadPath, 'utf-8');
@@ -424,6 +441,7 @@ async function main() {
     let manualDir = "";
     let noKill = true; // 默认不主动杀死客户端，防止中断用户当前的智能体配对会话
     let hubConfig = null;
+    let hubRequest = null;
     let confirmUnverified = false;
 
     const args = process.argv.slice(2);
@@ -442,21 +460,46 @@ async function main() {
         } else if (args[i] === '--confirm-unverified-baseline') {
             confirmUnverified = true;
         } else if (args[i] === '--hub-config') {
-            if (hubConfig || !args[i + 1] || args[i + 1].length > 2048) throw new Error('Invalid Hub config');
-            const candidate = JSON.parse(args[++i]);
-            const ranges = { opacity: [0.15, 1], blur: [0, 25], brightness: [50, 150],
-                contrast: [50, 160], saturate: [30, 180], darken: [0, 50] };
-            if (!USE_WALLPAPER || huifu || !candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
-                typeof candidate.workshopId !== 'string' || !/^\d{1,20}$/.test(candidate.workshopId) ||
-                Object.keys(candidate).some(key => key !== 'workshopId' && key !== 'flipHorizontal' && !ranges[key]) ||
-                (candidate.flipHorizontal !== undefined && typeof candidate.flipHorizontal !== 'boolean') ||
-                Object.entries(ranges).some(([key, [min, max]]) => candidate[key] !== undefined &&
-                    (typeof candidate[key] !== 'number' || !Number.isFinite(candidate[key]) ||
-                        candidate[key] < min || candidate[key] > max))) throw new Error('Invalid Hub config');
-            hubConfig = candidate;
+            if (hubConfig || hubRequest || !args[i + 1] || args[i + 1].length > 2048) throw new Error('Invalid Hub config');
+            hubConfig = args[++i];
+        } else if (args[i] === '--hub-config-request') {
+            if (hubConfig || hubRequest || !/^[a-f0-9]{64}$/.test(args[i + 1])) throw new Error('Invalid Hub config');
+            hubRequest = args[++i];
         }
     }
-    if (hubConfig && huifu) throw new Error('Invalid Hub config');
+    if ((hubConfig || hubRequest) && (!USE_WALLPAPER || huifu)) throw new Error('Invalid Hub config');
+
+    const owner = hostEnv.wallpaperStateOwner();
+    const state = createWallpaperState(getPrivateRuntimeDir(owner.home));
+    let scopedInstall;
+    if (hubConfig || hubRequest) {
+        let candidate;
+        try { candidate = hubRequest ? owner.run(() => state.readRequest(hubRequest)) : JSON.parse(hubConfig); }
+        catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+        if (hubRequest && candidate && Object.hasOwn(candidate, 'scope')) {
+            scopedInstall = candidate.scope;
+            if (manualDir || typeof scopedInstall !== 'string' || !/^[a-f0-9]{64}$/.test(scopedInstall)) {
+                throw new Error('Invalid Hub installation scope');
+            }
+            const account = owner.run(state.read);
+            const registered = account?.installations?.[scopedInstall]?.installDir;
+            const resolved = registered || (candidate.bootstrap === true ? owner.run(hostEnv.probeInstallationDir) : null);
+            if (typeof resolved !== 'string' || !path.isAbsolute(resolved) || !fs.existsSync(resolved)) {
+                throw new Error('Hub installation is no longer registered');
+            }
+            manualDir = resolved;
+            candidate = candidate.config;
+        }
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
+            typeof candidate.workshopId !== 'string' || !/^\d{1,20}$/.test(candidate.workshopId) ||
+            Object.keys(candidate).some(key => key !== 'workshopId' && key !== 'flipHorizontal' && !Object.hasOwn(NUMBER_RANGES, key)) ||
+            Object.entries(NUMBER_RANGES).some(([key, [min, max]]) => candidate[key] !== undefined &&
+                (typeof candidate[key] !== 'number' || !Number.isFinite(candidate[key]) || candidate[key] < min || candidate[key] > max)) ||
+            (candidate.flipHorizontal !== undefined && typeof candidate.flipHorizontal !== 'boolean')) {
+            throw new Error('Invalid Hub config');
+        }
+        hubConfig = candidate;
+    }
 
     // 1. 探测路径
     const installDir = detectInstallationDir(manualDir);
@@ -482,6 +525,9 @@ async function main() {
         throw new Error(`无法定位有效的资源目录: ${resourcesDir}`);
     }
 
+    if (scopedInstall && installationKey(resourcesDir) !== scopedInstall) {
+        throw new Error('Hub installation no longer matches its registered resources');
+    }
     ensureWritePermission(resourcesDir);
 
     // 3. 根据架构执行
@@ -499,9 +545,12 @@ async function main() {
         }
     }
     const releaseLock = transaction ? transaction.acquireLock(resourcesDir) : null;
+    let releasePrivateLock;
     try {
     const txCtx = transaction && transaction.createTransactionContext ? transaction.createTransactionContext() : null;
-    if (isV2) transaction.preflightBaselineConsent(resourcesDir, { confirmUnverified, txCtx });
+    if (isV2 && !transaction.hasSharedConfigRecovery(resourcesDir)) {
+        transaction.preflightBaselineConsent(resourcesDir, { confirmUnverified, txCtx });
+    }
     wasAppRunning = checkIfAppIsRunning(installDir);
     if (wasAppRunning && noKill) {
         throw new Error('Antigravity 正在运行；请先手动关闭，或明确使用 --close-app。');
@@ -510,24 +559,23 @@ async function main() {
         closeAntigravityProcesses(installDir);
         if (checkIfAppIsRunning(installDir)) throw new Error('Antigravity 未能关闭，已停止写入。');
     }
+    const plugins = huifu ? null : getActivePlugins();
+    const manageState = isV2 && Boolean(hubConfig || plugins?.active.some(({ manifest }) =>
+        ['wallpaper-engine', 'wallpaper-hub-launcher'].includes(manifest.id)));
     if (isV2) {
         if (checkIfAppIsRunning(installDir)) throw new Error('Antigravity 在锁定后重新启动，已停止写入。');
-        transaction.recover(resourcesDir, { rescueSidecar: huifu,
-            configFile: path.join(__dirname, 'wallpaper_config.json'), confirmUnverified, txCtx });
-        transaction.cleanupOrphanStages(resourcesDir, path.join(__dirname, 'wallpaper_config.json'));
-    }
-    let configPlan = null;
-    if (hubConfig) {
-        if (!isV2) throw new Error('Hub config transaction requires ASAR installation');
-        const configFile = path.join(__dirname, 'wallpaper_config.json');
-        let current = {};
-        if (fs.existsSync(configFile)) {
-            try { current = JSON.parse(fs.readFileSync(configFile, 'utf8')); }
-            catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+        if (manageState || fs.existsSync(path.join(resourcesDir, 'app.asar.config.pending')) || owner.run(state.exists)) {
+            releasePrivateLock = owner.run(() => {
+                state.ensure();
+                return transaction.acquireLock(state.directory);
+            });
         }
-        if (!current || typeof current !== 'object' || Array.isArray(current)) current = {};
-        configPlan = { file: configFile, value: { ...current, ...hubConfig } };
+        transaction.recover(resourcesDir, { rescueSidecar: huifu,
+            configFile: state.file, legacyConfigFile: path.join(__dirname, 'wallpaper_config.json'),
+            runPrivate: owner.run, confirmUnverified, txCtx });
+        transaction.cleanupOrphanStages(resourcesDir, state.file, owner.run);
     }
+    if (hubConfig && !isV2) throw new Error('Hub config transaction requires ASAR installation');
     if (huifu) {
         console.log("====== 正在卸载中文汉化，恢复官方原版 ======");
         if (isV2) {
@@ -538,13 +586,15 @@ async function main() {
     } else {
         console.log("====== 正在安装 Antigravity 中文汉化 ======");
         if (isV2) {
-            success = await install20(resourcesDir, transaction, confirmUnverified, configPlan, txCtx);
+            success = await install20(resourcesDir, transaction, confirmUnverified,
+                { plugins, state, owner, hubConfig, manageState, installDir }, txCtx);
         } else {
             success = install10(installDir);
         }
     }
     } finally {
-        if (releaseLock) releaseLock();
+        try { if (releasePrivateLock) owner.run(releasePrivateLock); }
+        finally { if (releaseLock) releaseLock(); }
     }
 
     // 5. 校验通过且原来客户端被关闭，则自动重新启动客户端
@@ -564,7 +614,9 @@ async function main() {
                     console.warn(`[警告] 未找到客户端主程序: ${exePath}`);
                 }
             } else if (process.platform === 'darwin') {
-                child_process.execFileSync('open', [installDir], { stdio: 'ignore', shell: false });
+                if (owner.uid) child_process.execFileSync('/usr/bin/sudo', ['-u', '#' + owner.uid, '--', '/usr/bin/open', installDir],
+                    { stdio: 'ignore', shell: false });
+                else child_process.execFileSync('open', [installDir], { stdio: 'ignore', shell: false });
                 console.log("[启动] 客户端启动成功！");
             }
         } catch (e) {

@@ -2,10 +2,129 @@ let allWallpapers = [];
     let currentFilter = 'all';
     let selectedWp = null;
     let activeWorkshopId = '';
+    const sessionStorageKey = 'wallpaper-hub-session';
+    const openFromLauncher = '请从客户端壁纸入口或本机启动脚本重新打开壁纸库。';
+    const tokenPattern = /^[0-9a-f]{64}$/;
+    let authSession = null;
+    try {
+      const stored = sessionStorage.getItem(sessionStorageKey);
+      if (tokenPattern.test(stored)) authSession = stored;
+    } catch {
+      // The session remains usable in memory when browser storage is disabled.
+      // 浏览器禁用存储时，会话仍可在内存中使用。
+    }
+
+    function saveSession(value) {
+      authSession = value;
+      try {
+        if (value) sessionStorage.setItem(sessionStorageKey, value);
+        else sessionStorage.removeItem(sessionStorageKey);
+      } catch {
+        // Browser storage is optional; never fall back to cookies.
+        // 浏览器存储是可选的，不回退到 Cookie。
+      }
+    }
+
+    function showLocked() {
+      saveSession(null);
+      allWallpapers = [];
+      activeWorkshopId = '';
+      selectedWp = null;
+      const grid = document.getElementById('grid');
+      clearGridPreviews(grid);
+      grid.replaceChildren();
+      for (const id of ['countAll', 'countScene', 'countVideo', 'countWeb']) document.getElementById(id).textContent = '0';
+      closeDrawer();
+      document.getElementById('drawerTitle').textContent = '';
+      document.getElementById('drawerTypeBadge').textContent = '';
+      document.getElementById('steamLink').removeAttribute('href');
+      document.getElementById('statBadge').textContent = openFromLauncher;
+    }
+
+    async function loadSession() {
+      const params = new URLSearchParams(location.hash.slice(1));
+      if (!params.has('launch')) {
+        if (authSession) return fetchWallpapers();
+        showLocked();
+        return;
+      }
+      const ticket = params.get('launch');
+      history.replaceState(null, '', location.pathname + location.search);
+      if (!tokenPattern.test(ticket)) return showLocked();
+      try {
+        const response = await fetch('/_hub/session', {
+          method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + ticket }
+        });
+        if (!response.ok) return showLocked();
+        const { session } = await response.json();
+        if (!tokenPattern.test(session)) return showLocked();
+        saveSession(session);
+        await fetchWallpapers();
+      } catch {
+        showLocked();
+      }
+    }
+
+    async function authenticatedFetch(route, options = {}) {
+      const session = authSession;
+      if (!session) throw new Error(openFromLauncher);
+      const response = await fetch(route, {
+        ...options, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        headers: { ...options.headers, Authorization: 'Bearer ' + session }
+      });
+      if (response.status === 401) {
+        if (session === authSession) showLocked();
+        throw new Error(openFromLauncher);
+      }
+      return response;
+    }
+
+    const previewLoads = new WeakMap();
+    const previewObserver = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        previewObserver.unobserve(target);
+        loadPreview(target, target.dataset.preview);
+      }
+    }, { rootMargin: '200px' });
+
+    function clearPreview(img) {
+      previewObserver.unobserve(img);
+      const current = previewLoads.get(img);
+      if (current) {
+        current.controller.abort();
+        if (current.url) URL.revokeObjectURL(current.url);
+        previewLoads.delete(img);
+      }
+      img.removeAttribute('src');
+    }
+
+    function clearGridPreviews(grid) {
+      for (const img of grid.querySelectorAll('img[data-preview]')) clearPreview(img);
+    }
+
+    async function loadPreview(img, id) {
+      clearPreview(img);
+      const current = { controller: new AbortController(), url: null };
+      previewLoads.set(img, current);
+      try {
+        const response = await authenticatedFetch('/api/preview/' + id, { signal: current.controller.signal });
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (current.controller.signal.aborted || !img.isConnected) return;
+        current.url = URL.createObjectURL(blob);
+        img.style.visibility = '';
+        img.src = current.url;
+      } catch {
+        if (!current.controller.signal.aborted) img.style.visibility = 'hidden';
+      }
+    }
 
     // 初始化加载
     window.addEventListener('DOMContentLoaded', () => {
-      fetchWallpapers();
+      loadSession();
+      window.addEventListener('hashchange', loadSession);
       initSearch();
       initSliders();
       document.addEventListener('click', event => {
@@ -29,9 +148,11 @@ let allWallpapers = [];
     });
 
     async function fetchWallpapers(force = false) {
+      if (!authSession) return showLocked();
       document.getElementById('statBadge').textContent = '正在极速扫描壁纸库...';
       try {
-        const res = await fetch('/api/wallpapers' + (force ? '?refresh=1' : ''));
+        const res = await authenticatedFetch('/api/wallpapers' + (force ? '?refresh=1' : ''));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         allWallpapers = data.wallpapers || [];
         activeWorkshopId = data.activeId || '';
@@ -45,7 +166,7 @@ let allWallpapers = [];
 
         renderGrid();
       } catch(e) {
-        document.getElementById('statBadge').textContent = '扫描失败: ' + e.message;
+        if (authSession) document.getElementById('statBadge').textContent = '扫描失败: ' + e.message;
       }
     }
 
@@ -73,6 +194,7 @@ let allWallpapers = [];
     function renderGrid() {
       const query = document.getElementById('searchInput').value.trim().toLowerCase();
       const grid = document.getElementById('grid');
+      clearGridPreviews(grid);
       const emptyTip = document.getElementById('emptyTip');
 
       let list = allWallpapers.filter(item => {
@@ -107,7 +229,7 @@ let allWallpapers = [];
           <div data-wallpaper-id="${item.id}" class="group relative rounded-2xl bg-card border ${isActive ? 'border-emerald-500 ring-2 ring-emerald-500/30' : 'border-cardBorder hover:border-blue-500/60'} overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/50 flex flex-col">
             <!-- 缩略图容器 -->
             <div class="relative aspect-video w-full overflow-hidden bg-black/30 card-zoom">
-              <img src="/api/preview/${item.id}" loading="lazy" data-preview class="w-full h-full object-cover transition-transform duration-300" />
+              <img data-preview="${item.hasPreview ? item.id : ''}" class="w-full h-full object-cover transition-transform duration-300" />
 
               <!-- 标签徽章 -->
               <div class="absolute top-2 right-2 flex items-center gap-1">
@@ -129,6 +251,9 @@ let allWallpapers = [];
           </div>
         `;
       }).join('');
+      for (const img of grid.querySelectorAll('img[data-preview]')) {
+        if (img.dataset.preview) previewObserver.observe(img);
+      }
     }
 
     function escapeHtml(str) {
@@ -143,13 +268,17 @@ let allWallpapers = [];
 
       document.getElementById('drawerTitle').textContent = selectedWp.title;
       document.getElementById('drawerTypeBadge').textContent = selectedWp.type.toUpperCase();
-      document.getElementById('drawerPreviewImg').src = '/api/preview/' + selectedWp.id;
+      const preview = document.getElementById('drawerPreviewImg');
+      if (selectedWp.hasPreview) loadPreview(preview, selectedWp.id);
+      else clearPreview(preview);
       document.getElementById('steamLink').href = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + selectedWp.id;
 
       // 读取并还原当前配置
       try {
-        const res = await fetch('/api/config');
+        const res = await authenticatedFetch('/api/config');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const cfg = await res.json();
+        if (selectedWp?.id !== id) return;
         if (selectedWp.id === cfg.workshopId) {
           document.getElementById('sliderOpacity').value = Math.round((cfg.opacity ?? 0.68) * 100);
           document.getElementById('sliderBlur').value = cfg.blur ?? 0;
@@ -161,6 +290,7 @@ let allWallpapers = [];
           resetSliders();
         }
       } catch(e) {
+        if (selectedWp?.id !== id) return;
         resetSliders();
       }
 
@@ -169,6 +299,7 @@ let allWallpapers = [];
     }
 
     function closeDrawer() {
+      clearPreview(document.getElementById('drawerPreviewImg'));
       document.getElementById('drawer').classList.add('translate-x-full');
     }
 
@@ -292,7 +423,7 @@ let allWallpapers = [];
       };
 
       try {
-        const res = await fetch('/api/apply', {
+        const res = await authenticatedFetch('/api/apply', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -323,13 +454,17 @@ let allWallpapers = [];
       }
     }
 
-    function openCurrentDir() {
-      if (selectedWp && selectedWp.id) {
-        fetch('/api/open-folder', {
+    async function openCurrentDir() {
+      if (!selectedWp?.id) return;
+      try {
+        const response = await authenticatedFetch('/api/open-folder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: selectedWp.id })
         });
+        if (!response.ok) showToast('无法打开壁纸目录。', 'error');
+      } catch (error) {
+        showToast(error.message, 'error');
       }
     }
 
