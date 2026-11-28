@@ -11,7 +11,17 @@ const { installationKey } = require('./core/wallpaper_state');
 
 const hash = file => fs.existsSync(file)
     ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
-const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-hub-test-'));
+const fixtureRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-hub-test-')));
+let fixture = fixtureRoot;
+if (process.platform === 'win32') {
+    // Exercise an aliased fixture root without allowing aliases in production media lookup.
+    // 用临时别名覆盖测试夹具的根目录解析，生产媒体查找仍然拒绝别名。
+    const directory = path.join(fixtureRoot, 'data');
+    const alias = path.join(fixtureRoot, 'temp-alias');
+    fs.mkdirSync(directory);
+    fs.symlinkSync(directory, alias, 'junction');
+    fixture = fs.realpathSync.native(alias);
+}
 const fixtureConfig = path.join(fixture, 'wallpaper_config.json');
 const calls = path.join(fixture, 'localizer.calls');
 const appliedConfigs = path.join(fixture, 'localizer.applied');
@@ -189,7 +199,7 @@ async function main() {
     assert.strictEqual(configResponse.headers['cache-control'], 'no-store');
     assert.doesNotMatch(configResponse.text, /privateMarker|FIXTURE_CONFIG_PRIVATE|caretColor|monitor/);
     const previewResponse = await request('/api/preview/123');
-    assert.strictEqual(previewResponse.status, 200);
+    assert.strictEqual(previewResponse.status, 200, previewResponse.text);
     assert.strictEqual(previewResponse.headers['cache-control'], 'no-store');
     assert.strictEqual(previewResponse.headers['content-type'], 'image/png');
     assert.strictEqual(previewResponse.text, 'synthetic thumbnail');
@@ -404,7 +414,7 @@ main().catch(error => { console.error(error, server?.output, competingServer?.ou
         if (browserEntrypoint) await waitForExit(browserEntrypoint);
         if (competingServer) await waitForExit(competingServer);
         if (server) await waitForExit(server);
-        fs.rmSync(fixture, { recursive: true, force: true });
+        fs.rmSync(fixtureRoot, { recursive: true, force: true });
             console.log('fixture servers exited: ' + (server?.pid ?? 'none') + ', ' +
             (competingServer?.pid ?? 'none'));
     });

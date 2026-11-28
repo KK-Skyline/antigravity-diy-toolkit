@@ -13,7 +13,7 @@ const { localFile, relativeMediaPath } = require('../core/wallpaper_paths');
 const { getActiveWallpaper, getWallpaperById } = require('../wallpaper_engine_reader');
 
 function fixture(t) {
-    const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ag-workshop-test-'));
+    const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'ag-workshop-test-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 }
