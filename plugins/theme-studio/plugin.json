@@ -1,0 +1,25 @@
+{
+  "id": "theme-studio",
+  "name": "Antigravity Modern UI & Fluid Motion Studio",
+  "version": "1.0.0",
+  "layerOrder": 25,
+  "defaultEnabled": false,
+  "requires": [],
+  "conflictsWith": [],
+  "settingsSchema": {
+    "defaultStyle": {
+      "type": "enum",
+      "values": ["liquid-glass", "linear-graphite", "nordic-paper", "aurora-pulse", "monolith-oled", "prism-clay", "native-baseline"],
+      "default": "liquid-glass"
+    },
+    "defaultMotion": {
+      "type": "enum",
+      "values": ["fluid", "snappy", "playful", "calm"],
+      "default": "fluid"
+    },
+    "showSwitcher": {
+      "type": "boolean",
+      "default": true
+    }
+  }
+}

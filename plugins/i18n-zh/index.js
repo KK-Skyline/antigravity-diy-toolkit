@@ -355,7 +355,7 @@ module.exports = {
     const SKIP_TAGS = ['SCRIPT', 'STYLE', 'PRE', 'CODE'];
 
     // 代码及编辑器隔离选择器：排除代码块、编辑器、文件预览器、代码差异区、终端、浏览器地址栏与嵌入视口及语法高亮 Token
-    const CODE_ISOLATION_SELECTOR = 'pre, code, .monaco-editor, .cm-editor, .cm-line, [contenteditable="true"], .terminal, .xterm, .code-line, .code-block, .line-content, [aria-label="File Viewer"], [data-file-uri], [class*="diffEditor"], .token, .hljs, [class*="mtk"], [data-testid="background-task-command"], [data-testid="browser-url-display"], [data-browser-hole], webview';
+    const CODE_ISOLATION_SELECTOR = 'pre, code, .monaco-editor, .cm-editor, .cm-line, [contenteditable="true"], .terminal, .xterm, .code-line, .code-block, .line-content, [aria-label="File Viewer"], [data-file-uri], [class*="diffEditor"], .token, .hljs, [class*="mtk"], [data-testid="background-task-command"], [data-testid="browser-url-display"], [data-browser-hole], webview, .notranslate, [translate="no"]';
 
     function isCodeOrEditor(node) {
         try {
@@ -672,7 +672,11 @@ module.exports = {
     const origAttachShadow = Element.prototype.attachShadow;
     Element.prototype.attachShadow = function() {
         const sr = origAttachShadow.apply(this, arguments);
-        try { observer.observe(sr, obsOpts); } catch(e) {}
+        try {
+            if (this.getAttribute && this.getAttribute('translate') === 'no') return sr;
+            if (this.classList && this.classList.contains('notranslate')) return sr;
+            observer.observe(sr, obsOpts);
+        } catch(e) {}
         return sr;
     };
 
