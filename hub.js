@@ -409,7 +409,7 @@ let allWallpapers = [];
       const btn = document.getElementById('btnApply');
       const oldHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '<span class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></span> 正在打包注入 app.asar...';
+      btn.innerHTML = '<span class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></span> 正在应用壁纸并重启...';
 
       const payload = {
         workshopId: selectedWp.id,
@@ -419,7 +419,7 @@ let allWallpapers = [];
         contrast: parseInt(document.getElementById('sliderContrast').value),
         saturate: parseInt(document.getElementById('sliderSaturate').value),
         darken: parseInt(document.getElementById('sliderDarken').value),
-        autoRestart: document.getElementById('chkAutoRestart').checked
+        autoRestart: true
       };
 
       try {
@@ -441,7 +441,7 @@ let allWallpapers = [];
         }
       } catch(e) {
         if (payload.autoRestart && e instanceof TypeError) {
-          // 勾选了自动重启时，连接被客户端重载瞬间掐断属于预期情况
+          // 自动重启时，连接被客户端重载瞬间掐断属于预期情况
           activeWorkshopId = selectedWp.id;
           renderGrid();
           showToast('指令已提交，客户端正在重载，请稍候…（若长时间未启动请手动打开）', 'success');

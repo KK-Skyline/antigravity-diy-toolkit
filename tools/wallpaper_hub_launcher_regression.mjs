@@ -40,7 +40,7 @@ function setup(dist, enable, settings = {}, cliFlags = {}, isV2 = true) {
 
 function testInjection() {
     const manifests = pluginLoader.discoverPlugins(rootDir);
-    assert.equal(manifests.length, 7);
+    assert.equal(manifests.length, 8);
     const manifest = manifests.find(item => item.id === launcher);
     assert.equal(manifest.layerOrder, 28);
     assert.equal(manifest.defaultEnabled, false);

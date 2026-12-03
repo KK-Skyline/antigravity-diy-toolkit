@@ -359,8 +359,9 @@ const server = http.createServer((req, res) => {
                 // 执行注入打包引擎
                 const scriptPath = path.join(__dirname, 'localization_engine.js');
                 requestId = wallpaperState.createRequest({ ...target, config: patch });
+                const autoRestart = data.autoRestart !== false;
                 const args = [scriptPath, '--wallpaper', '--hub-config-request', requestId];
-                args.push(data.autoRestart ? '--close-app' : '--no-kill');
+                args.push(autoRestart ? '--close-app' : '--no-kill');
                 
                 child_process.execFile(process.execPath, args, { cwd: __dirname, windowsHide: true, shell: false }, (err, _stdout, stderr) => {
                     removeRequest();
@@ -380,10 +381,10 @@ const server = http.createServer((req, res) => {
                     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
                     res.end(JSON.stringify({
                         success: true,
-                        restarting: !!data.autoRestart,
+                        restarting: autoRestart,
                         warnings,
                         substituted,
-                        message: '壁纸应用成功！' + (data.autoRestart ? ' 客户端正在自动重启...' : ' 请手动重启客户端以生效。'),
+                        message: '壁纸应用成功！' + (autoRestart ? ' 客户端正在自动重启...' : ' 请手动重启客户端以生效。'),
                         workshopId: id
                     }));
                 });
@@ -550,9 +551,8 @@ function renderDashboardHtml() {
       <div>
         <h1 class="text-lg font-bold tracking-tight flex items-center gap-2">
           <span>Antigravity 壁纸控制中心</span>
-          <span class="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 font-mono">v2.0</span>
         </h1>
-        <p class="text-xs text-slate-400">已深度联动 Wallpaper Engine 创意工坊库</p>
+        <p class="text-xs text-slate-400">Wallpaper Engine 创意工坊</p>
       </div>
     </div>
 
@@ -583,7 +583,7 @@ function renderDashboardHtml() {
       <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-emerald-400 font-medium transition" data-type="active">当前生效</button>
     </div>
     <div class="text-slate-400 text-xs hidden sm:block">
-      点击任意卡片展开视觉调参面板
+      点击卡片调整壁纸效果
     </div>
   </div>
 
@@ -602,7 +602,7 @@ function renderDashboardHtml() {
     <!-- 抽屉头部 -->
     <div class="p-5 border-b border-cardBorder flex items-center justify-between">
       <div class="flex items-center gap-2">
-        <h2 class="text-base font-bold text-white">壁纸参数微调与应用</h2>
+        <h2 class="text-base font-bold text-white">壁纸设置</h2>
       </div>
       <button data-action="close" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -623,7 +623,7 @@ function renderDashboardHtml() {
 
       <!-- 参数微调面板 -->
       <div class="space-y-4 bg-[#141a29] p-4 rounded-xl border border-cardBorder select-none">
-        <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">视觉通透度与色彩微调</h3>
+        <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">显示效果</h3>
         
         <!-- 透明度 -->
         <div>
@@ -687,14 +687,9 @@ function renderDashboardHtml() {
 
       <!-- 操作与选项 -->
       <div class="space-y-3 pt-2">
-        <label class="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer p-2.5 rounded-lg bg-[#141a29] border border-cardBorder">
-          <input id="chkAutoRestart" type="checkbox" class="w-4 h-4 rounded text-blue-600 accent-blue-500" />
-          <span>允许关闭并重启 Antigravity 客户端（立即生效）</span>
-        </label>
-
         <button id="btnApply" data-action="apply" class="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-          <span>一键应用换肤到零重力</span>
+          <span>应用壁纸并重启 Antigravity</span>
         </button>
 
         <div class="flex items-center justify-between text-xs text-slate-400 px-1 pt-1">

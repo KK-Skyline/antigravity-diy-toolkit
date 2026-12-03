@@ -145,6 +145,7 @@ function parseIdListOption(name) {
 
 const CLI_ENABLE_PLUGINS = parseIdListOption('--enable');
 const CLI_DISABLE_PLUGINS = parseIdListOption('--disable');
+const NO_THEME_STUDIO = process.argv.includes('--no-theme-studio');
 
 function getActivePlugins() {
     const enable = [];
@@ -152,6 +153,7 @@ function getActivePlugins() {
     if (NO_I18N) disable.push('i18n-zh');
     if (USE_DARK_BLUE) enable.push('theme-obsidian-blue');
     if (USE_WALLPAPER) enable.push('wallpaper-engine', 'theme-acrylic', 'fx-rain', 'wallpaper-hub-launcher');
+    if (!NO_THEME_STUDIO) enable.push('theme-studio');
 
     for (const id of CLI_ENABLE_PLUGINS) {
         const idx = disable.indexOf(id);
