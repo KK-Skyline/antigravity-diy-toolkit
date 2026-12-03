@@ -211,7 +211,7 @@ async function main() {
     assert.strictEqual(page.headers['x-frame-options'], 'DENY');
     assert.match(page.text, /src="\/hub\.js"/);
     assert.match(page.text, /href="\/hub\.css"/);
-    assert.doesNotMatch(page.text, /id="chkAutoRestart"[^>]*\bchecked\b/);
+    assert.doesNotMatch(page.text, /id="chkAutoRestart"/);
     assert.doesNotMatch(page.text, /cdn\.tailwindcss|<script>|\sonclick=|\soninput=|\sonerror=/);
     assert.strictEqual((await request('/hub.css')).status, 200);
     assert.strictEqual((await request('/hub.js')).status, 200);
@@ -310,6 +310,12 @@ async function main() {
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)),
         ['--wallpaper', '--close-app']);
     fs.unlinkSync(waitFlag);
+
+    const defaultRestartApply = await post('/api/apply', { workshopId: '123' });
+    assert.strictEqual(defaultRestartApply.status, 200);
+    assert.strictEqual(JSON.parse(defaultRestartApply.text).restarting, true);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)),
+        ['--wallpaper', '--close-app']);
 
     competingServer = spawnHub(fixturePort);
     const conflictingExit = await waitForExit(competingServer);
