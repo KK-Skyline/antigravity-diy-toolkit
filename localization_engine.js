@@ -5,6 +5,12 @@ const crypto = require('crypto');
 const child_process = require('child_process');
 const { getPrivateRuntimeDir } = require('./core/hub_session');
 const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES } = require('./core/wallpaper_state');
+const cliHelp = require('./core/cli_help');
+
+if (cliHelp.wantsCliHelp(process.argv.slice(2))) {
+    console.log(cliHelp.renderCliHelp(cliHelp.resolveCliLocale(process.argv.slice(2))));
+    process.exit(0);
+}
 
 // --tw 參數：使用繁體中文字典 (dicts_tw/)，否則使用預設簡體字典 (dicts/)
 const USE_TW = process.argv.includes('--tw');

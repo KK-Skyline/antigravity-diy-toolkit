@@ -143,6 +143,28 @@ for (const [, code] of serverSource.matchAll(/code: '([A-Z_]+)', error:/g)) {
     if (!Object.prototype.hasOwnProperty.call(HUB_LOCALES['zh-CN'], 'error.' + code)) fail(`server code ${code} has no error.${code} translation`);
 }
 
+// 5. CLI help: three locales document the same flags, and every documented flag is one the installer reads.
+// 5. CLI 帮助：三种语言列出的参数一致，且都是安装器真实读取的参数。
+const { CLI_HELP, resolveCliLocale } = require(path.join(root, 'core', 'cli_help.js'));
+const flagsIn = text => [...new Set(text.match(/(?<![\w-])--[a-z][a-z0-9-]*/g))].sort().join(' ');
+assert.deepEqual(Object.keys(CLI_HELP), ['zh-CN', 'zh-TW', 'en']);
+for (const locale of ['zh-TW', 'en']) {
+    if (flagsIn(CLI_HELP[locale]) !== flagsIn(CLI_HELP['zh-CN'])) fail(`CLI help ${locale} documents different flags than zh-CN`);
+}
+if (CJK.test(CLI_HELP.en)) fail('English CLI help contains CJK text');
+if (simplifiedOnly.test(CLI_HELP['zh-TW'])) fail('zh-TW CLI help still contains Simplified characters');
+const engineSource = fs.readFileSync(path.join(root, 'localization_engine.js'), 'utf8') + serverSource;
+for (const flag of flagsIn(CLI_HELP.en).split(' ')) {
+    if (['--help', '--lang'].includes(flag)) continue;
+    if (!engineSource.includes(`'${flag}'`)) fail(`CLI help documents ${flag}, which neither localization_engine.js nor wallpaper_hub_server.js reads`);
+}
+assert.equal(resolveCliLocale(['--help', '--lang', 'zh-TW'], 'en-US'), 'zh-TW');
+assert.equal(resolveCliLocale(['--help', '--lang=en', '--tw'], 'zh-CN'), 'en');
+assert.equal(resolveCliLocale(['--tw', '--help'], 'en-US'), 'zh-TW');
+assert.equal(resolveCliLocale(['--only-skin', '--help'], 'zh-CN'), 'en');
+assert.equal(resolveCliLocale(['--help'], 'zh-Hant-HK'), 'zh-TW');
+assert.equal(resolveCliLocale(['--help'], 'de-DE'), 'en');
+
 if (failures.length) {
     console.error('Wallpaper Hub i18n regression: FAIL');
     for (const message of failures) console.error('  - ' + message);

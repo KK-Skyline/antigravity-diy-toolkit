@@ -4,7 +4,7 @@
 >
 > 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
 
-[繁體中文版說明 (README_TW.md)](README_TW.md)
+**简体中文** | [繁體中文](README_TW.md) | [English](README_EN.md)
 
 ---
 
@@ -75,6 +75,8 @@ node localization_engine.js --confirm-unverified-baseline
   ```
   服务通过本机身份验证后会打开默认浏览器。手动输入地址只能打开空页面。
 
+**界面语言**：选择库支持简体中文、繁体中文和英文。首次打开时跟随客户端的安装语言（`--tw` 为繁体，`--only-skin` 为英文），也可以用右上角的 `简 / 繁 / EN` 随时切换，选择会被记住。
+
 **使用与排查**：
 - 点任意壁纸卡片展开右侧面板，调好参数点 **「应用」**（勾选自动重启可一键重启客户端生效）；
 - 网页应用沿用 Hub 的自动安装目录查找和默认安装选项。从纯换肤模式进入后，应用可能重新启用汉化，也可能重置 `--tw` 和临时插件开关。若安装只能通过 `--install-dir` 定位，网页应用会失败。
@@ -107,6 +109,8 @@ Google 更新 Antigravity 客户端时会覆盖 `app.asar`，导致之前的汉�
 | `双击换肤-还原官方默认主题.bat` | 清除壁纸和皮肤，保留汉化 |
 | `双击卸载还原官方英文.bat` | 从已保存基线恢复未注入状态 |
 | `一键彻底还原官方英文(保底防炸).bat` | 同上，默认要求先关闭客户端；文件名不代表已验证官方来源 |
+
+繁体中文脚本（`雙擊開啟-桌布選擇庫.bat`、`雙擊換膚-連動桌布引擎(繁體中文).bat`）见 [README_TW.md](README_TW.md#常用指令碼windows)；英文脚本（`Open Wallpaper Hub.bat`、`Install Skin + Wallpaper (English UI).bat`、`Restore Official Antigravity.bat/.command`）见 [README_EN.md](README_EN.md#scripts)。运行 `node localization_engine.js --help` 可查看全部参数（`--tw` 显示繁体，`--lang en` 显示英文）。
 
 ---
 
@@ -141,6 +145,14 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - **壁纸选择库入口**：`--wallpaper --only-skin`（`--no-i18n`）同样会启用入口，并在顶栏 `Window` 右侧显示英文 `Wallpaper` 按钮及 `File` 下的 `Wallpaper Hub...` 菜单项；如需完全隐藏入口并保持 `dist/menu.js` 零改动，请加 `--disable wallpaper-hub-launcher`。可在插件配置中分别控制 `showTopLeftButton` 和 `showMenuItem`，或将 `openMode` 设为 `"window"` 在客户端内打开（若希望重启客户端后继续保留网页，请保持默认的 `"browser"` 系统浏览器模式）。
 - **排障回退**：如遇异常可设置环境变量 `AG_DISABLE_FAST_ASAR=1` 回退至全量解包打包模式。
 - **版本更新自检与兼容性核验**：运行 `npm run check:update` 检测新版本，运行 `npm run audit:harness` 进行只读静态锚点与三模式沙箱核验；Agent 自迭代维护流程见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
+
+---
+
+## 词典维护与已知限制
+
+- **补充或修改翻译**：界面词典在 `dicts/`（简体）和 `dicts_tw/`（繁体），两边必须 100% 键对齐（`npm run test:dicts` 校验）。最省事的做法是用 AI 助手打开本项目文件夹，发送漏译界面的截图或原文，例如「把这张截图里没汉化的选项补进简体和繁体词典」；改完后退出客户端，重新运行安装命令即可生效。
+- **手动编辑**：在对应 JSON 中追加 `"Original English Text": "中文翻译"`，`common.json` 放通用词汇，`page_settings.json` 放设置面板，`menu_nav.json` 放菜单。
+- **已知限制**：汉化引擎按界面文案匹配。聊天中与界面完全相同的英文短语可能被显示为中文，发送的内容以原文为准。
 
 ---
 
