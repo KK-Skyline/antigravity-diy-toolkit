@@ -78,7 +78,9 @@ function getI18nState(ctx) {
     const locale = useTw ? 'zh-TW' : 'zh-CN';
     const brandTitle = cfg.brandTitle || 'english';
     const fullDict = loadDictionary(ctx.rootDir, locale, brandTitle);
-    const longEntries = Object.entries(fullDict).sort((a, b) => b[0].length - a[0].length);
+    const longEntries = Object.entries(fullDict)
+        .filter(([k]) => k.length > 15 && k.includes(' '))
+        .sort((a, b) => b[0].length - a[0].length);
     const state = {
         useTw,
         locale,
@@ -117,31 +119,95 @@ module.exports = {
         'Window': '視窗',
         'Help': '說明',
         'New Window': '開新視窗',
+        'New Editor Window': '開新編輯器視窗',
         'Create Project': '建立專案',
+        'Open Folder': '開啟資料夾',
+        'Open Recent': '開啟最近項目',
+        'Clear Recently Opened': '清除最近開啟的項目',
         'Command Palette': '命令選擇區',
+        'Open Command Palette': '開啟命令選擇區',
+        'Open Launchpad': '開啟啟動台',
+        'Open Project Picker': '開啟專案選擇器',
+        'Open Conversation History': '開啟對話記錄',
+        'Open Keyboard Shortcuts': '開啟鍵盤快速鍵',
+        'Keyboard Shortcuts': '鍵盤快速鍵',
         'Docs': '說明文件',
+        'Release Notes': '版本資訊',
+        'Report Issue': '回報問題',
+        'Show Logs': '顯示日誌',
+        'Open Logs Folder': '開啟日誌資料夾',
+        'Download Diagnostics': '下載診斷資訊',
         'Check for Updates': '檢查更新',
+        'Checking for Updates...': '正在檢查更新...',
+        'Downloading Update...': '正在下載更新...',
+        'Restart to Update': '重新啟動以更新',
         'Toggle Developer Tools': '切換開發人員工具',
+        'About': '關於',
+        'About Antigravity': '關於 Antigravity',
+        'Settings...': '設定...',
+        'Preferences...': '偏好設定...',
+        'Services': '服務',
+        'Hide Antigravity': '隱藏 Antigravity',
+        'Hide Others': '隱藏其他',
+        'Show All': '顯示全部',
+        'Quit Antigravity': '結束 Antigravity',
+        'Quit': '結束',
         'Undo': '復原',
         'Redo': '重做',
         'Cut': '剪下',
         'Copy': '複製',
         'Paste': '貼上',
+        'Paste and Match Style': '貼上並符合樣式',
+        'Delete': '刪除',
         'Select All': '全選',
         'Minimize': '最小化',
         'Maximize': '最大化',
         'Close': '關閉',
+        'Close Tab': '關閉分頁',
+        'Close All Tabs': '關閉所有分頁',
+        'Close Window': '關閉視窗',
+        'Reload': '重新載入',
+        'Force Reload': '強制重新載入',
         'Zoom': '縮放',
+        'Actual Size': '實際大小',
         'Reset Zoom': '重設縮放',
         'Zoom In': '放大',
         'Zoom Out': '縮小',
         'Toggle Full Screen': '切換全螢幕',
+        'Toggle Fullscreen': '切換全螢幕',
+        'Enter Full Screen': '進入全螢幕',
+        'Exit Full Screen': '退出全螢幕',
+        'Toggle Between Light/Dark Themes': '切換淺色/深色佈景主題',
+        'Toggle Sidebar': '切換側邊欄',
+        'Toggle Aux Pane': '切換輔助面板',
+        'Toggle Terminal': '切換終端機',
+        'Split': '分割',
+        'Split Right': '向右分割',
+        'Split Down': '向下分割',
         'Split Terminal': '分割終端機',
         'Split Conversation Horizontally': '水平分割對話',
         'Split Conversation Vertically': '垂直分割對話',
+        'Next Aux Pane Tab': '下一個輔助面板分頁',
+        'Previous Aux Pane Tab': '上一個輔助面板分頁',
+        'Show Next Tab': '顯示下一個分頁',
+        'Show Previous Tab': '顯示上一個分頁',
+        'Move Tab to New Window': '將分頁移至新視窗',
+        'Merge All Windows': '合併所有視窗',
+        'Bring All to Front': '將此程式所有視窗移至最前',
+        'Collapse All Folders': '摺疊所有資料夾',
+        'Expand All Folders': '展開所有資料夾',
         'Find in conversation': '在對話中尋找',
+        'Copy conversation markdown': '複製對話 Markdown',
         'Connect to WSL': '連線到 WSL',
         'Reopen Locally': '在本機重新開啟',
+        'Speech': '語音',
+        'Start Speaking': '開始朗讀',
+        'Stop Speaking': '停止朗讀',
+        'Spelling and Grammar': '拼寫與文法',
+        'Substitutions': '替代',
+        'Transformations': '轉換',
+        'Emoji & Symbols': '表情符號與符號',
+        'Start Dictation...': '開始聽寫...',
         'Version': '版本'
     }` : `{
         'File': '文件',
@@ -150,31 +216,95 @@ module.exports = {
         'Window': '窗口',
         'Help': '帮助',
         'New Window': '新建窗口',
+        'New Editor Window': '新建编辑器窗口',
         'Create Project': '创建项目',
+        'Open Folder': '打开文件夹',
+        'Open Recent': '打开最近项',
+        'Clear Recently Opened': '清除最近打开记录',
         'Command Palette': '命令面板',
+        'Open Command Palette': '打开命令面板',
+        'Open Launchpad': '打开启动台',
+        'Open Project Picker': '打开项目选择器',
+        'Open Conversation History': '打开会话历史',
+        'Open Keyboard Shortcuts': '打开键盘快捷键',
+        'Keyboard Shortcuts': '键盘快捷键',
         'Docs': '文档',
+        'Release Notes': '发行说明',
+        'Report Issue': '报告问题',
+        'Show Logs': '显示日志',
+        'Open Logs Folder': '打开日志文件夹',
+        'Download Diagnostics': '下载诊断信息',
         'Check for Updates': '检查更新',
+        'Checking for Updates...': '正在检查更新...',
+        'Downloading Update...': '正在下载更新...',
+        'Restart to Update': '重启以更新',
         'Toggle Developer Tools': '切换开发者工具',
+        'About': '关于',
+        'About Antigravity': '关于 Antigravity',
+        'Settings...': '设置...',
+        'Preferences...': '偏好设置...',
+        'Services': '服务',
+        'Hide Antigravity': '隐藏 Antigravity',
+        'Hide Others': '隐藏其他',
+        'Show All': '显示全部',
+        'Quit Antigravity': '退出 Antigravity',
+        'Quit': '退出',
         'Undo': '撤销',
         'Redo': '重做',
         'Cut': '剪切',
         'Copy': '复制',
         'Paste': '粘贴',
+        'Paste and Match Style': '粘贴并匹配样式',
+        'Delete': '删除',
         'Select All': '全选',
         'Minimize': '最小化',
         'Maximize': '最大化',
         'Close': '关闭',
+        'Close Tab': '关闭标签页',
+        'Close All Tabs': '关闭所有标签页',
+        'Close Window': '关闭窗口',
+        'Reload': '重新加载',
+        'Force Reload': '强制重新加载',
         'Zoom': '缩放',
+        'Actual Size': '实际大小',
         'Reset Zoom': '重置缩放',
         'Zoom In': '放大',
         'Zoom Out': '缩小',
         'Toggle Full Screen': '切换全屏',
+        'Toggle Fullscreen': '切换全屏',
+        'Enter Full Screen': '进入全屏',
+        'Exit Full Screen': '退出全屏',
+        'Toggle Between Light/Dark Themes': '切换浅色/深色主题',
+        'Toggle Sidebar': '切换侧边栏',
+        'Toggle Aux Pane': '切换辅助面板',
+        'Toggle Terminal': '切换终端',
+        'Split': '拆分',
+        'Split Right': '向右拆分',
+        'Split Down': '向下拆分',
         'Split Terminal': '拆分终端',
         'Split Conversation Horizontally': '水平拆分会话',
         'Split Conversation Vertically': '垂直拆分会话',
+        'Next Aux Pane Tab': '下一个辅助面板标签页',
+        'Previous Aux Pane Tab': '上一个辅助面板标签页',
+        'Show Next Tab': '显示下一个标签页',
+        'Show Previous Tab': '显示上一个标签页',
+        'Move Tab to New Window': '将标签页移至新窗口',
+        'Merge All Windows': '合并所有窗口',
+        'Bring All to Front': '前置全部窗口',
+        'Collapse All Folders': '折叠所有文件夹',
+        'Expand All Folders': '展开所有文件夹',
         'Find in conversation': '在会话中查找',
+        'Copy conversation markdown': '复制会话 Markdown',
         'Connect to WSL': '连接到 WSL',
         'Reopen Locally': '在本地重新打开',
+        'Speech': '语音',
+        'Start Speaking': '开始朗读',
+        'Stop Speaking': '停止朗读',
+        'Spelling and Grammar': '拼写和语法',
+        'Substitutions': '替换',
+        'Transformations': '转换',
+        'Emoji & Symbols': '表情与符号',
+        'Start Dictation...': '开始听写...',
         'Version': '版本'
     }`};
     function translateMenu(items) {
@@ -346,7 +476,12 @@ module.exports = {
     const USE_TW = ${USE_TW ? "true" : "false"};
     const map = new Map(Object.entries(DICT_PLACEHOLDER));
     const lowerMap = new Map();
-    for (const [k, v] of map.entries()) lowerMap.set(k.toLowerCase(), v);
+    const LOWER_WORDS_EXCLUDE = new Set(['on', 'in', 'to', 'at', 'by', 'for', 'with', 'as', 'system', 'review', 'active', 'browser', 'global', 'including', 'and', 'or', 'file', 'files', 'help', 'app', 'plan', 'search', 'coordinator', 'verify', 'applied', 'chosen', 'failed', 'move', 'never', 'resolve', 'self', 'context usage', 'navigation', 'suggestions', 'recommended', 'days', 'arguments', 'output', 'result', 'response', 'input', 'parameters', 'folder', 'drive', 'steps', 'step', 'automation', 'open', 'close', 'all', 'end', 'more', 'mode', 'hold', 'read', 'see']);
+    for (const [k, v] of map.entries()) {
+        const lowerK = k.toLowerCase();
+        if (LOWER_WORDS_EXCLUDE.has(lowerK) && k !== lowerK) continue;
+        lowerMap.set(lowerK, v);
+    }
 
     const longEntries = REPLACEMENT_ENTRIES_PLACEHOLDER;
     const translatedValues = new WeakMap();
@@ -354,8 +489,8 @@ module.exports = {
     // 轻量级安全隔离：跳过脚本、样式、代码块(pre/code)、编辑器区域以及终端容器
     const SKIP_TAGS = ['SCRIPT', 'STYLE', 'PRE', 'CODE'];
 
-    // 代码及编辑器隔离选择器：排除代码块、编辑器、文件预览器、代码差异区、终端、浏览器地址栏与嵌入视口及语法高亮 Token
-    const CODE_ISOLATION_SELECTOR = 'pre, code, .monaco-editor, .cm-editor, .cm-line, [contenteditable="true"], .terminal, .xterm, .code-line, .code-block, .line-content, [aria-label="File Viewer"], [data-file-uri], [class*="diffEditor"], .token, .hljs, [class*="mtk"], [data-testid="background-task-command"], [data-testid="browser-url-display"], [data-browser-hole], webview, .notranslate, [translate="no"]';
+    // 代码及编辑器隔离选择器：排除代码块、编辑器、文件预览器、代码差异区、终端、对话用户正文、图标字体、浏览器地址栏与嵌入视口及语法高亮 Token
+    const CODE_ISOLATION_SELECTOR = 'pre, code, .monaco-editor, .cm-editor, .cm-line, [contenteditable="true"], [contenteditable="plaintext-only"], [data-lexical-editor], .terminal, .xterm, .code-line, .code-block, .line-content, [aria-label="File Viewer"], [data-file-uri], [class*="diffEditor"], .token, .hljs, [class*="mtk"], [data-testid="background-task-command"], [data-testid="browser-url-display"], [data-browser-hole], [data-testid="planner-response-text"], [data-testid="user-input-step"] [data-quotable="true"], [data-testid="user-input-step"] .whitespace-pre-wrap, [data-testid="conversation-row-sidebar"] span.truncate, [data-testid="conversation-row-history"] span.truncate, .google-symbols, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, webview, .notranslate, [translate="no"]';
 
     function isCodeOrEditor(node) {
         try {
@@ -396,6 +531,130 @@ module.exports = {
                 return transPref + " (" + match[2] + (match[3] ? "+" + match[3] : "") + ")";
             }
         }
+        return null;
+    }
+
+    const USAGE_UNIT_MAP = {
+        s: ['秒', '秒'], m: ['分钟', '分鐘'], h: ['小时', '小時'],
+        d: ['天', '天'], w: ['周', '週'], mo: ['个月', '個月'], yr: ['年', '年']
+    };
+    const USAGE_UNIT_ALIAS = {
+        year: 'yr', years: 'yr', yr: 'yr',
+        month: 'mo', months: 'mo', mo: 'mo',
+        week: 'w', weeks: 'w', w: 'w',
+        day: 'd', days: 'd', d: 'd',
+        hour: 'h', hours: 'h', h: 'h',
+        minute: 'm', minutes: 'm', min: 'm', m: 'm',
+        second: 's', seconds: 's', sec: 's', s: 's'
+    };
+
+    function formatUsageDuration(value) {
+        const text = String(value || '').trim();
+        const tokens = /([0-9]+(?:\\.[0-9]+)?)\\s*(years?|yr|months?|mo|weeks?|w|days?|d|hours?|h|minutes?|min|m|seconds?|sec|s)(?![a-z])/gi;
+        const parts = [];
+        let end = 0;
+        const langIdx = USE_TW ? 1 : 0;
+        for (const match of text.matchAll(tokens)) {
+            const gap = text.slice(end, match.index);
+            if (!/^[\\s,]*$/.test(gap) && !(end === 0 && gap.trim() === '<')) return null;
+            const unitKey = USAGE_UNIT_ALIAS[match[2].toLowerCase()] || 's';
+            parts.push((end === 0 && gap.trim() === '<' ? '<' : '') + match[1] + ' ' + USAGE_UNIT_MAP[unitKey][langIdx]);
+            end = match.index + match[0].length;
+        }
+        return parts.length && !text.slice(end).trim() ? parts.join(' ') : null;
+    }
+
+    function translateLimitLabel(raw) {
+        const s = String(raw || '').trim();
+        if (/^daily\\s+limit$/i.test(s)) return USE_TW ? '每日上限' : '每日限额';
+        if (/^weekly\\s+limit$/i.test(s)) return USE_TW ? '每週上限' : '每周限额';
+        if (/^monthly\\s+limit$/i.test(s)) return USE_TW ? '每月上限' : '每月限额';
+        const m = s.match(/^([0-9]+)(?:[- ]*(s|sec|seconds?|m|min|minutes?|h|hr|hours?|d|days?|w|wk|weeks?))\\s+limit$/i);
+        if (m) {
+            const unit = m[2].toLowerCase();
+            const unitName = /^(?:w|wk|weeks?)$/.test(unit) ? (USE_TW ? '週' : '周')
+                : /^(?:d|days?)$/.test(unit) ? '天'
+                : /^(?:h|hr|hours?)$/.test(unit) ? (USE_TW ? '小時' : '小时')
+                : /^(?:m|min|minutes?)$/.test(unit) ? (USE_TW ? '分鐘' : '分钟') : '秒';
+            return m[1] + ' ' + unitName + (USE_TW ? '上限' : '限额');
+        }
+        return null;
+    }
+
+    function translateUsageText(value) {
+        if (!value) return null;
+        const combo = value.match(/^(.+?),\\s*((?:resets|refreshes)\\s+in\\s+.+)$/i);
+        if (combo) {
+            const limitPart = translateLimitLabel(combo[1]) || map.get(combo[1].trim()) || lowerMap.get(combo[1].trim().toLowerCase());
+            const resetMatch = combo[2].trim().match(/^(?:Resets|Refreshes)\\s+in\\s+(.+)$/i);
+            const dur = resetMatch ? formatUsageDuration(resetMatch[1]) : null;
+            if (limitPart && dur) return limitPart + '，' + dur + (USE_TW ? ' 後重設' : ' 后重置');
+        }
+        const limitLabel = translateLimitLabel(value);
+        if (limitLabel) return limitLabel;
+        const remaining = value.match(/^([0-9]+(?:\\.[0-9]+)?\\s*%|%)\\s+left$/i);
+        if (remaining) return remaining[1] + (USE_TW ? ' 剩餘' : ' 剩余');
+        const resetOnly = value.match(/^(?:Resets|Refreshes)\\s+in\\s+(.+?)(?:\\.)?$/i);
+        if (resetOnly) {
+            const dur = formatUsageDuration(resetOnly[1]);
+            if (dur) return dur + (USE_TW ? ' 後重設' : ' 后重置');
+        }
+        return null;
+    }
+
+    function translateExtraDynamic(valNorm) {
+        if (!valNorm) return null;
+        const usage = translateUsageText(valNorm);
+        if (usage) return usage;
+
+        // Thought duration (e.g. "Thought for 1m 12s", "Thought for 5s")
+        const th = valNorm.match(/^Thought\\s+for\\s+(.+)$/i);
+        if (th) {
+            const dur = formatUsageDuration(th[1]);
+            if (dur) return (USE_TW ? '已思考 ' : '已思考 ') + dur;
+        }
+        // Truncated display notice
+        const mMore = valNorm.match(/^(\\.\\.\\.\\s*)?([\\d,]+)\\s+more\\s+(lines?|characters?|chars?|bytes?|items?),\\s*truncated for display\\.?$/i);
+        if (mMore) {
+            const uLow = mMore[3].toLowerCase();
+            const uZh = uLow.startsWith('line') ? '行'
+                : (uLow.startsWith('char') ? (USE_TW ? '個字元' : '个字符')
+                : (uLow.startsWith('byte') ? (USE_TW ? '個位元組' : '个字节')
+                : (USE_TW ? '項' : '项')));
+            return (mMore[1] ? '... ' : '') + (USE_TW ? ('還有 ' + mMore[2] + ' ' + uZh + '，已截斷顯示。') : ('还有 ' + mMore[2] + ' ' + uZh + '，已截断显示。'));
+        }
+        if (/^(\\.\\.\\.\\s*)?truncated for display\\.?$/i.test(valNorm)) {
+            return (/^\\.\\.\\./.test(valNorm) ? '... ' : '') + (USE_TW ? '已截斷顯示。' : '已截断显示。');
+        }
+        // Counts: replies, matches, unread, attachments, subagents, references, cookies, tools, plugins, turns
+        let m;
+        if ((m = valNorm.match(/^(\\d+)\\s+repl(?:y|ies)$/i))) return m[1] + (USE_TW ? ' 則回覆' : ' 条回复');
+        if ((m = valNorm.match(/^(\\d+\\+?)\\s+match(?:es)?$/i))) return m[1] + (USE_TW ? ' 個相符項目' : ' 个匹配项');
+        if ((m = valNorm.match(/^Scroll to Bottom\\s*\\((\\d+)\\s+unread\\)$/i))) return USE_TW ? ('捲動至底部 (' + m[1] + ' 則未讀)') : ('滚动到底部 (' + m[1] + ' 条未读)');
+        if ((m = valNorm.match(/^(\\d+)\\s+attachments?$/i))) return m[1] + (USE_TW ? ' 個附件' : ' 个附件');
+        if ((m = valNorm.match(/^(\\d+)\\s+subagents?$/i))) return m[1] + (USE_TW ? ' 個子代理' : ' 个子智能体');
+        if ((m = valNorm.match(/^(\\d+)\\s+references?$/i))) return m[1] + (USE_TW ? ' 個引用' : ' 个引用');
+        if ((m = valNorm.match(/^(\\d+)\\s+cookies?$/i))) return m[1] + (USE_TW ? ' 個 Cookie' : ' 个 Cookie');
+        if ((m = valNorm.match(/^Import cookies from Chrome\\s*\\((\\d+)\\)$/i))) return USE_TW ? ('從 Chrome 匯入 Cookie (' + m[1] + ')') : ('从 Chrome 导入 Cookie (' + m[1] + ')');
+        if ((m = valNorm.match(/^(\\d+)\\s+posts?$/i))) return m[1] + (USE_TW ? ' 則訊息' : ' 条消息');
+        if ((m = valNorm.match(/^(\\d+)\\s+bees?$/i))) return m[1] + (USE_TW ? ' 位成員' : ' 位成员');
+        if ((m = valNorm.match(/^(\\d+)\\s+of\\s+(\\d+)\\s+(?:tasks\\s+)?done$/i))) return '已完成 ' + m[1] + ' / ' + m[2] + (USE_TW ? ' 項' : ' 项');
+        if ((m = valNorm.match(/^Working for\\s+(@\\S+)$/i))) return USE_TW ? ('為 ' + m[1] + ' 執行中') : ('正在为 ' + m[1] + ' 工作');
+        if ((m = valNorm.match(/^Waiting on\\s+(@\\S+)$/i))) return '正在等待 ' + m[1];
+        if ((m = valNorm.match(/^Waiting on\\s+(\\d+)$/i))) return USE_TW ? ('正在等待 ' + m[1] + ' 位成員') : ('正在等待 ' + m[1] + ' 位成员');
+        if ((m = valNorm.match(/^Runs on\\s+(.+)$/))) return (USE_TW ? '執行於 ' : '运行于 ') + m[1];
+        if ((m = valNorm.match(/^Shared\\s+(.+?)\\s+board$/i))) return (USE_TW ? '共用 ' : '共享 ') + m[1] + ' 看板';
+        if ((m = valNorm.match(/^Exited with code\\s+(-?\\d+)$/i))) return USE_TW ? ('已結束，結束碼 ' + m[1]) : ('已退出，退出码 ' + m[1]);
+        if ((m = valNorm.match(/^Exit code\\s+(-?\\d+)$/i))) return USE_TW ? ('結束碼 ' + m[1]) : ('退出码 ' + m[1]);
+        if ((m = valNorm.match(/^(Created automation|Enabled|Deleted|Started|Restarted|Failed to delete|Failed to start)\\s+"(.+?)"\\.?$/i))) {
+            const vMap = USE_TW
+                ? { 'created automation': '已建立自動化任務', 'enabled': '已啟用', 'deleted': '已刪除', 'started': '已啟動', 'restarted': '已重新啟動', 'failed to delete': '刪除失敗', 'failed to start': '啟動失敗' }
+                : { 'created automation': '已创建自动化任务', 'enabled': '已启用', 'deleted': '已删除', 'started': '已启动', 'restarted': '已重启', 'failed to delete': '删除失败', 'failed to start': '启动失败' };
+            return (vMap[m[1].toLowerCase()] || m[1]) + (USE_TW ? '「' : '“') + m[2] + (USE_TW ? '」。' : '”。');
+        }
+        if ((m = valNorm.match(/^No MCP servers found for "(.+)"$/i))) return USE_TW ? ('找不到符合「' + m[1] + '」的 MCP 伺服器') : ('未找到匹配“' + m[1] + '”的 MCP 服务器');
+        if ((m = valNorm.match(/^Start Best-of-(\\d+)$/i))) return (USE_TW ? '啟動 Best-of-' : '启动 Best-of-') + m[1];
+        if ((m = valNorm.match(/^(\\d+)\\s+agents?\\s+working quietly in the background\\./i))) return USE_TW ? (m[1] + ' 個代理正在背景靜默執行。任何需要您輸入的事項都會顯示於此。') : (m[1] + ' 个智能体正在后台静默运行。需要您输入的任何事项都会显示在这里。');
         return null;
     }
 
@@ -627,14 +886,19 @@ module.exports = {
                         return USE_TW ? "以此身分傳送意見回饋：" : "以如下身份发送反馈：";
                     });
                 } else {
-                    const truncatedPrefix = valNorm.endsWith('...') && valLower.length >= 27 ? valLower.slice(0, -3) : '';
-                    for (const [key, translated] of longEntries) {
-                        if (key.length > 15 && valNorm.includes(key)) {
-                            newVal = newVal.split(key).join(translated);
-                            break;
-                        } else if (truncatedPrefix && key.length >= 32 && key.toLowerCase().startsWith(truncatedPrefix)) {
-                            newVal = translated;
-                            break;
+                    const dynVal = translateExtraDynamic(valNorm);
+                    if (dynVal) {
+                        newVal = dynVal;
+                    } else {
+                        const truncatedPrefix = valNorm.endsWith('...') && valLower.length >= 27 ? valLower.slice(0, -3) : '';
+                        for (const [key, translated] of longEntries) {
+                            if (key.length > 15 && key.includes(' ') && valNorm.includes(key)) {
+                                newVal = newVal.split(key).join(translated);
+                                break;
+                            } else if (truncatedPrefix && key.length >= 32 && key.toLowerCase().startsWith(truncatedPrefix)) {
+                                newVal = translated;
+                                break;
+                            }
                         }
                     }
                 }

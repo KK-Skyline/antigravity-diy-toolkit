@@ -5,9 +5,10 @@
 [簡體中文版說明 (README.md)](README.md)
 
 > **支援系統**：Windows & macOS（均附一鍵指令碼）  
-> **匹配版本**：已實測適配至 **Antigravity 2.36.0**（支援 2.34+–2.36+ Shell/Sheet 佈局、無 testid 新版頂欄「視窗」右側一鍵桌布按鈕、內建瀏覽器三層視圖、BaseWindow 系統匣與開發人員工具、WSL 選單中文化與 AI 更新自助修復）；其他版本以實際測試為準。  
+> **匹配版本**：已實測適配至 **Antigravity 2.36.0**，詞庫與動態規則已擴充涵蓋至 **2.37.0 / 2.38.0+ UI**（支援 2.34+–2.37+ Shell/Sheet 佈局、無 testid 新版頂欄「視窗」右側一鍵桌布按鈕、內建瀏覽器三層視圖、BaseWindow 系統匣與開發人員工具、WSL 選單中文化與 AI 更新自助修復）；其他版本以實際測試為準。  
 > **執行環境**：Node.js >=22.12.0；首次使用前執行 `npm ci --omit=dev` 安裝鎖定依賴。桌布素材處理的部分功能還需 Python 與 Wallpaper Engine。  
-> **中文化範圍**：軟體介面（含自動化、遠端/WSL、內建瀏覽器、擴充功能與底部終端機）、頂部系統功能表、工作列右鍵選單（含動態 WSL 項目）、設定面板與更新彈窗（2.34+ 載入頁為純圖示，自動跳過文字替換）。  
+> **中文化範圍**：約 8,000+ 組簡繁鍵對齊詞條與動態規則，涵蓋軟體介面（含設定、代理與 Swarm、語音模式、內建瀏覽器資料與 Chrome Cookie 匯入、MCP 與外掛程式市集、知識庫、自動化、環境變數與網路金鑰、上下文視窗與額度指示、遠端/WSL、擴充功能與底部終端機）、頂部系統功能表、工作列右鍵選單（含動態 WSL 項目）、更新彈窗（2.34+ 載入頁為純圖示，自動跳過文字替換）；自動跳過程式碼區塊、編輯器、圖示字型、對話正文與內建瀏覽器區域。  
+> **視覺與輸入艙體驗**：`Prompt Composer` 具備常駐 8 秒光學巡航邊框（AI 執行態保持純淨色相、零白色波紋泛白），輸入艙上方常駐掛載 Antigravity 冬季風格動畫（尊重 `prefers-reduced-motion: reduce` 並於頁面隱藏時暫停、`pointer-events: none`），並完整保留 `Start voice mode` 按鈕的官方填充與黑色圖示；`Modern UI Studio`（`theme-studio`）前端切換面板預設隱藏（`showSwitcher: false`），底層設定與欄位說明請見 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。  
 > **注入原理**：單遍掃描 + 記憶體增量改寫 `app.asar` 注入 `preload.js` 與主程序補丁（約 2 秒完成）。受信任的用戶端視窗在執行時讀取各使用者的桌布設定。安裝前保留帶 SHA-256 校驗的外置版本化基線備份，恢復前會驗證備份。pointer 的元資料摘要可發現不一致，但不能證明官方簽章，也不能抵抗可同時改寫本地檔案的攻擊者。
 
 > [!WARNING]
@@ -37,7 +38,7 @@
 ## 📂 專案檔案結構
 - **`双击安装繁体中文.bat`** / **`.command`**：Windows / macOS 一鍵繁體中文化執行入口。
 - **`双击卸载还原官方英文.bat`** / **`.command`**：Windows / macOS 從已保存基線恢復英文；檔名不代表已驗證官方來源。
-- **`localization_engine.js`**：核心編排入口，負責 7 模組外掛載入、記憶體增量改寫 `app.asar`、版本化基線事務保護以及 macOS 下的自動深度重新簽名。
+- **`localization_engine.js`**：核心編排入口，負責 8 模組外掛載入、記憶體增量改寫 `app.asar`、版本化基線事務保護以及 macOS 下的自動深度重新簽名。
 - **`dicts_tw/`**：繁體中文化字典資料夾，內含按模組分類的 JSON 對照翻譯字典（與簡體詞庫 100% 鍵對齊）。
 - **`AGENTS.md`** / **`tools/audit_harness_compat.mjs`**：AI 更新後自助相容性診斷與唯讀三模式沙箱核驗工具。
 
@@ -159,7 +160,7 @@ node localization_engine.js --tw --brand-title translated
 > 2. **免開專案做法（提示詞中需指定中文化目錄）**：
 >    如果您當前正在開發別的專案，沒有把中文化目錄作為專案開啟，那麼您在對 AI 發起中文化命令時，**必須在提示詞裡明確告訴 AI 您的中文化包所在路徑**，否則 AI 無法得知要修改您電腦上的哪個資料夾。
 >    * **提示詞範例**：
->      > **“我的中文化包目錄在 `C:\Users\您的電腦使用者名稱\Downloads\antigravity_chinese`（請替換為您本機的實際路徑），請幫我把下面這張截圖裡漏譯的內容補全到詞典裡。”**
+>      > **“我的中文化包目錄在 `D:\antigravity-diy-toolkit`（請替換為您本機的實際路徑），請幫我把下面這張截圖裡漏譯的內容補全到詞典裡。”**
 
 ### 📋 常用提示詞（Prompt）模板
 
@@ -230,8 +231,8 @@ node localization_engine.js --tw --brand-title translated
 
 ## 🧩 外掛化架構與純換膚模式
 
-本專案已將繁簡中文化、DevTools、黑曜石藍、Wallpaper Engine、失重壓克力主題、雨滴特效及頂欄桌布選擇庫入口拆分為 `plugins/*` 下的 7 個獨立外掛，由 `core/plugin_loader.js` 與 `core/injector.js` 統一編排：
+本專案已將繁簡中文化、DevTools、黑曜石藍、Wallpaper Engine、失重壓克力主題、雨滴特效、頂欄桌布選擇庫入口及現代介面引擎（`theme-studio`）拆分為 `plugins/*` 下的 8 個獨立外掛，由 `core/plugin_loader.js` 與 `core/injector.js` 統一編排：
 - **純換膚（不裝漢化）**：`node localization_engine.js --wallpaper --no-i18n`（或 `--only-skin`；若用戶端正在執行可加上 `--close-app` 自動關閉並重開），僅注入桌布與主題，不注入中文翻譯；
-- **按外掛開關**：支援 `--enable <id,...>` / `--disable <id,...>`（可用外掛：`i18n-zh`、`devtools`、`theme-obsidian-blue`、`wallpaper-engine`、`theme-acrylic`、`fx-rain`、`wallpaper-hub-launcher`）；
-- **持久化外掛設定**：複製 `plugins.config.example.json` 為 `plugins.config.json`（已被 `.gitignore` 忽略），依需求修改各外掛開關與參數後，直接執行 `node localization_engine.js` 即可生效。命令列開關優先於設定檔：使用 `--wallpaper` 時會自動啟用 `wallpaper-hub-launcher`（如需關閉請加上 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 時可在 `plugins.config.json` 中單獨設為 `true` 啟用。
+- **按外掛開關**：支援 `--enable <id,...>` / `--disable <id,...>`（可用外掛：`i18n-zh`、`devtools`、`theme-obsidian-blue`、`wallpaper-engine`、`theme-acrylic`、`fx-rain`、`wallpaper-hub-launcher`、`theme-studio`）；
+- **持久化外掛設定**：複製 `plugins.config.example.json` 為 `plugins.config.json`（已被 `.gitignore` 忽略），依需求修改各外掛開關與參數後，直接執行 `node localization_engine.js` 即可生效。命令列開關優先於設定檔：使用 `--wallpaper` 時會自動啟用 `wallpaper-hub-launcher`（如需關閉請加上 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 時可在 `plugins.config.json` 中單獨設為 `true` 啟用。`theme-studio` 的前端切換面板預設隱藏（`showSwitcher: false`），完整設定說明請見 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
 - **桌布選擇庫入口**：`--wallpaper --only-skin`（`--no-i18n`）同樣會啟用入口，並在頂欄 `Window` 右側顯示英文 `Wallpaper` 按鈕及 `File` 下的 `Wallpaper Hub...` 選單項目；如需完全隱藏入口並保持 `dist/menu.js` 零更動，請加上 `--disable wallpaper-hub-launcher`。可在外掛設定中分別控制 `showTopLeftButton` 和 `showMenuItem`，或將 `openMode` 設為 `"window"` 在用戶端內開啟（若希望重新啟動用戶端後繼續保留網頁，請保持預設的 `"browser"` 系統瀏覽器模式）。

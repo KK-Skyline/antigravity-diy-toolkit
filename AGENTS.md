@@ -1,5 +1,9 @@
 # AGENTS.md — Antigravity 更新后自助诊断与适配指南
 
+## 按需查阅设计规范
+
+涉及提示词输入舱、其内部控件或直接打开的附件、命令、模型、遥测与权限浮层时，按需查阅 [输入舱设计规范](design/design.md) 的相关章节。复现深空黑曜输入舱时，用它核对设计参数与交互。新需求可以选用其中适合当前场景的内容，设计决定以当前用户要求、适用的组件约定和已批准的验收标准为准。其他界面按各自的需求与设计规范处理。
+
 当用户表示 **Antigravity 客户端更新了**、**汉化或壁纸消失/失效了**，或要求**检查兼容性并修复**时，请直接按以下流程执行（无需 `gh` 登录或上游仓库写权限）：
 
 ## 1. 先跑只读诊断（绝不直接杀进程或修改本机 `app.asar`）
@@ -14,17 +18,7 @@ node tools/audit_harness_compat.mjs --cdp --json
     - 只要简体汉化：`node localization_engine.js --confirm-unverified-baseline`
 - **若 `verdict === "NEEDS_ADAPTATION"`**（新版改了主进程钩子、CSS 壳层或菜单/托盘结构）：
   1. 根据 `anchors.failed`、`sandboxModes` 错误与 `cdp` 结果，只修改受影响的 `plugins/*`、`theme-acrylic.css` 或 `dicts/*.json` + `dicts_tw/*.json`（保持简繁词典 100% 键对齐）。
-  2. 跑通全部本地回归测试：
-     ```bash
-     npm run test:dicts
-     npm run test:plugin
-     npm run test:hub-launcher
-     npm run test:fast-asar
-     npm run test:maintenance
-     npm run test:adapt
-     npm run test:asar
-     ```
-     （若本机 `127.0.0.1:3210` 未被后台运行的 Wallpaper Hub 占用，再额外运行 `npm run test:security`；切勿强杀正在运行的 `wallpaper_hub_server.js`。）
+  2. 运行 [HANDOFF.md 的全套本地回归](HANDOFF.md#3-常用开发与调试命令)。`test:security` 在测试夹具上使用临时回环端口。保留正在运行的 Wallpaper Hub。
   3. 重跑 `node tools/audit_harness_compat.mjs --json`，确认 `verdict` 变为 `COMPATIBLE` 且退出码为 `0` 后，再给出上述本机重注入命令。
 
 ## 2. 硬性边界与隐私铁律

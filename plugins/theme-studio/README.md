@@ -1,0 +1,77 @@
+# Antigravity Modern UI & Fluid Motion Studio (`theme-studio`)
+
+本文档面向后续维护者与 Codex 会话，说明 `theme-studio` 插件当前的入口状态、底层配置方式以及已冻结的视觉与动效契约。
+
+## 1. 前端配置入口隐藏状态与原因
+
+- **当前状态**：`Modern UI Studio` 前端配置入口默认**隐藏**（`showSwitcher: false`）。
+  - 不会向宿主页面挂载 `#ag-ui-studio-host` 悬浮胶囊与 Shadow DOM 面板。
+  - 按下 `Ctrl+Alt+U`（macOS 为 `Cmd+Alt+U`）不会在 `showSwitcher: false` 时强行唤醒或挂载该面板。
+  - 默认不在实机宿主输入舱注入「数据待接入」占位遥测按钮。
+- **原因说明**：用户尚未最终敲定配置界面的交互与视觉设计方案。在 UI/UX 方案确定前，先将前端切换器隐藏，保持底层主题引擎、光学边框与交互反馈独立生效，避免未定型入口干扰宿主界面。
+
+## 2. 底层配置参考（保留全部可配置能力）
+
+虽然前端切换入口默认关闭，插件的全部样式、动效与光效能力依然完整保留，可通过以下方式配置与调试：
+
+### 2.1 通过 `plugins.config.json` 配置
+
+在仓库根目录的 `plugins.config.json` 中启用插件并写入 `settings["theme-studio"]`（字段由 `plugin.json` 的 `settingsSchema` 定义）：
+
+```json
+{
+  "enabled": {
+    "theme-studio": true
+  },
+  "settings": {
+    "theme-studio": {
+      "defaultStyle": "liquid-glass",
+      "defaultMotion": "fluid",
+      "showSwitcher": false,
+      "bootSplash": true
+    }
+  }
+}
+```
+
+各字段说明：
+
+| 字段 | 类型 | 默认值 | 可选值 / 说明 |
+| --- | --- | --- | --- |
+| `defaultStyle` | `enum` | `"liquid-glass"` | `"liquid-glass"`、`"linear-graphite"`、`"nordic-paper"`、`"aurora-pulse"`、`"monolith-oled"`、`"prism-clay"`、`"native-baseline"` |
+| `defaultMotion` | `enum` | `"fluid"` | `"fluid"`、`"snappy"`、`"playful"`、`"calm"` |
+| `showSwitcher` | `boolean` | `false` | 控制是否挂载 `#ag-ui-studio-host` 悬浮切换器与 `Ctrl+Alt+U` 面板 |
+| `bootSplash` | `boolean` | `true` | 控制是否在 `loadingOverlay.js` 注入冷启动引力光环动画 |
+
+### 2.2 通过 `localStorage['ag.modernUiStudio.v1']` 持久化状态
+
+`studio_runtime.js` 会读取并同步 `localStorage['ag.modernUiStudio.v1']` 中的运行时状态对象，并在 `<html>` 写入对应的 `data-ag-*` 属性与 CSS 变量（同时向调用方返回 `getState()` / `setState(patch)` 接口）：
+
+- `style` / `motion`：主题风格与弹簧动效档位
+- `material`：`auto` | `glass` | `solid`
+- `appearance`：`system` | `dark` | `light`
+- `radiusScale`：圆角倍率（`0.5` – `1.4`，默认 `1`）
+- `glassIntensity`：玻璃强度（`0.4` – `1.6`，默认 `1`）
+- `reactiveAura`：AI 状态流光开关（默认 `true`）
+- `cursorGlow`：光标反光边开关（默认 `true`）
+- `sfxTheme`：交互音效档位（`off` | `glass` | `mech` | `scifi`，默认 `off`）
+
+### 2.3 未来 UI 原型阶段临时开启切换面板
+
+后续重新设计配置 UI/UX 或进行本地原型验证时，可任选其一临时开启前端入口：
+
+1. 在 `plugins.config.json` 中设置 `"showSwitcher": true` 后重新生成/部署注入；
+2. 在直接调用运行时初始化函数时显式传入 `showSwitcher: true`（例如 `initModernUiStudio({ showSwitcher: true })`）。
+
+> 注意：未明确恢复前端入口前，提交与集成默认仍应保持 `showSwitcher: false`。
+
+## 3. 当前视觉与动效契约
+
+- **Prompt Composer 常驻 8 秒光学巡航边框**：`[data-ob-primary]` 提示词输入舱的光学巡航光斑保持常驻运行（8 秒顺时针等弧长圆角巡航），只要页面处于可见状态、当前样式不是 `native-baseline` 且系统未启用 `prefers-reduced-motion: reduce` 即持续驱动 `--ob-lx` / `--ob-ly`。`[data-ob-primary]` 与 `cursorGlow: false`、窗口失焦暂停（`data-ag-window-inactive="true"`）以及 `aurora-pulse` 聚焦叠层完全解耦。
+- **输入舱上方常驻冬季飘雪动画**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`translate="no"`），复刻 34 颗雪花飘落、圆角积雪脊与打字/清空喷雪粒子效果；支持深浅色自适配，空闲上限 ~30fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画。
+- **纯正色相与运行态零白色波纹**：
+  - `SHARED OBSIDIAN OPTICS`（`studio.css` 与 `design/deep_obsidian_orbit.html` 同步）已移除斜向白色条纹波与白色核心洗白层，改用纯饱和色相光谱（`#60A5FA` → `#818CF8` → 蓝紫干涉过渡 → `rgba(232, 197, 137, 0.92)` → `rgba(245, 158, 11, 0.78)`）。
+  - 抑制宿主运行态白色波纹与泛白扫光（`[data-testid="pending-bubble-pulse"]`、`.animate-shimmer-text` / `.shimmer-text-*`、`.skeleton-shimmer*`、`[data-testid="decision-card-blocking-ring"]`、`.animate-pulse*`、`.animate-unread-ping`、`.animate-download-halo` 等，排除编辑器、终端与 `[data-ob-owned]` 区域），保持控件原有色彩。
+- **`Start Voice mode` 官配黑色图标保留**：在 `studio.css` 与 `theme-acrylic.css` 中显式锁定 `[data-testid="voice-live-pill"].text-background:not(.bg-red-600)` 为 `#FFFFFF` 底色与 `#090C10` 图标色（防止透明壁纸注入 `--background: transparent !important` 导致语音图标消失），同时将 `voice-start-button` / `[data-testid="voice-live-pill"]` 排除出 `COMPOSER_CONTROLS.voice` 胶囊覆写与 `prism-clay` 键帽阴影。
+- **100% 实色 `#11131A` 附属浮层**：输入舱唤起的菜单与附属浮层统一使用 100% 不透明实色底 `#11131A`（禁用 `backdrop-filter` 透底模糊），搭配 `#252A3A` 边线与深色投影，确保文本与选项清晰可读。
+- **实机零占位遥测注入**：`showPlaceholderTelemetry` 默认 `false`，仅当显式传入 `showPlaceholderTelemetry: true` 时才向工具栏挂载「遥测 · 数据待接入」示例按钮。

@@ -84,15 +84,7 @@ node tools/audit_harness_compat.mjs --cdp --json
 ### Step 4 — 最小适配修复与本地全量验证
 1. 若 `verdict === "NEEDS_ADAPTATION"`：最小精确修复受影响的 `plugins/*`、`theme-acrylic.css`、`dicts/*.json` + `dicts_tw/*.json`（保持 100% 简繁对齐），并补充回归断言。
 2. 将 `harness_compat.json` 的 `lastVerifiedVersion` 更新为 **`auditedVersion`**（严禁超过 `auditedVersion`），追加 `verifiedHistory`，同步更新 `README.md` / `README_TW.md` / `HANDOFF.md` 已实测版本号。
-3. 跑通全部本地测试与 `node --check`：
-   - `node tools/compare_dicts.js`
-   - `node tools/plugin_architecture_regression.mjs`
-   - `node tools/wallpaper_hub_launcher_regression.mjs`
-   - `node tools/fast_asar_regression.mjs`
-   - `node tools/harness_maintenance_regression.mjs`
-   - `node tools/adapt_2_34_regression.mjs`
-   - `node asar_transaction_regression.mjs`
-   - 先只读检查 `127.0.0.1:3210` 是否空闲（**绝不**杀运行中的 `wallpaper_hub_server.js`），空闲则跑 `node security_regression.js`。
+3. 运行 [HANDOFF.md 的全套本地回归](../HANDOFF.md#3-常用开发与调试命令)，并对改动的 JavaScript 文件运行 `node --check`。保留正在运行的 Wallpaper Hub。
 4. 逐文件显式 `git add <files>`（**严禁 `git add -A` 或 `git add .`**），并断言 `git diff --name-only origin/main..HEAD` 不包含 `wallpaper_config.json`、`last_good_wallpaper.json`、`plugins.config.json` 与 `_backup_before_*`。
 
 ### Step 5 — 独立只读强模型 Code Review（强制 `Model: "pro"` + SHA 绑定 + Fail Closed）

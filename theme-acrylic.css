@@ -329,6 +329,18 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
   color: rgb(var(--ag-accent-ink)) !important;
   box-shadow: 0 4px 18px rgb(var(--ag-accent) / .45) !important;
 }
+/* 语音实时模式按钮：--background 透明化会使 .text-background 图标隐形，保留官方白底黑标 */
+[data-testid="voice-live-pill"].text-background:not(.bg-red-600) {
+  --background: #090C10 !important;
+  --color-background: #090C10 !important;
+  --foreground: #FFFFFF !important;
+  --color-foreground: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  color: #090C10 !important;
+}
+[data-testid="voice-live-pill"].text-background:not(.bg-red-600) svg {
+  color: #090C10 !important;
+}
 
 /* ==================================================================
    浮层：下拉菜单 / 列表 / 提示 / 快捷命令面板 —— 背后是任意内容，需要接近实色

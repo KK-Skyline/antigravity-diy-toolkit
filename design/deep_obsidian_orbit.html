@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>深空黑曜 · 提示词输入舱</title>
+<style>
+/* BEGIN SHARED OBSIDIAN OPTICS */
+:where(:root, :host) {
+  --ob-canvas-bg: #0C0B10;
+  --ob-composer-bg: #15171F;
+  --ob-composer-bg-focus: #181A24;
+  --ob-popover-solid: #11131A;
+  --ob-popover-elevated: #181B24;
+  --ob-pill-hover: #222634;
+  --ob-fg-primary: #F2F5F9;
+  --ob-fg-secondary: #9CA3B4;
+  --ob-fg-muted: #666E80;
+  --ob-caret: #E0F2FE;
+  --ob-hairline: rgba(255, 255, 255, 0.065);
+  --ob-pill-border: rgba(255, 255, 255, 0.095);
+  --ob-popover-border: #252A3A;
+  --ob-shadow-composer: 0 22px 54px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.38);
+  --ob-shadow-popover: 0 24px 60px rgba(0, 0, 0, 0.78), 0 4px 14px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ob-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ob-ease-spring: linear(0, 0.006, 0.025 1.8%, 0.105 4.2%, 0.42 10.5%, 0.72 18.5%, 0.89 27%, 0.965 37%, 0.991 50%, 1);
+}
+.ob-optical-vessel:where(:not([data-ob-composer-layer])) { position: relative; }
+.ob-optical-vessel {
+  border: 1px solid var(--ob-hairline);
+}
+.ob-optical-vessel::before,
+.ob-optical-vessel::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: clamp(0, calc(var(--ob-prism-opacity, 0.92) * var(--ob-prism-level, 1)), 1);
+  transition: opacity 240ms ease;
+}
+.ob-optical-vessel::before {
+  inset: -1px;
+  padding: 1px;
+  z-index: 2;
+  background:
+    radial-gradient(circle var(--ob-prism-radius, 220px) at var(--ob-lx, 42%) var(--ob-ly, 100%),
+      #60A5FA 0%, #818CF8 16%, rgba(125, 152, 224, 0.82) 32%,
+      rgba(167, 139, 250, 0.68) 48%, rgba(192, 132, 180, 0.72) 62%,
+      rgba(232, 197, 137, 0.92) 74%, rgba(245, 158, 11, 0.78) 82%, rgba(245, 158, 11, 0) 90%);
+  mask: radial-gradient(circle var(--ob-prism-radius, 220px) at var(--ob-lx, 42%) var(--ob-ly, 100%),
+      #000 81%, transparent 90%), linear-gradient(#000 0 0), linear-gradient(#000 0 0) content-box;
+  mask-composite: intersect, exclude;
+}
+.ob-optical-vessel::after {
+  inset: -2px;
+  padding: 2px;
+  z-index: 1;
+  background: radial-gradient(circle 72px at var(--ob-lx, 42%) var(--ob-ly, 100%),
+    rgba(96, 165, 250, 0.42) 0%, rgba(167, 139, 250, 0.28) 38%, rgba(232, 197, 137, 0.22) 64%, transparent 100%);
+  mask: linear-gradient(#000 0 0), linear-gradient(#000 0 0) content-box;
+  mask-composite: exclude;
+  filter: blur(4px);
+}
+.ob-optical-vessel[data-ob-primary] { --ob-prism-radius: 164.444px; }
+.ob-popover {
+  --ob-prism-opacity: 0.32;
+  --ob-prism-radius: 164.444px;
+  --ob-lx: 35%;
+  --ob-ly: 0%;
+  color: var(--ob-fg-primary);
+  background: #11131A !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--ob-popover-border);
+  border-radius: 12px;
+  box-shadow: var(--ob-shadow-popover);
+}
+.ob-popover[data-ob-enter] { animation: ob-pop-in 200ms var(--ob-ease-out) both; }
+@keyframes ob-pop-in {
+  from { scale: 0.97; translate: 0 var(--ob-enter-y, 5px); }
+  to { scale: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-optical-vessel::before, .ob-optical-vessel::after { transition: none; }
+  .ob-popover[data-ob-enter] { animation: none; }
+}
+/* END SHARED OBSIDIAN OPTICS */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 13px/1.4 "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; color: var(--ob-fg-primary); background: #0c0b10; }
+button, textarea, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; }
+button:disabled { cursor: default; opacity: 0.42; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 1px solid #93c5fd; outline-offset: 2px; }
+svg.icon { width: 15px; height: 15px; flex: none; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.chevron.icon { width: 10px; height: 10px; }
+.star.icon { fill: currentColor; stroke: none; }
+main { width: min(760px, calc(100% - 64px)); position: absolute; bottom: 22px; left: 50%; translate: -50%; }
+:root { --ob-prism-level: 1; }
+.status { position: fixed; bottom: 130px; left: 50%; translate: -50%; padding: 6px 10px; color: var(--ob-fg-secondary); }
+.pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 0 10px; white-space: nowrap; font-size: 12px; color: #e5eaf2; }
+.composer { border-radius: 16px; min-height: 92px; max-height: 280px; padding: 14px 16px 10px; background: var(--ob-composer-bg); box-shadow: var(--ob-shadow-composer); }
+.composer:focus-within { background: var(--ob-composer-bg-focus); }
+#prompt { display: block; resize: none; width: 100%; min-height: 24px; max-height: 178px; border: 0; padding: 0; background: transparent; font-size: 14px; line-height: 1.55; caret-color: var(--ob-caret); outline: 0; }
+#prompt::placeholder { color: #5e6678; }
+.instruments { display: flex; align-items: center; justify-content: space-between; column-gap: 8px; height: 30px; margin-top: 12px; }
+.left-cluster, .right-cluster, .telemetry, .telemetry > span { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+.right-cluster, .telemetry { gap: 12px; font-variant-numeric: tabular-nums; }
+.telemetry { min-height: 28px; border-radius: 8px; color: #8992a5; padding: 0 2px; font-size: 11.5px; }
+.telemetry:hover { background: var(--ob-pill-hover); }
+.telemetry > span { gap: 4px; }
+.telemetry .demo-readout { color: var(--ob-fg-secondary); font-size: 10px; }
+.telemetry strong { color: var(--ob-fg-primary); font-weight: 600; }
+.ring { width: 14px; height: 14px; }
+.round { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; padding: 0; color: #c8d0e2; }
+.round:hover { background: var(--ob-pill-hover); }
+#attach { background: #1c1f2b; border: 1px solid rgba(255,255,255,.09); }
+#model { height: 28px; background: #1f222e; padding: 0 11px; --ob-prism-opacity: .23; }
+#mode { height: 28px; padding: 0 7px; }
+#action[data-state="send"] { background: #e0f2fe; color: #121926; animation: action-in 220ms var(--ob-ease-spring); }
+#action[data-state="stop"] { background: #293952; color: #dbeafe; animation: light 2s infinite; }
+@keyframes light { 50% { opacity: .62; } }
+@keyframes action-in { from { scale: .83; } to { scale: 1; } }
+.attachments { display: flex; flex-wrap: wrap; gap: 5px; max-height: 34px; overflow: auto; margin-bottom: 5px; }
+.attachment { font-size: 11px; color: #c7dbf3; padding: 2px 8px; border-radius: 8px; background: #242d40; }
+.pop { position: fixed; z-index: 8; padding: 9px; max-width: calc(100vw - 16px); font-size: 12px; }
+.pop > h2 { font-size: 11.5px; color: var(--ob-fg-secondary); font-weight: 550; margin: 2px 6px 8px; }
+#p4 { width: 340px; }
+#p5 { width: 330px; } #p6 { width: 296px; } #p7 { width: 290px; }
+.panel-scroll { max-height: min(48vh, 350px); overflow: auto; }
+.pop hr { border: 0; border-top: 1px solid var(--ob-hairline); margin: 7px -1px; }
+.option { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 8px; min-height: 32px; color: #d8dfec; border-radius: 7px; }
+.option:hover, .option:focus-visible, .option[aria-selected="true"], .option[aria-checked="true"] { background: #1c202c; }
+.option small { color: var(--ob-fg-secondary); margin-left: auto; font-size: 10px; }
+.option > .tick { visibility: hidden; color: #bae6fd; margin-left: auto; }
+.option[aria-checked="true"] > .tick, .option[aria-selected="true"] > .tick { visibility: visible; }
+.command { position: relative; }
+.command b { color: #bae6fd; font: 11px ui-monospace, monospace; min-width: 78px; }
+.command[aria-selected="true"] { background: #1e2433; }
+.command[aria-selected="true"]::before { content: ""; position: absolute; left: 0; width: 2px; height: 60%; border-radius: 4px; background: linear-gradient(#e8c589, #bae6fd); }
+.model-card { display: grid; grid-template-columns: 1fr auto; gap: 3px 5px; align-items: center; padding: 7px 5px; border-radius: 7px; }
+.model-card:has([aria-pressed="true"]) { background: #181b24; }
+.model-card .option { padding: 3px; min-height: 0; gap: 5px; white-space: nowrap; }
+.model-card small { grid-column: 1 / -1; color: var(--ob-fg-secondary); padding-left: 4px; }
+.segments { display: flex; gap: 3px; }
+.segments button { border-radius: 7px; color: #aab3c6; padding: 3px 5px; font-size: 10px; }
+.segments button:hover, .segments button[aria-pressed="true"] { background: #273752; color: #dbeafe; }
+.sparkline { width: 100%; height: 44px; display: block; margin-bottom: 9px; background: repeating-linear-gradient(0deg,#252b393f 0 1px,transparent 1px 11px); }
+.readouts { display: grid; grid-template-columns: repeat(3,1fr); text-align: center; gap: 6px; font-variant-numeric: tabular-nums; margin: 0 0 7px; }
+.readouts dd { margin: 0; color: var(--ob-fg-primary); font-size: 17px; }
+.readouts dt { color: var(--ob-fg-secondary); font-size: 10px; }
+.policy { padding: 8px; border: 1px solid transparent; }
+.policy[aria-checked="true"] { border-color: #485d81; }
+.policy span small { display: block; padding-top: 3px; }
+@media (max-width: 700px) {
+  main { width: calc(100% - 24px); }
+  .composer { padding-inline: 8px; }
+  .telemetry, .right-cluster { gap: 4px; }
+  .telemetry > span:nth-child(2), .instrument-unit { display: none; }
+}
+@media (max-width: 490px) {
+  .left-cluster, .right-cluster { gap: 2px; }
+  #model { max-width: 140px; padding-inline: 7px; }
+  #model span { overflow: hidden; text-overflow: ellipsis; }
+  #mode .label { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s !important; } }
+</style>
+</head>
+<body>
+<main aria-label="提示词输入舱样板间">
+      <section class="composer ob-optical-vessel" data-ob-primary aria-label="输入驾驶舱">
+        <div id="attachments" class="attachments" hidden></div>
+        <textarea id="prompt" rows="1" aria-label="输入提示词" placeholder="帮我把音频波形渲染改成零分配"></textarea>
+        <div class="instruments">
+          <div class="left-cluster">
+            <button id="attach" class="round" data-panel="p4" data-icon="plus" aria-label="添加附件"></button>
+            <button id="model" class="pill ob-optical-vessel" data-panel="p5"><i data-star></i><span id="model-label">Gemini 4 Neon High</span><i data-chevron></i></button>
+          </div>
+          <div class="right-cluster">
+            <button class="telemetry" data-panel="p6" aria-label="遥测示例">
+              <span><strong id="rate">218.4</strong><small class="instrument-unit">tok/s</small></span>
+              <span>缓存 <strong id="cache">95.9%</strong></span>
+              <span><svg class="ring" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.8" stroke="#ffffff24" stroke-width="1.5" fill="none"/><circle id="context-ring" cx="7" cy="7" r="5.8" pathLength="100" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="44 100" transform="rotate(-90 7 7)"/></svg><strong id="context-label">44%</strong></span>
+              <span class="demo-readout">示例</span>
+            </button>
+            <button id="mode" class="pill" data-panel="p7" data-icon="shield"><span class="label" id="policy-label">极速</span><i data-chevron></i></button>
+            <button id="voice" class="round" data-icon="mic" title="语音输入" aria-label="语音输入" aria-pressed="false"></button>
+            <button id="action" class="round" data-icon="plus" title="添加附件" aria-label="添加附件" data-state="empty"></button>
+          </div>
+        </div>
+      </section>
+</main>
+<div id="p4" class="pop ob-popover ob-optical-vessel" role="dialog" aria-label="附件和命令" hidden>
+  <div id="attachment-menu">
+    <button class="option" data-file="file" data-icon="clip">添加文件或代码片段</button>
+    <button class="option" data-file="image" data-icon="image">粘贴/上传图像</button>
+    <button class="option" data-file="context" data-icon="clock">引用历史对话上下文</button>
+    <button class="option" data-file="rules" data-icon="ruler">挂载工作区规则</button>
+  </div>
+  <div id="command-menu" role="listbox" aria-label="命令与引用" hidden></div>
+</div>
+<div id="p5" class="pop ob-popover ob-optical-vessel" role="dialog" aria-labelledby="p5-title" hidden>
+  <h2 id="p5-title">模型与推理档位 · 示例</h2><div id="model-options" class="panel-scroll"></div>
+</div>
+<div id="p6" class="pop ob-popover ob-optical-vessel" role="dialog" aria-labelledby="p6-title" hidden>
+  <h2 id="p6-title">示例数据 · 生成速率</h2>
+  <svg class="sparkline" viewBox="0 0 276 44" preserveAspectRatio="none" role="img" aria-label="最近生成速率波形"><defs><linearGradient id="spark-ink"><stop stop-color="#526bac"/><stop offset="1" stop-color="#b0e8ff"/></linearGradient><linearGradient id="spark-fill" x2="0" y2="1"><stop stop-color="#4d86da" stop-opacity=".35"/><stop offset="1" stop-color="#4d86da" stop-opacity="0"/></linearGradient></defs><path id="spark-fill-path" fill="url(#spark-fill)"/><polyline id="spark" fill="none" stroke="url(#spark-ink)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <dl class="readouts"><div><dd id="peak-value">218.4</dd><dt>峰值 tok/s</dt></div><div><dd id="cache-value">95.9%</dd><dt>缓存命中</dt></div><div><dd id="tokens">56k/128k</dd><dt>已用/总 Token</dt></div></dl>
+  <hr><button id="compact" class="option" data-icon="compress">压缩上下文 <small>/compact</small></button>
+</div>
+<div id="p7" class="pop ob-popover ob-optical-vessel" role="dialog" aria-labelledby="p7-title" hidden>
+  <h2 id="p7-title">执行权限 · 示例</h2>
+  <div role="radiogroup" aria-label="权限模式">
+    <button class="option policy" role="radio" aria-checked="false" data-policy="默认" data-icon="shield" style="color:#9acaff"><span>默认模式<small>写文件与终端命令前询问</small></span><span class="tick">✓</span></button>
+    <button class="option policy" role="radio" aria-checked="true" data-policy="极速" data-icon="bolt" style="color:#e8c589"><span>极速模式<small>常规读写与安全命令自动放行</small></span><span class="tick">✓</span></button>
+    <button class="option policy" role="radio" aria-checked="false" data-policy="全机自主" data-icon="unlock" style="color:#f1a385"><span>全机自主<small>无感全速执行</small></span><span class="tick">✓</span></button>
+  </div>
+</div>
+<div id="status" class="status ob-popover ob-optical-vessel" role="status" hidden></div>
+<input id="file" type="file" hidden multiple>
+<script>
+/* BEGIN SHARED OBSIDIAN OPTICS */
+function composerOrbitPoint(width, height, progress) {
+    const radius = Math.min(16, width / 2, height / 2);
+    const horizontal = width - radius * 2;
+    const vertical = height - radius * 2;
+    const corner = Math.PI * radius / 2;
+    const halfPerimeter = horizontal + vertical + corner * 2;
+    let distance = (progress * 2 * halfPerimeter + horizontal / 2) % (2 * halfPerimeter);
+    const opposite = distance >= halfPerimeter;
+    if (opposite) distance -= halfPerimeter;
+
+    let x;
+    let y;
+    if (distance < horizontal) {
+        x = radius + distance;
+        y = 0;
+    } else if (distance < horizontal + corner) {
+        const angle = (distance - horizontal) / radius;
+        x = width - radius + radius * Math.sin(angle);
+        y = radius * (1 - Math.cos(angle));
+    } else if (distance < horizontal + corner + vertical) {
+        x = width;
+        y = radius + distance - horizontal - corner;
+    } else {
+        const angle = (distance - horizontal - corner - vertical) / radius;
+        x = width - radius + radius * Math.cos(angle);
+        y = height - radius + radius * Math.sin(angle);
+    }
+    return opposite ? { x: width - x, y: height - y } : { x, y };
+}
+
+function createObsidianOptics(win, doc, configuration) {
+    const excluded = '.monaco-editor, .cm-editor, .terminal, .xterm, pre, code, [data-browser-hole], webview';
+    const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
+    const locations = new WeakMap();
+    const orbitDuration = 8000;
+    let orbitStart = null;
+    let pointer = null;
+    let opticsFrame = null;
+
+    function queueOptics() {
+        const { active, brightness } = configuration();
+        if (opticsFrame === null && active && brightness > 0 && !doc.hidden && !reduced.matches) {
+            opticsFrame = win.requestAnimationFrame(updateOptics);
+        }
+    }
+
+    function updateOptics(now) {
+        opticsFrame = null;
+        const { active, brightness, vessels } = configuration();
+        if (!active || brightness <= 0 || doc.hidden || reduced.matches) return;
+        let primaryVisible = false;
+        let settling = false;
+        for (const vessel of vessels()) {
+            if (!vessel.isConnected || !vessel.getClientRects().length || vessel.closest(excluded)) continue;
+            const { left, top, width, height } = vessel.getBoundingClientRect();
+            if (!width || !height) continue;
+            const primary = vessel.hasAttribute('data-ob-primary');
+            let current;
+            if (primary) {
+                orbitStart ??= now;
+                const progress = ((now - orbitStart) % orbitDuration) / orbitDuration;
+                current = composerOrbitPoint(width, height, progress);
+                primaryVisible = true;
+            } else {
+                const x = pointer ? pointer.x - left : width * 0.35;
+                const y = pointer ? pointer.y - top : 0;
+                const distance = Math.hypot(Math.max(-x, x - width, 0), Math.max(-y, y - height, 0));
+                const following = pointer && now - pointer.time <= 3000 && distance <= 105;
+                const targetX = following ? x : width * 0.35;
+                const targetY = following ? y : 0;
+                current = locations.get(vessel) || { x: width * 0.35, y: 0 };
+                if (Math.abs(targetX - current.x) + Math.abs(targetY - current.y) > 0.1) {
+                    current.x += (targetX - current.x) * 0.24;
+                    current.y += (targetY - current.y) * 0.24;
+                    settling = true;
+                }
+                locations.set(vessel, current);
+            }
+            vessel.style.setProperty('--ob-lx', current.x.toFixed(2) + 'px');
+            vessel.style.setProperty('--ob-ly', current.y.toFixed(2) + 'px');
+            vessel.style.setProperty('--ob-sparkle-phase', ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg');
+        }
+        if (primaryVisible || settling) queueOptics();
+    }
+
+    function onMove(event) {
+        const path = event.composedPath?.() || [event.target];
+        if (!configuration().active || path.some(node => node?.closest?.(excluded))) return;
+        pointer = { x: event.clientX, y: event.clientY, time: win.performance.now() };
+        queueOptics();
+    }
+
+    function refresh() {
+        const { active, brightness } = configuration();
+        if (!active || brightness <= 0 || doc.hidden || reduced.matches) {
+            if (opticsFrame !== null) win.cancelAnimationFrame(opticsFrame);
+            opticsFrame = null;
+        } else {
+            queueOptics();
+        }
+    }
+
+    win.addEventListener('pointermove', onMove, { passive: true });
+    doc.addEventListener('visibilitychange', refresh);
+    reduced.addEventListener?.('change', refresh);
+    return { refresh };
+}
+/* END SHARED OBSIDIAN OPTICS */
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const prompt = $('prompt');
+  prompt.setAttribute('aria-controls', 'command-menu');
+  prompt.setAttribute('aria-expanded', 'false');
+  prompt.setAttribute('aria-autocomplete', 'list');
+  const shapes = {
+    sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    left: '<path d="m14 6-6 6 6 6"/>',
+    right: '<path d="m9 6 6 6-6 6"/>',
+    down: '<path d="m5 9 7 6 7-6"/>',
+    refresh: '<path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5"/>',
+    bolt: '<path d="m13 2-8 12h6l-1 8 9-12h-6z"/>',
+    external: '<path d="M6 18 18 6M8 6h10v10"/>',
+    puzzle: '<path d="M4 5h5a3 3 0 1 1 6 0h5v5a3 3 0 1 0 0 6v4H4v-6a3 3 0 1 0 0-6z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    gear: '<path d="m10 3-.6 2.8-2.2 1.3-2.7-.9-2 3.5 2.2 1.9v2.4l-2.2 1.9 2 3.5 2.7-.9 2.2 1.3.6 2.8h4l.6-2.8 2.2-1.3 2.7.9 2-3.5-2.2-1.9v-2.4l2.2-1.9-2-3.5-2.7.9-2.2-1.3L14 3z"/><circle cx="12" cy="12" r="3"/>',
+    monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4 0v-4"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10m0-3c7 0 12-2 12-6"/>',
+    shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11v1a6 6 0 0 0 12 0v-1m-6 7v3"/>',
+    send: '<path d="M12 20V4m-6 6 6-6 6 6"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    star: '<path d="M12 0c1.6 7.3 4.7 10.4 12 12-7.3 1.6-10.4 4.7-12 12C10.4 16.7 7.3 13.6 0 12 7.3 10.4 10.4 7.3 12 0Z"/>',
+    terminal: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/>',
+    network: '<rect x="9" y="2.5" width="6" height="5" rx="1"/><rect x="3" y="16.5" width="6" height="5" rx="1"/><rect x="15" y="16.5" width="6" height="5" rx="1"/><path d="M12 7.5v5m-6 4v-4h12v4"/>',
+    clip: '<path d="m8 13.5 6.6-6.6a2 2 0 1 1 2.8 2.8l-8 8a4 4 0 0 1-5.7-5.7l9-9"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 16-5-5-8 9"/>',
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l4 2"/>',
+    ruler: '<path d="m3 16 13-13 5 5L8 21zM8 11l2 2m1-5 2 2m1-5 2 2"/>',
+    compress: '<path d="M4 10h6V4m10 10h-6v6M4 4l6 6m10 10-6-6"/>',
+    unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>'
+  };
+  function icon(name, extra = '') {
+    return '<svg class="icon ' + extra + '" aria-hidden="true" viewBox="0 0 24 24">' + shapes[name] + '</svg>';
+  }
+  function decorate(scope = document) {
+    for (const button of all('[data-icon]', scope)) button.insertAdjacentHTML('afterbegin', icon(button.dataset.icon));
+  }
+  decorate();
+  for (const marker of all('[data-chevron]')) marker.outerHTML = icon('down', 'chevron');
+  for (const marker of all('[data-star]')) marker.outerHTML = icon('star', 'star').replace('<svg ', '<svg style="color:#60a5fa" ');
+
+  const models = [
+    { name: 'Gemini 4 Neon', color: '#60a5fa', context: '128k', ability: '图像 · 音频 · 代码' },
+    { name: 'Gemini 4 Pro', color: '#a892ff', context: '256k', ability: '图像 · 音频 · 长文档' },
+    { name: 'Gemini 4 Flash', color: '#64deb6', context: '128k', ability: '图像 · 低延迟 · 代码' }
+  ];
+  const commands = [
+    ['/boost', '增强当前请求的上下文', '工作流'],
+    ['/grill-me', '逐项澄清需求与取舍', '审查'],
+    ['/plan', '先整理执行计划', '规划'],
+    ['/goal', '建立本次会话目标', '目标'],
+    ['/compact', '压缩已有对话上下文', '工具']
+  ];
+  const recentContexts = ['音频环形缓冲与边缘光晕', 'Shader Pipeline Refactor', 'SQLite WAL 版本压缩策略'];
+  let panel = null;
+  let anchor = null;
+  let commandChoices = [];
+  let commandIndex = 0;
+  let modelIndex = 0;
+  let depth = 'High';
+  let pickedFiles = [];
+  let generating = null;
+  let statusTimer = 0;
+  const initialWave = [85, 127, 116, 157, 144, 178, 161, 202, 179, 209, 202, 218.4, 192, 211, 181, 218.4];
+  let peak = 218.4;
+  let samples = [...initialWave];
+  let used = 56_000;
+  let cache = 95.9;
+
+  const optics = createObsidianOptics(window, document, () => ({
+    active: true,
+    brightness: 1,
+    vessels: () => all('.ob-optical-vessel:not([hidden])')
+  }));
+  optics.refresh();
+
+  function showStatus(message) {
+    $('status').textContent = message;
+    $('status').hidden = false;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { $('status').hidden = true; }, 2700);
+  }
+
+  function placePanel() {
+    if (!panel || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const right = ['p6', 'p7'].includes(panel.id);
+    const down = rect.top < panel.offsetHeight + 16;
+    const top = down ? rect.bottom + 8 : rect.top - 8 - panel.offsetHeight;
+    const left = right ? rect.right - panel.offsetWidth : rect.left;
+    panel.style.left = Math.max(8, Math.min(left, innerWidth - panel.offsetWidth - 8)) + 'px';
+    panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
+    panel.style.transformOrigin = (down ? 'top' : 'bottom') + (right ? ' right' : ' left');
+    panel.style.setProperty('--ob-enter-y', down ? '-5px' : '5px');
+  }
+  function closePanel(restore = false) {
+    if (!panel) return;
+    panel.hidden = true;
+    if (anchor === prompt) prompt.removeAttribute('aria-activedescendant');
+    panel.removeAttribute('data-ob-enter');
+    anchor.setAttribute('aria-expanded', 'false');
+    if (restore) anchor.focus();
+    panel = anchor = null;
+  }
+  function openPanel(id, trigger, keepFocus = false) {
+    closePanel();
+    panel = $(id);
+    anchor = trigger;
+    panel.hidden = false;
+    panel.setAttribute('data-ob-enter', '');
+    trigger.setAttribute('aria-expanded', 'true');
+    placePanel();
+    optics.refresh();
+    if (!keepFocus) panel.querySelector('input:not([type="range"]), button, select')?.focus({ preventScroll: true });
+  }
+  function setAttachmentMenu(mode) {
+    $('attachment-menu').hidden = mode !== 'attachment';
+    $('command-menu').hidden = mode === 'attachment';
+  }
+  function openAttachment(trigger) {
+    setAttachmentMenu('attachment');
+    openPanel('p4', trigger);
+  }
+  for (const trigger of all('[data-panel]')) {
+    trigger.setAttribute('aria-controls', trigger.dataset.panel);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+  }
+  window.addEventListener('resize', placePanel);
+  document.addEventListener('pointerdown', (event) => {
+    if (panel && !panel.contains(event.target) && !anchor.contains(event.target) &&
+        !event.target.closest('[data-panel]') && !(panel.id === 'p4' && event.target === prompt)) closePanel();
+  });
+
+  function selected(selector, attr, selection) {
+    for (const row of all(selector)) row.setAttribute(attr, row === selection ? 'true' : 'false');
+  }
+  function formatTokens(value) { return (value / 1000).toFixed(value % 1000 ? 1 : 0) + 'k'; }
+  function refreshTelemetry(rate = peak) {
+    const limit = Number.parseInt(models[modelIndex].context, 10) * 1000;
+    const fill = Math.min(100, Math.round(100 * used / limit));
+    $('rate').textContent = rate.toFixed(1);
+    $('peak-value').textContent = peak.toFixed(1);
+    $('cache').textContent = $('cache-value').textContent = cache.toFixed(1) + '%';
+    $('context-label').textContent = fill + '%';
+    $('context-ring').setAttribute('stroke-dasharray', fill + ' 100');
+    $('tokens').textContent = formatTokens(used) + '/' + formatTokens(limit);
+    const points = samples.map((sample, index) => [(276 * index / Math.max(1, samples.length - 1)).toFixed(1), (41 - 37 * sample / Math.max(peak, 1)).toFixed(1)].join(','));
+    $('spark').setAttribute('points', points.join(' '));
+    $('spark-fill-path').setAttribute('d', 'M0 44 L' + points.join(' L') + ' L276 44Z');
+  }
+  refreshTelemetry();
+  function renderModels() {
+    $('model-options').innerHTML = models.map((model, i) => (
+      '<div class="model-card"><button class="option" data-model="' + i + '" aria-pressed="' + (modelIndex === i) +
+      '" style="color:' + model.color + '">' + icon('star', 'star') + model.name + '</button><div class="segments" role="group" aria-label="' + model.name + ' 推理档位">' +
+      ['Low', 'Med', 'High'].map(level => '<button data-model="' + i + '" data-depth="' + level + '" aria-pressed="' + (modelIndex === i && depth === level) + '">' + level + '</button>').join('') +
+      '</div><small>' + model.context + ' 上下文 · ' + model.ability + '</small></div>'
+    )).join('');
+    $('model-label').textContent = models[modelIndex].name + ' ' + depth;
+    refreshTelemetry();
+  }
+  renderModels();
+
+  function promptToken() {
+    const before = prompt.value.slice(0, prompt.selectionStart);
+    return before.match(/(?:^|\s)([/@])([^\s/@]*)$/);
+  }
+  function renderCommands(type, query, trigger = prompt) {
+    const entries = type === '/' ? commands : recentContexts
+      .map((name) => ['@' + name, '引用会话上下文', '会话']);
+    commandChoices = entries.filter((entry) => entry[0].slice(1).toLowerCase().includes(query.toLowerCase()));
+    commandIndex = 0;
+    $('command-menu').replaceChildren();
+    for (const [index, entry] of commandChoices.entries()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'command-' + index;
+      button.className = 'option command';
+      button.dataset.command = index;
+      button.setAttribute('role', 'option');
+      for (const [field, tag] of ['b', 'span', 'small'].entries()) {
+        const label = document.createElement(tag);
+        label.textContent = entry[field];
+        button.append(label);
+      }
+      $('command-menu').append(button);
+    }
+    if (!commandChoices.length) {
+      const empty = document.createElement('p');
+      empty.textContent = '没有匹配项';
+      $('command-menu').append(empty);
+    }
+    setAttachmentMenu('command');
+    if (panel?.id !== 'p4' || anchor !== trigger) openPanel('p4', trigger, trigger === prompt);
+    chooseCommandIndex(0);
+    placePanel();
+  }
+  function chooseCommandIndex(index) {
+    const buttons = all('[data-command]');
+    if (!buttons.length) {
+      prompt.removeAttribute('aria-activedescendant');
+      return;
+    }
+    commandIndex = (index + buttons.length) % buttons.length;
+    selected('[data-command]', 'aria-selected', buttons[commandIndex]);
+    if (anchor === prompt) prompt.setAttribute('aria-activedescendant', buttons[commandIndex].id);
+  }
+  function pickCommand(index) {
+    const entry = commandChoices[index];
+    if (!entry) return;
+    const match = promptToken();
+    if (entry[0].startsWith('@')) {
+      addAttachments([entry[0]]);
+      if (match) prompt.setRangeText('', prompt.selectionStart - match[0].trimStart().length, prompt.selectionStart, 'end');
+    } else if (match) {
+      prompt.setRangeText(entry[0] + ' ', prompt.selectionStart - match[0].trimStart().length, prompt.selectionStart, 'end');
+    }
+    closePanel();
+    prompt.focus();
+    updateComposer(false);
+  }
+
+  function addAttachments(names) {
+    pickedFiles.push(...names.filter((name) => !pickedFiles.includes(name)));
+    renderAttachments();
+    updateComposer(false);
+  }
+  function renderAttachments() {
+    const list = $('attachments');
+    list.replaceChildren();
+    for (const name of pickedFiles) {
+      const chip = document.createElement('button');
+      chip.className = 'attachment';
+      chip.dataset.remove = name;
+      chip.textContent = name + ' ×';
+      chip.setAttribute('aria-label', '移除附件 ' + name);
+      list.append(chip);
+    }
+    list.hidden = !pickedFiles.length;
+  }
+  $('file').addEventListener('change', () => {
+    addAttachments([...$('file').files].map(file => ($('file').dataset.kind === 'rules' ? '规则 · ' : '') + file.name));
+    $('file').value = '';
+  });
+  prompt.addEventListener('paste', (event) => {
+    const images = [...event.clipboardData.files].filter(file => file.type.startsWith('image/'));
+    if (!images.length) return;
+    event.preventDefault();
+    addAttachments(images.map((file) => file.name));
+  });
+
+  function updateComposer(allowCommands = true) {
+    prompt.style.height = 'auto';
+    prompt.style.height = Math.min(178, prompt.scrollHeight) + 'px';
+    const state = generating ? 'stop' : prompt.value.trim() || pickedFiles.length ? 'send' : 'empty';
+    const action = $('action');
+    if (action.dataset.state !== state) {
+      action.dataset.state = state;
+      const [glyph, label] = { stop: ['stop', '停止生成'], send: ['send', '发送消息'], empty: ['plus', '添加附件'] }[state];
+      action.innerHTML = icon(glyph);
+      action.title = label;
+      action.setAttribute('aria-label', label);
+    }
+    const activeToken = promptToken();
+    if (allowCommands && activeToken) renderCommands(activeToken[1], activeToken[2]);
+    else if (allowCommands && anchor === prompt) closePanel();
+    placePanel();
+  }
+  prompt.addEventListener('input', () => updateComposer());
+  prompt.addEventListener('click', () => updateComposer());
+  updateComposer();
+
+  function stopGeneration(completed = false) {
+    if (generating === null) return;
+    clearInterval(generating);
+    generating = null;
+    updateComposer(false);
+    refreshTelemetry();
+    showStatus(completed ? '演示生成已完成' : '演示生成已停止');
+  }
+
+  function send() {
+    const value = prompt.value.trim();
+    if (generating !== null || (!value && !pickedFiles.length)) return;
+    closePanel();
+    prompt.value = '';
+    pickedFiles = [];
+    renderAttachments();
+    const compacting = value === '/compact';
+    const sentence = compacting ? '已压缩样板会话上下文，保留当前任务与工作区信息。' :
+      '这是输入舱中的本地遥测演示。仪表根据模拟生成内容更新吞吐速率。';
+    let offset = 0;
+    const started = performance.now();
+    peak = 0;
+    samples = [0];
+    generating = setInterval(() => {
+      const lastOffset = offset;
+      offset = Math.min(sentence.length, offset + (offset < 10 ? 3 : 6));
+      const rate = 1000 * offset / Math.max(1, performance.now() - started);
+      peak = Math.max(peak, rate);
+      samples = [...samples.slice(-31), rate];
+      used += offset - lastOffset;
+      cache = Math.min(99.9, 95.9 + offset / 130);
+      refreshTelemetry(rate);
+      if (offset >= sentence.length) {
+        if (compacting) used = Math.round(used * .55);
+        stopGeneration(true);
+      }
+    }, 60);
+    updateComposer(false);
+  }
+
+  $('action').onclick = () => {
+    const action = $('action');
+    if (generating !== null) stopGeneration();
+    else if (action.dataset.state === 'send') send();
+    else if (anchor === action) closePanel(true);
+    else openAttachment(action);
+  };
+  $('compact').onclick = () => {
+    closePanel(true);
+    if (generating !== null || prompt.value.trim() || pickedFiles.length) {
+      showStatus('请先处理当前生成或草稿');
+      return;
+    }
+    prompt.value = '/compact';
+    send();
+  };
+
+  let recognition;
+  $('voice').onclick = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (recognition) { recognition.stop(); return; }
+    if (!Recognition || !('processLocally' in Recognition.prototype)) {
+      showStatus('当前浏览器未提供离线语音识别');
+      return;
+    }
+    const speech = new Recognition();
+    speech.processLocally = true;
+    speech.lang = 'zh-CN';
+    speech.onresult = (event) => {
+      prompt.value += event.results[0][0].transcript;
+      updateComposer();
+    };
+    speech.onerror = () => showStatus('本地语音识别未就绪');
+    speech.onend = () => { recognition = null; $('voice').setAttribute('aria-pressed', 'false'); };
+    try {
+      speech.start();
+      recognition = speech;
+      $('voice').setAttribute('aria-pressed', 'true');
+    } catch (error) { showStatus(error.message); }
+  };
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { panel: id, model, file, command, policy, remove } = button.dataset;
+    if (id) {
+      if (anchor === button && panel?.id === id) closePanel(true);
+      else if (id === 'p4') openAttachment(button);
+      else openPanel(id, button);
+    } else if (model !== undefined) {
+      modelIndex = Number(model);
+      depth = button.dataset.depth || depth;
+      renderModels();
+      closePanel(true);
+    } else if (policy) {
+      selected('[data-policy]', 'aria-checked', button);
+      $('policy-label').textContent = policy;
+      closePanel(true);
+    } else if (file) {
+      if (file === 'context') { renderCommands('@', '', anchor); return; }
+      const picker = $('file');
+      picker.dataset.kind = file;
+      picker.accept = { image: 'image/*', rules: '.md,.txt,.mdc,.json', file: '' }[file];
+      picker.click();
+      closePanel(true);
+    } else if (command !== undefined) pickCommand(Number(command));
+    else if (remove) {
+      pickedFiles = pickedFiles.filter(name => name !== remove);
+      renderAttachments();
+      updateComposer(false);
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && panel) {
+      event.preventDefault();
+      closePanel(true);
+      return;
+    }
+    if (panel?.id === 'p4' && !$('command-menu').hidden && (event.target === prompt || event.target.closest('#command-menu'))) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        chooseCommandIndex(commandIndex + (event.key === 'ArrowDown' ? 1 : -1));
+        if (event.target !== prompt) $('command-' + commandIndex)?.focus();
+        return;
+      }
+      if ((event.key === 'Enter' || (event.key === 'Tab' && event.target === prompt)) && commandChoices.length) {
+        event.preventDefault();
+        pickCommand(commandIndex);
+        return;
+      }
+    }
+    if (panel?.contains(event.target) && ['ArrowDown', 'ArrowUp'].includes(event.key) &&
+        !event.target.matches('select, input[type="range"]')) {
+      const candidates = all('button:not([disabled])', panel).filter(button => button.getClientRects().length);
+      if (!candidates.length) return;
+      event.preventDefault();
+      const index = candidates.indexOf(document.activeElement);
+      candidates[(index < 0 ? event.key === 'ArrowDown' ? 0 : candidates.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + candidates.length) % candidates.length)].focus();
+      return;
+    }
+    if (panel?.contains(event.target) && event.key === 'Enter' &&
+        event.target.matches('button[role="option"], button[role="radio"]')) {
+      event.preventDefault();
+      event.target.click();
+      return;
+    }
+    if (event.target === prompt && event.key === 'Enter' && !event.shiftKey && !generating) {
+      event.preventDefault();
+      send();
+    }
+  });
+})();
+</script>
+</body>
+</html>

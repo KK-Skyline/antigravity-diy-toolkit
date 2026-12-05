@@ -16,6 +16,7 @@
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
 | `plugins/wallpaper-engine` | 从本地 Steam 创意工坊选择视频或封面，按用户保留上次可用选择，由注入的 `agWallpaperVideo.js` 在受信任窗口加载 |
 | `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.36+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），并在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞 |
+| `plugins/theme-studio` | 深空黑曜输入舱处于前端设计开发阶段。样板、宿主占位和数据边界见 [输入舱设计规范](design/design.md) |
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 顶栏「窗口」（`Window` / `視窗`）右侧同高「壁纸 / 桌布 / Wallpaper」胶囊按钮 + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
@@ -68,6 +69,8 @@ npm run test:maintenance
 npm run test:adapt
 npm run test:asar
 npm run test:security
+npm run test:workshop-privacy
+npm run test:desktop-wallpaper-privacy
 
 # CDP 实时检查（需客户端带 --remote-debugging-port=9222 启动）
 node tools/agcdp.js eval tools/check-wallpaper.js
@@ -85,10 +88,11 @@ node tools/agcdp.js shot now.png
 4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的顶栏容器做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
 5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播与失焦暂停逻辑。
 6. **壁纸画质与多层合成**：视频壁纸使用原生 `<video>`。按 `scene.json` 的 `origin / size / scale`（Y 轴向上）合成场景或提取嵌入视频。只有低清缩略图时，尝试沿用用户私有状态中记录的上次可用壁纸。空白图检测按像素方差判定，避免误伤暗色壁纸。
-7. **Windows 进程树误杀防护**：安装器关闭客户端会执行 `taskkill /f /im Antigravity.exe /t`；从客户端内部拉起需要跨重启存活的后台服务（如 `start-hub.js`）或外部自动重装脚本时，必须脱离客户端进程树，否则会被 `/t` 一并杀死。
+7. **Windows 进程树误杀防护**：安装器关闭客户端会执行 `taskkill /f /im Antigravity.exe /t`；从客户端内部拉起需要跨重启存活的后台服务（如 `start-hub.js`）或外部自动重装脚本时，必须脱离客户端进程树，否则会被 `/t` 一并杀死。Agent 在用户明确授权后执行运行中重注时，需通过 `Win32_Process.Create` 脱离客户端进程树拉起 `node localization_engine.js --wallpaper --close-app`，并在重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
 8. **严禁向客户端 `resources\` 目录写入备份文件夹**：NSIS 官方升级程序移动旧目录时遇到超长路径（>259 字符，如 `.unpacked` 备份）会报“无法关闭 Antigravity”假错；基线备份必须存放在 `%LOCALAPPDATA%\antigravity2-cn\baselines\`。
 9. **原生窗口控制按钮不是 DOM**：右上角最小化/最大化/关闭色块由 Electron `titleBarOverlay`（或 `2.35+` Insiders 自定义窗口控件开关）控制，需走 `window:set-title-bar-overlay` IPC 拦截而非纯 CSS。
 10. **勿用宽泛 `[class*="backdrop"]` 选择器**：会误伤宿主自带的 `backdrop-blur-*` 组件。
+11. **UI 定位与样式改动必须实机截图验真**：VM DOM 桩通过不能证明真实 Electron 窗口渲染正确（如冷启动水合超 `6.2s` 或 `data-testid` 变更）；若沙箱终端直接截图报 `The handle is invalid`，通过 `Win32_Process.Create` 在交互桌面会话调用截图脚本并视觉核对实际像素位置。
 
 ---
 

@@ -1,0 +1,624 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const ROOT = path.resolve(__dirname, '..');
+const PLUGIN_DIR = path.join(ROOT, 'plugins', 'theme-studio');
+
+function checkSyntax(filePath) {
+    execFileSync(process.execPath, ['--check', filePath], { stdio: 'pipe' });
+}
+
+// 1. Validate plugin.json contract (defaultEnabled and showSwitcher must stay false, bootSplash default true)
+const pluginJson = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'plugin.json'), 'utf8'));
+assert.equal(pluginJson.defaultEnabled, false, 'plugin.json defaultEnabled must remain false');
+assert.equal(pluginJson.settingsSchema?.showSwitcher?.type, 'boolean');
+assert.equal(pluginJson.settingsSchema?.showSwitcher?.default, false, 'plugin.json showSwitcher must default to false');
+assert.equal(pluginJson.settingsSchema?.bootSplash?.type, 'boolean');
+assert.equal(pluginJson.settingsSchema?.bootSplash?.default, true);
+
+// 2. Validate studio.css & theme-acrylic.css: 12 solid tokens, opaque floating rule, exclusion guards, voice-mode icon, zero white ripples
+const css = fs.readFileSync(path.join(PLUGIN_DIR, 'studio.css'), 'utf8');
+const acrylicCss = fs.readFileSync(path.join(ROOT, 'theme-acrylic.css'), 'utf8');
+const themes = ['liquid-glass', 'linear-graphite', 'nordic-paper', 'aurora-pulse', 'monolith-oled', 'prism-clay'];
+const appearances = ['dark', 'light'];
+
+for (const theme of themes) {
+    for (const app of appearances) {
+        const blockRe = new RegExp(
+            `html\\[data-ag-style="${theme}"\\]\\[data-ag-appearance="${app}"\\]\\s*\\{([\\s\\S]*?)\\}`,
+            'm'
+        );
+        const m = css.match(blockRe);
+        assert.ok(m, `Missing CSS block for ${theme} (${app})`);
+        const valMatch = m[1].match(/--ag-floating-solid:\s*([^;]+);/);
+        assert.ok(valMatch, `Missing --ag-floating-solid in ${theme} (${app})`);
+        const val = valMatch[1].trim();
+        const isOpaqueHex = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(val);
+        const isOpaqueRgb = /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(val) || /^rgb\(\s*\d+\s+\d+\s+\d+\s*\)$/.test(val);
+        assert.ok(isOpaqueHex || isOpaqueRgb, `--ag-floating-solid must be opaque in ${theme} (${app}), got: ${val}`);
+    }
+}
+
+const floatingBlockMatch = css.match(/\/\*\s*-+\s*2\.\s*100% Opaque Floating Surfaces[\s\S]*?\{([\s\S]*?)\}/);
+assert.ok(floatingBlockMatch, 'Missing 100% Opaque Floating Surfaces rule block');
+const floatingRuleHeader = css.slice(
+    css.indexOf('/* ---------- 2. 100% Opaque Floating Surfaces'),
+    css.indexOf('{', css.indexOf('/* ---------- 2. 100% Opaque Floating Surfaces'))
+);
+for (const sel of [
+    '[data-radix-popper-content-wrapper]',
+    '[cmdk-root]',
+    '[role="listbox"]',
+    '[role="menu"]',
+    '[role="dialog"]'
+]) {
+    assert.ok(floatingRuleHeader.includes(sel), `Floating opaque rule missing selector: ${sel}`);
+}
+assert.ok(floatingBlockMatch[1].includes('var(--ag-floating-solid)'), 'Floating rule must set --ag-floating-solid');
+assert.ok(floatingBlockMatch[1].includes('backdrop-filter: none !important'), 'Floating rule must disable backdrop-filter');
+
+// Anti-regression: ensure cursor glow and pointerdown exclude code/editor/terminal & no persistent clip-path on roots
+assert.ok(css.includes(':not(.monaco-editor *)'), 'CSS must exclude .monaco-editor *');
+assert.ok(css.includes(':not(.xterm *)'), 'CSS must exclude .xterm *');
+const nonKeyframesCss = css.replace(/@keyframes\s+agThemeCircleReveal\s*\{[\s\S]*?\}\s*\}/, '');
+assert.ok(!/(?:html|body|#root|\.agy-inset-shell)[^\{]*\{[^}]*clip-path\s*:/m.test(nonKeyframesCss), 'Root shells must not carry persistent clip-path');
+
+// Resident [data-ob-primary], zero white ripples, and voice-mode icon preservation
+assert.match(css, /html\[data-ag-window-inactive="true"\]\s+\*:not\(\[data-ob-primary\]\)::after/, 'Window blur must not pause [data-ob-primary]');
+assert.match(css, /\[id="antigravity\.agentSidePanelInputBox"\]:focus-within\s*>\s*:is\(\.surface-composer-card,\s*\.bg-card\):not\(\[data-ob-primary\]\)::after/, 'aurora-pulse focus ring must exclude [data-ob-primary]');
+assert.doesNotMatch(css, /\[data-testid="running-items-panel"\]\.grid-rows-\\\[1fr\\\]\s*>\s*div::after/, 'running-items-panel must not render spinning beam overlay');
+assert.doesNotMatch(css, /html\[data-ag-cursor-glow="off"\]\s*:is\([^\)]*\[data-ob-primary\][^\)]*\)\s*\{\s*--ob-prism-level:\s*0/, 'cursorGlow off must not disable [data-ob-primary]');
+for (const suppressed of [
+    '[data-testid="pending-bubble-pulse"]',
+    '.animate-shimmer-text',
+    '.shimmer-text-mask',
+    '.skeleton-shimmer',
+    '[data-testid="decision-card-blocking-ring"]',
+    '.animate-pulse',
+    '.animate-pulse-strong',
+    '.animate-unread-ping',
+    '.animate-download-halo'
+]) {
+    assert.ok(css.includes(suppressed), `studio.css must suppress native white ripple/shimmer selector: ${suppressed}`);
+}
+for (const [label, sheet] of [['studio.css', css], ['theme-acrylic.css', acrylicCss]]) {
+    assert.match(sheet, /\[data-testid="voice-live-pill"\]\.text-background:not\(\.bg-red-600\)[\s\S]*?background-color:\s*#FFFFFF\s*!important;[\s\S]*?color:\s*#090C10\s*!important;/, `${label} must preserve Start Voice mode white pill and black icon`);
+}
+assert.match(css, /html\[data-ag-style="prism-clay"\][^\{]*:not\(\[data-testid="voice-start-button"\]\)/, 'prism-clay must exclude voice-start-button');
+
+// 3. Validate studio_runtime.js inside a minimal vm DOM stub
+const runtimePath = path.join(PLUGIN_DIR, 'studio_runtime.js');
+checkSyntax(runtimePath);
+const runtimeSrc = fs.readFileSync(runtimePath, 'utf8');
+
+function createDomStub() {
+    const attrs = new Map();
+    const styles = new Map();
+    const store = new Map();
+    const docListeners = {};
+    const winListeners = {};
+    let audioConstructCount = 0;
+    let oscCreateCount = 0;
+    let oscStartCount = 0;
+
+    function makeNode(tag) {
+        const nodeAttrs = new Map();
+        let _innerHTML = '';
+        let _shadow = null;
+        const _listeners = {};
+        return {
+            tagName: tag,
+            isConnected: true,
+            classList: { contains: () => false },
+            dataset: {},
+            setAttribute(k, v) { nodeAttrs.set(k, String(v)); },
+            getAttribute(k) { return nodeAttrs.get(k); },
+            remove() {},
+            appendChild() {},
+            attachShadow() {
+                _shadow = {
+                    get innerHTML() { return _innerHTML; },
+                    set innerHTML(v) { _innerHTML = v; },
+                    addEventListener(type, fn) {
+                        (_listeners[type] ||= []).push(fn);
+                    },
+                    dispatch(type, ev) {
+                        for (const fn of (_listeners[type] || [])) fn(ev);
+                    }
+                };
+                return _shadow;
+            },
+            get shadowRoot() { return _shadow; }
+        };
+    }
+
+    const hostMap = new Map();
+    const documentElement = {
+        classList: { contains: () => false },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.get(k); },
+        style: {
+            setProperty(k, v) { styles.set(k, String(v)); },
+            getPropertyValue(k) { return styles.get(k) || ''; }
+        }
+    };
+
+    const body = {
+        getAttribute: () => 'dark',
+        classList: { contains: () => false },
+        dataset: {},
+        appendChild(el) { if (el.id) hostMap.set(el.id, el); }
+    };
+
+    class FakeAudioContext {
+        constructor() {
+            audioConstructCount++;
+            this.state = 'running';
+            this.currentTime = 0;
+            this.destination = {};
+        }
+        createOscillator() {
+            oscCreateCount++;
+            return {
+                type: 'sine',
+                frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                connect() {},
+                disconnect() {},
+                start() { oscStartCount++; },
+                stop() {},
+                onended: null
+            };
+        }
+        createBiquadFilter() {
+            return { type: 'lowpass', frequency: { setValueAtTime() {} }, connect() {}, disconnect() {} };
+        }
+        createGain() {
+            return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} };
+        }
+    }
+
+    const document = {
+        readyState: 'complete',
+        hidden: false,
+        documentElement,
+        body,
+        hasFocus: () => true,
+        getElementById: (id) => hostMap.get(id) || null,
+        createElement: (tag) => makeNode(tag),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); }
+    };
+
+    body.removeChild = () => {};
+    const origMakeNode = makeNode;
+    function makeTrackableNode(tag) {
+        const node = origMakeNode(tag);
+        node.remove = () => {
+            if (node.id && hostMap.get(node.id) === node) hostMap.delete(node.id);
+        };
+        return node;
+    }
+    document.createElement = (tag) => makeTrackableNode(tag);
+
+    const window = {
+        document,
+        localStorage: {
+            getItem: (k) => store.has(k) ? store.get(k) : null,
+            setItem: (k, v) => store.set(k, String(v))
+        },
+        AudioContext: FakeAudioContext,
+        matchMedia: () => ({ matches: false }),
+        requestAnimationFrame: (cb) => { cb(); return 1; },
+        cancelAnimationFrame() {},
+        addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); }
+    };
+    window.top = window;
+
+    const sandbox = {
+        window,
+        document,
+        setInterval: () => 1,
+        clearInterval: () => {},
+        setTimeout,
+        clearTimeout,
+        module: { exports: {} },
+        exports: {}
+    };
+    sandbox.globalThis = sandbox;
+    return {
+        sandbox,
+        attrs,
+        styles,
+        store,
+        hostMap,
+        docListeners,
+        winListeners,
+        metrics: () => ({ audioConstructCount, oscCreateCount, oscStartCount })
+    };
+}
+
+const domDefault = createDomStub();
+// Seed a stale host node to verify default showSwitcher=false removes it cleanly
+const staleHost = domDefault.sandbox.document.createElement('div');
+staleHost.id = 'ag-ui-studio-host';
+domDefault.hostMap.set('ag-ui-studio-host', staleHost);
+vm.runInNewContext(runtimeSrc, domDefault.sandbox);
+const defaultApi = domDefault.sandbox.module.exports({});
+assert.equal(defaultApi.getState().pillHidden, true, 'pillHidden must default to true');
+assert.equal(domDefault.hostMap.get('ag-ui-studio-host'), undefined, 'Default runtime must NOT mount #ag-ui-studio-host and must remove stale host');
+for (const fn of (domDefault.winListeners.keydown || [])) {
+    fn({ ctrlKey: true, altKey: true, key: 'u', preventDefault() {} });
+}
+assert.equal(domDefault.hostMap.get('ag-ui-studio-host'), undefined, 'Ctrl+Alt+U must NOT mount or open studio when showSwitcher is false');
+assert.equal(defaultApi.getState().panelOpen, false, 'panelOpen must remain false on Ctrl+Alt+U when showSwitcher is false');
+
+const dom = createDomStub();
+vm.runInNewContext(runtimeSrc, dom.sandbox);
+const api = dom.sandbox.module.exports({ showSwitcher: true });
+
+// Verify cursorGlow computes local element coordinates (--ag-lx / --ag-ly) without broken fixed-background offset
+assert.ok(css.includes('var(--ag-lx') && !css.includes('background-attachment: fixed'), 'Cursor glow must use local --ag-lx/--ag-ly instead of background-attachment: fixed');
+const fakeCardStyles = new Map();
+const fakeCard = {
+    style: { setProperty: (k, v) => fakeCardStyles.set(k, v) },
+    getBoundingClientRect: () => ({ left: 40, top: 300 }),
+    closest: (sel) => (sel.includes('monaco-editor') ? null : fakeCard)
+};
+for (const fn of (dom.winListeners.pointermove || [])) {
+    fn({ clientX: 95, clientY: 322, target: { closest: () => fakeCard } });
+}
+assert.equal(fakeCardStyles.get('--ag-lx'), '55px');
+assert.equal(fakeCardStyles.get('--ag-ly'), '22px');
+
+// Default sfxTheme === 'off' must NOT instantiate AudioContext
+assert.equal(api.getState().sfxTheme, 'off');
+assert.equal(dom.metrics().audioConstructCount, 0, 'AudioContext must not be instantiated when sfxTheme is off');
+assert.equal(dom.attrs.get('data-ag-aura'), 'on');
+assert.equal(dom.attrs.get('data-ag-cursor-glow'), 'on');
+
+// Toggle reactiveAura & cursorGlow
+api.setState({ reactiveAura: false, cursorGlow: false });
+assert.equal(dom.attrs.get('data-ag-aura'), 'off');
+assert.equal(dom.attrs.get('data-ag-cursor-glow'), 'off');
+api.setState({ reactiveAura: true, cursorGlow: true });
+assert.equal(dom.attrs.get('data-ag-aura'), 'on');
+assert.equal(dom.attrs.get('data-ag-cursor-glow'), 'on');
+
+// Switch sfxTheme to 'glass' and simulate click inside Shadow DOM
+const host = dom.hostMap.get('ag-ui-studio-host');
+assert.ok(host && host.shadowRoot, 'Studio host & shadowRoot must be mounted');
+host.shadowRoot.dispatch('click', {
+    clientX: 100,
+    clientY: 120,
+    target: {
+        closest: (sel) => sel === '[data-action]'
+            ? { getAttribute: (k) => (k === 'data-action' ? 'sfxTheme' : k === 'data-val' ? 'glass' : null) }
+            : null
+    }
+});
+assert.equal(api.getState().sfxTheme, 'glass');
+assert.ok(dom.metrics().audioConstructCount >= 1, 'AudioContext must be instantiated when sfxTheme is active');
+assert.ok(dom.metrics().oscCreateCount >= 1 && dom.metrics().oscStartCount >= 1, 'Oscillator must play on click');
+
+
+const roomPath = path.join(ROOT, 'design', 'deep_obsidian_orbit.html');
+const room = fs.readFileSync(roomPath, 'utf8');
+const shared = (source) => source.match(/\/\* BEGIN SHARED OBSIDIAN OPTICS \*\/[\s\S]*?\/\* END SHARED OBSIDIAN OPTICS \*\//)?.[0].replaceAll('\r\n', '\n');
+assert.ok(shared(css), 'The plugin must ship the shared optical stylesheet');
+assert.ok(shared(runtimeSrc), 'The plugin must ship the shared optical engine');
+assert.ok(room.includes(shared(css)), 'The walkthrough must use exactly the same optical CSS');
+assert.ok(room.includes(shared(runtimeSrc)), 'The walkthrough must use exactly the same optical engine');
+const scripts = [...room.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+assert.equal(scripts.length, 1, 'The walkthrough must be one self-contained HTML file');
+new vm.Script(scripts[0][1], { filename: roomPath });
+assert.ok(!/<(?:script|link|img)\b[^>]*(?:src|href)\s*=/i.test(room), 'The walkthrough must have zero external dependencies');
+for (const id of ['p4', 'p5', 'p6', 'p7']) {
+    assert.match(room, new RegExp('id="' + id + '"[^>]*ob-popover ob-optical-vessel[^>]*role="dialog"'));
+    assert.match(room, new RegExp('data-panel="' + id + '"'));
+}
+assert.doesNotMatch(room, /<aside\b|id="(?:p1|p2|p3|p8|p9|conversation)"|data-ob-horizon/);
+assert.doesNotMatch(room + runtimeSrc + css, /ob-shockwave-canvas|drawWaves/);
+assert.match(room, /示例数据 · 生成速率/);
+assert.match(runtimeSrc, /遥测 · 数据待接入/);
+assert.doesNotMatch(runtimeSrc, /data-agent-telemetry|tokensPerSecond|setInterval\(meter|\/compact/);
+assert.doesNotMatch(shared(css), /repeating-linear-gradient\(|background-blend-mode:\s*screen|#FFFFFF 0%, #E0F2FE|rgba\(255,\s*255,\s*255,\s*0\.38\)|rgba\(224,\s*242,\s*254,\s*0\.55\)/, 'Optical borders must not contain white stripe waves or white core washout');
+assert.match(css, /#60A5FA 0%, #818CF8 16%, rgba\(125, 152, 224, 0\.82\) 32%[\s\S]*?rgba\(232, 197, 137, 0\.92\) 74%, rgba\(245, 158, 11, 0\.78\) 82%/);
+assert.match(css, /mask-composite: intersect, exclude/);
+assert.match(css, /data-ob-composer-layer[\s\S]+background: #11131A !important;[\s\S]+backdrop-filter: none !important;/);
+
+function createOpticsFixture() {
+    const listeners = new Map();
+    const frames = new Map();
+    const motion = { matches: false };
+    const values = new Map();
+    let now = 0;
+    let frameId = 0;
+    const win = {
+        matchMedia: () => motion, performance: { now: () => now },
+        requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
+        cancelAnimationFrame(id) { frames.delete(id); },
+        addEventListener(type, fn) { listeners.set(type, fn); }
+    };
+    const doc = { hidden: false, addEventListener() {} };
+    const width = 500;
+    const height = 92;
+    const vessel = {
+        isConnected: true, closest: () => null, getClientRects: () => [{}],
+        getBoundingClientRect: () => ({ left: 100, top: 500, width, height }),
+        hasAttribute: key => key === 'data-ob-primary',
+        style: { setProperty: (key, value) => values.set(key, value) }
+    };
+    const configuration = { active: true, brightness: 1, vessels: () => [vessel] };
+    const engine = vm.runInNewContext(shared(runtimeSrc) + '\ncreateObsidianOptics;')(win, doc, () => configuration);
+    function tick(time) {
+        now = time;
+        const queued = [...frames.values()];
+        frames.clear();
+        for (const draw of queued) draw(time);
+        return ['--ob-lx', '--ob-ly'].map(property => Number.parseFloat(values.get(property)));
+    }
+    return { doc, motion, frames, values, tick, engine, configuration, listeners, width, height };
+}
+
+const optics = createOpticsFixture();
+optics.engine.refresh();
+assert.equal(optics.frames.size, 1, 'A visible composer starts a single animation loop');
+assert.ok(!optics.listeners.has('pointerdown'), 'The optical effect must not listen for clicks');
+const start = optics.tick(0);
+const edges = new Set();
+let previous = start;
+let roundedCorner = false;
+for (let time = 40; time <= 8000; time += 40) {
+    if (time === 1840) {
+        optics.listeners.get('pointermove')({ clientX: 200, clientY: 590, target: {} });
+    }
+    const point = optics.tick(time);
+    const [x, y] = point;
+    assert.ok(x >= 0 && x <= optics.width && y >= 0 && y <= optics.height);
+    if (y === 0) edges.add('top');
+    else if (x === optics.width) edges.add('right');
+    else if (y === optics.height) edges.add('bottom');
+    else if (x === 0) edges.add('left');
+    else {
+        roundedCorner = true;
+        const centerX = x < optics.width / 2 ? 16 : optics.width - 16;
+        const centerY = y < optics.height / 2 ? 16 : optics.height - 16;
+        assert.ok(Math.abs(Math.hypot(x - centerX, y - centerY) - 16) < 0.02);
+    }
+    const step = Math.hypot(x - previous[0], y - previous[1]);
+    assert.ok(step >= 5 && step <= 6, 'The orbit must advance smoothly through all four corners, regardless of pointer movement');
+    assert.equal(optics.frames.size, 1, 'The orbit continues while the composer is visible');
+    previous = point;
+}
+assert.equal(edges.size, 4);
+assert.ok(roundedCorner);
+assert.deepEqual(previous, start, 'One full orbit returns to the start without a jump');
+assert.match(optics.values.get('--ob-sparkle-phase'), /deg$/);
+
+for (const stop of [
+    () => { optics.doc.hidden = true; },
+    () => { optics.motion.matches = true; },
+    () => { optics.configuration.brightness = 0; },
+    () => { optics.configuration.active = false; }
+]) {
+    stop();
+    optics.engine.refresh();
+    assert.equal(optics.frames.size, 0);
+    optics.doc.hidden = false;
+    optics.motion.matches = false;
+    optics.configuration.brightness = 1;
+    optics.configuration.active = true;
+    optics.engine.refresh();
+    assert.equal(optics.frames.size, 1);
+}
+
+// 4. Validate resident [data-ob-primary] orbit, zero dummy telemetry, voice-mode isolation, and winter snow overlay
+{
+    const makeEl = (tag, init = {}) => {
+        const attrs = new Map(Object.entries(init.attrs || {}));
+        const classes = new Set(init.classes || []);
+        const inline = new Map();
+        const children = [];
+        const el = {
+            tagName: tag.toUpperCase(),
+            id: init.id || '',
+            parentElement: null,
+            children,
+            clientWidth: init.clientWidth ?? 520,
+            offsetWidth: init.offsetWidth ?? 520,
+            isConnected: true,
+            style: {
+                cssText: '',
+                setProperty: (k, v) => inline.set(k, String(v)),
+                getPropertyValue: (k) => inline.get(k) || '',
+                removeProperty: (k) => inline.delete(k),
+                _map: inline
+            },
+            classList: {
+                add: (...c) => c.forEach(x => classes.add(x)),
+                remove: (...c) => c.forEach(x => classes.delete(x)),
+                toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+                contains: (c) => classes.has(c)
+            },
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+            hasAttribute(k) { return attrs.has(k); },
+            removeAttribute(k) { attrs.delete(k); },
+            getBoundingClientRect: () => ({ left: 20, top: 400, width: 520, height: 96, bottom: 496, right: 540 }),
+            getClientRects: () => [{}],
+            matches: (sel) => sel.split(',').some(s => {
+                const t = s.trim();
+                if (t === '[data-ob-owned]') return attrs.has('data-ob-owned');
+                if (t === '[role="dialog"][aria-modal="true"]') return false;
+                return false;
+            }),
+            closest: (sel) => {
+                let cur = el;
+                while (cur) {
+                    if (sel.includes('voice-live-pill') && cur.getAttribute('data-testid') === 'voice-live-pill') return cur;
+                    if (sel.includes('holiday-snow-overlay') && cur.getAttribute('data-testid') === 'holiday-snow-overlay') return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+            appendChild(child) {
+                child.parentElement = el;
+                children.push(child);
+                return child;
+            },
+            insertBefore(child, ref) {
+                child.parentElement = el;
+                const idx = ref ? children.indexOf(ref) : -1;
+                if (idx >= 0) children.splice(idx, 0, child);
+                else children.push(child);
+                return child;
+            },
+            remove() {
+                if (el.parentElement) {
+                    const idx = el.parentElement.children.indexOf(el);
+                    if (idx >= 0) el.parentElement.children.splice(idx, 1);
+                    el.parentElement = null;
+                }
+                el.isConnected = false;
+            },
+            addEventListener() {},
+            getContext: () => null,
+            querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+            querySelectorAll: (sel) => {
+                const res = [];
+                const parts = sel.split(',').map(s => s.trim());
+                const matchOne = (node) => parts.some(p => {
+                    if (p === ':scope > .surface-composer-card' || p === '.surface-composer-card') return node.classList.contains('surface-composer-card');
+                    if (p === 'textarea') return node.tagName === 'TEXTAREA';
+                    if (p === '[data-testid="send-button"]') return node.getAttribute('data-testid') === 'send-button';
+                    if (p === 'button[aria-label="语音输入"]' || p === '[data-testid="voice-input-button"]') return node.getAttribute('aria-label') === '语音输入';
+                    if (p === '[data-testid="holiday-snow-overlay"]:not([data-ob-owned])') return node.getAttribute('data-testid') === 'holiday-snow-overlay' && !node.hasAttribute('data-ob-owned');
+                    return false;
+                });
+                const walk = (node) => {
+                    for (const child of node.children) {
+                        if (matchOne(child)) res.push(child);
+                        walk(child);
+                    }
+                };
+                walk(el);
+                return res;
+            }
+        };
+        return el;
+    };
+
+    const scope = makeEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
+    const card = makeEl('div', { classes: ['surface-composer-card'] });
+    const editor = makeEl('textarea', {});
+    const toolbar = makeEl('div', { attrs: { 'data-testid': 'composer-toolbar', role: 'toolbar' } });
+    const voicePill = makeEl('span', { attrs: { 'data-testid': 'voice-live-pill' }, classes: ['text-background'] });
+    const voiceBtn = makeEl('button', { attrs: { 'data-testid': 'voice-start-button', 'aria-label': '语音输入' } });
+    const sendBtn = makeEl('button', { attrs: { 'data-testid': 'send-button' } });
+    voicePill.appendChild(voiceBtn);
+    toolbar.appendChild(voicePill);
+    toolbar.appendChild(sendBtn);
+    card.appendChild(editor);
+    card.appendChild(toolbar);
+    scope.appendChild(card);
+
+    const rafQueue = new Map();
+    let rafSeq = 0;
+    let fakeNow = 0;
+    const composerDom = createDomStub();
+    composerDom.sandbox.document.createElement = (tag) => makeEl(tag);
+    composerDom.sandbox.document.querySelectorAll = (sel) => sel.includes('agentSidePanelInputBox') ? [scope] : [];
+    composerDom.sandbox.document.querySelector = (sel) => sel.includes('stop-button') ? {} : null;
+    composerDom.sandbox.window.getComputedStyle = () => ({ position: 'relative' });
+    composerDom.sandbox.window.performance = { now: () => fakeNow };
+    composerDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++rafSeq; rafQueue.set(id, cb); return id; };
+    composerDom.sandbox.window.cancelAnimationFrame = (id) => { rafQueue.delete(id); };
+    const flushRaf = (ms) => {
+        fakeNow = ms;
+        const cbs = [...rafQueue.values()];
+        rafQueue.clear();
+        for (const cb of cbs) cb(ms);
+    };
+
+    vm.runInNewContext(runtimeSrc, composerDom.sandbox);
+    const compApi = composerDom.sandbox.module.exports({});
+    flushRaf(16);
+
+    assert.equal(card.hasAttribute('data-ob-primary'), true, 'Composer card must receive data-ob-primary');
+    assert.equal(card.classList.contains('ob-optical-vessel'), true, 'Composer card must receive ob-optical-vessel');
+    assert.equal(voiceBtn.hasAttribute('data-ob-composer-control'), false, 'Voice pill button must NOT be tagged with data-ob-composer-control');
+    assert.equal(toolbar.children.some(c => c.hasAttribute('data-ob-telemetry')), false, 'Placeholder telemetry button must NOT be injected by default');
+
+    const snowOverlay = scope.children.find(c => c.getAttribute('data-testid') === 'holiday-snow-overlay');
+    assert.ok(snowOverlay, 'Winter snow overlay must be mounted inside composer scope');
+    assert.equal(scope.children.indexOf(snowOverlay) < scope.children.indexOf(card), true, 'Snow overlay must precede composer card');
+    assert.ok(snowOverlay.children[0] && snowOverlay.children[0].tagName === 'CANVAS', 'Snow overlay must contain canvas');
+    assert.ok(snowOverlay.style.cssText.includes('pointer-events:none'), 'Snow overlay must have pointer-events: none');
+
+    // Decoupled from cursorGlow: false and active during thinking state
+    compApi.setState({ cursorGlow: false, reactiveAura: true });
+    composerDom.attrs.set('data-ag-agent-state', 'thinking');
+    flushRaf(100);
+    const lx1 = card.style.getPropertyValue('--ob-lx');
+    const ly1 = card.style.getPropertyValue('--ob-ly');
+    flushRaf(2100);
+    const lx2 = card.style.getPropertyValue('--ob-lx');
+    const ly2 = card.style.getPropertyValue('--ob-ly');
+    assert.ok(lx1 && lx2 && (lx1 !== lx2 || ly1 !== ly2), '[data-ob-primary] orbit must keep advancing when cursorGlow is false');
+
+    // Native baseline cleanly unmounts winter snow overlay
+    compApi.setState({ style: 'native-baseline' });
+    assert.equal(scope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'native-baseline must unmount snow overlay');
+}
+
+// 5. Validate index.js patchMain(ctx) and getPreloadRuntime(ctx)
+const themePlugin = require(path.join(PLUGIN_DIR, 'index.js'));
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {} }), /"showSwitcher":false/, 'index.js must default showSwitcher to false');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: { showSwitcher: true } }), /"showSwitcher":true/, 'index.js must allow opt-in showSwitcher: true');
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-theme-v2-'));
+try {
+    const distDir = path.join(tmpDir, 'dist');
+    fs.mkdirSync(distDir, { recursive: true });
+    const loadingFile = path.join(distDir, 'loadingOverlay.js');
+    fs.writeFileSync(loadingFile, [
+        '"use strict";',
+        'function getLoadingHtml(foregroundColor, backgroundColor, controlsToken) {',
+        '  const controls = controlsToken ? { style: ".window-controls{}", markup: "<div class=\\"window-controls\\"></div>" } : { style: "", markup: "" };',
+        '  return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><style>.logo{width:64px;}${controls.style}</style></head><body>${controls.markup}<svg class="logo" viewBox="0 0 180 180"><path d="M0 0"/></svg></body></html>`;',
+        '}',
+        'exports.getLoadingHtml = getLoadingHtml;'
+    ].join('\n'), 'utf8');
+
+    themePlugin.patchMain({ distDir, pluginConfig: { bootSplash: true } });
+    checkSyntax(loadingFile);
+    const patched = fs.readFileSync(loadingFile, 'utf8');
+    assert.ok(patched.includes('ag-boot-halo'), 'Patched loadingOverlay.js must include ag-boot-halo');
+    assert.ok(patched.includes('ag-orbit-outer') && patched.includes('ag-orbit-inner'), 'Must include dual orbit rings');
+    assert.ok(patched.includes('${controls.markup}') && patched.includes('${controls.style}'), 'Must preserve window controls');
+    assert.ok(!patched.includes('<script'), 'Must not inject <script> tags');
+    assert.ok(!patched.includes('Loading Antigravity'), 'Must not inject Loading Antigravity text');
+
+    // Idempotency check
+    themePlugin.patchMain({ distDir, pluginConfig: { bootSplash: true } });
+    assert.equal(fs.readFileSync(loadingFile, 'utf8'), patched, 'patchMain must be idempotent');
+
+    // Evaluate patched getLoadingHtml output
+    const mod = require(loadingFile);
+    const html = mod.getLoadingHtml('#ffffff', '#090c10', 'tok123');
+    assert.ok(html.includes('ag-boot-halo') && html.includes('window-controls'));
+    assert.ok(!html.includes('<script') && !html.includes('Loading Antigravity'));
+} finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+
+console.log('theme_studio_v2_regression: ALL PASSED');

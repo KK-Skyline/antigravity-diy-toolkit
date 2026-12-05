@@ -10,14 +10,16 @@
 
 ## 这是什么
 
-给 **Google Antigravity 2.0+（当前已实测适配至 2.36.0）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题换肤、Wallpaper Engine 动态背景与顶栏一键选壁纸，支持只换肤不汉化。
+给 **Google Antigravity 2.0+（已实测适配至 2.36.0，词库与动态规则已扩展覆盖至 2.37.0 / 2.38.0+ UI）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与顶栏一键选壁纸，支持只换肤不汉化。
 
-- **7 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）与顶栏壁纸选择库入口（`wallpaper-hub-launcher`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
+- **8 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）与现代界面引擎（`theme-studio`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
+  - **Modern UI Studio（`theme-studio`）**：前端切换面板默认**隐藏**（`showSwitcher: false`），不向宿主挂载悬浮切换胶囊；底层样式、动效与配置方式详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
 - **顶栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端顶栏「窗口」右侧直接提供同高融合的「壁纸」胶囊按钮（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，兼容 2.36+ 无 `testid` 顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
-- **两套皮肤**：
-  - **亚克力透明主题**：从当前壁纸自动提取主色，穿透 2.34+–2.36+ 的 Shell/Sheet 布局与内置浏览器三层视口（`data-has-browser-hole`），保留透明标题栏与悬浮岛侧栏层次；
-  - **蓝黑深色主题**：低对比度深蓝黑配色，可单独使用或与壁纸叠加。
-- **简繁中文汉化**：覆盖主界面（含自动化、远程/WSL、内置浏览器、扩展市场与底部终端）、顶部菜单、系统托盘（含动态 WSL 项）、设置面板和更新弹窗；自动跳过代码块、编辑器、终端与内置浏览器区域。
+- **两套皮肤与常驻输入舱视觉细节**：
+  - **亚克力透明主题**：从当前壁纸自动提取主色，穿透 2.34+–2.37+ 的 Shell/Sheet 布局与内置浏览器三层视口（`data-has-browser-hole`），保留透明标题栏与悬浮岛侧栏层次；
+  - **蓝黑深色主题**：低对比度深蓝黑配色，可单独使用或与壁纸叠加；
+  - **输入舱常驻光学边框、冬季动画与语音按钮图标保护**：`Prompt Composer` 保持常驻 8 秒光学巡航边框（AI 运行态纯正色相且零白色波纹泛白），输入舱上方常驻挂载 Antigravity 冬季风格雪景动画（自动尊重 `prefers-reduced-motion: reduce` 并在页面隐藏时暂停、`pointer-events: none`），同时排除并完整保留 `Start voice mode` 按钮的官方背景填充与黑色图标。
+- **简繁中文汉化（8,000+ 键对齐词条）**：覆盖主界面（含设置、智能体/Swarm、语音模式、内置浏览器数据与 Cookie/Chrome 导入、MCP 与官方插件市场、知识库、自动化、环境变量与网络密钥、上下文与额度提示、远程/WSL、扩展市场与底部终端）、顶部菜单、系统托盘（含动态 WSL 项）与更新弹窗；自动跳过代码块、编辑器、图标字体、对话正文与内置浏览器区域。
 - **8× 极速内存增量写入与基线备份**：单遍扫描 + 内存直写 `dist/` 变更（单次写入约 2 秒）。壁纸由受信任的客户端窗口在运行时加载。安装前保留带 SHA-256 校验的外置版本化基线备份，可随时恢复到已保存基线。
   > 说明：基线 pointer 中的元数据摘要可用于发现文件不一致，但不能证明官方签名，也不能抵抗可同时改写本地文件的攻击者。
 - **更新后 AI 自助检查与自愈**：内置只读更新检测（`npm run check:update`）、14 锚点 + 三模式沙箱兼容审计（`npm run audit:harness`）与根目录 [AGENTS.md](AGENTS.md)，客户端升级覆盖 `app.asar` 后可直接让 AI 核验兼容性并一键恢复或自动修补钩子。
@@ -127,7 +129,7 @@ node localization_engine.js --dark-blue
 # 左上角品牌名样式：english / hidden / translated
 node localization_engine.js --brand-title english
 
-# 按插件 ID 精确开关（可用：i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher）
+# 按插件 ID 精确开关（可用：i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher, theme-studio）
 node localization_engine.js --enable wallpaper-engine,theme-acrylic --disable fx-rain
 
 # 恢复到已保存基线
@@ -135,7 +137,7 @@ node localization_engine.js --huifu
 node localization_engine.js --huifu --confirm-unverified-baseline
 ```
 
-- **持久化插件配置**：复制 `plugins.config.example.json` 为 `plugins.config.json`（已被 `.gitignore` 忽略），按需修改各插件开关和参数后，直接运行 `node localization_engine.js` 即可生效。命令行开关优先于配置文件：使用 `--wallpaper` 时会自动启用 `wallpaper-hub-launcher`（如需关闭请加 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 时可在 `plugins.config.json` 中单独设为 `true` 启用。
+- **持久化插件配置**：复制 `plugins.config.example.json` 为 `plugins.config.json`（已被 `.gitignore` 忽略），按需修改各插件开关和参数后，直接运行 `node localization_engine.js` 即可生效。命令行开关优先于配置文件：使用 `--wallpaper` 时会自动启用 `wallpaper-hub-launcher`（如需关闭请加 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 时可在 `plugins.config.json` 中单独设为 `true` 启用。`theme-studio` 的前端切换面板默认隐藏（`showSwitcher: false`），完整字段说明见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
 - **壁纸选择库入口**：`--wallpaper --only-skin`（`--no-i18n`）同样会启用入口，并在顶栏 `Window` 右侧显示英文 `Wallpaper` 按钮及 `File` 下的 `Wallpaper Hub...` 菜单项；如需完全隐藏入口并保持 `dist/menu.js` 零改动，请加 `--disable wallpaper-hub-launcher`。可在插件配置中分别控制 `showTopLeftButton` 和 `showMenuItem`，或将 `openMode` 设为 `"window"` 在客户端内打开（若希望重启客户端后继续保留网页，请保持默认的 `"browser"` 系统浏览器模式）。
 - **排障回退**：如遇异常可设置环境变量 `AG_DISABLE_FAST_ASAR=1` 回退至全量解包打包模式。
 - **版本更新自检与兼容性核验**：运行 `npm run check:update` 检测新版本，运行 `npm run audit:harness` 进行只读静态锚点与三模式沙箱核验；Agent 自迭代维护流程见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
