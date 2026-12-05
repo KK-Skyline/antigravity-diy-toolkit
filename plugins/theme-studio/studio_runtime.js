@@ -1342,11 +1342,8 @@ function createObsidianOptics(win, doc, configuration) {
             if (!glowRafId && typeof window.requestAnimationFrame === 'function') {
                 glowRafId = window.requestAnimationFrame(() => {
                     glowRafId = 0;
-                    const html = document.documentElement;
-                    if (html) {
-                        html.style.setProperty('--ag-mx', `${Math.round(glowLastX)}px`);
-                        html.style.setProperty('--ag-my', `${Math.round(glowLastY)}px`);
-                    }
+                    // Never write pointer variables on <html>: an inherited custom property there restyles the whole document every frame and stalls the composer orbit.
+                    // 不要把指针变量写到 <html>：根节点上的可继承自定义属性会让整棵文档每帧重算样式，拖慢输入舱巡航光条。
                     if (glowTargetEl && glowTargetEl.style && typeof glowTargetEl.getBoundingClientRect === 'function') {
                         const rect = glowTargetEl.getBoundingClientRect();
                         glowTargetEl.style.setProperty('--ag-lx', `${Math.round(glowLastX - rect.left)}px`);

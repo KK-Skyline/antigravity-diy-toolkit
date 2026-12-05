@@ -274,11 +274,14 @@ const fakeCard = {
     getBoundingClientRect: () => ({ left: 40, top: 300 }),
     closest: (sel) => (sel.includes('monaco-editor') ? null : fakeCard)
 };
+const rootStylesBeforeMove = JSON.stringify([...dom.styles]);
 for (const fn of (dom.winListeners.pointermove || [])) {
     fn({ clientX: 95, clientY: 322, target: { closest: () => fakeCard } });
 }
 assert.equal(fakeCardStyles.get('--ag-lx'), '55px');
 assert.equal(fakeCardStyles.get('--ag-ly'), '22px');
+assert.equal(JSON.stringify([...dom.styles]), rootStylesBeforeMove,
+    'pointermove must never write inline styles on <html>: a root custom property restyles the whole document every frame and stalls the composer orbit');
 
 // Default sfxTheme === 'off' must NOT instantiate AudioContext
 assert.equal(api.getState().sfxTheme, 'off');
@@ -312,7 +315,7 @@ assert.ok(dom.metrics().oscCreateCount >= 1 && dom.metrics().oscStartCount >= 1,
 
 
 const roomPath = path.join(ROOT, 'design', 'deep_obsidian_orbit.html');
-const room = fs.readFileSync(roomPath, 'utf8');
+const room = fs.readFileSync(roomPath, 'utf8').replaceAll('\r\n', '\n');
 const shared = (source) => source.match(/\/\* BEGIN SHARED OBSIDIAN OPTICS \*\/[\s\S]*?\/\* END SHARED OBSIDIAN OPTICS \*\//)?.[0].replaceAll('\r\n', '\n');
 assert.ok(shared(css), 'The plugin must ship the shared optical stylesheet');
 assert.ok(shared(runtimeSrc), 'The plugin must ship the shared optical engine');
