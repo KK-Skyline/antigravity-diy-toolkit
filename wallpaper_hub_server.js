@@ -435,7 +435,7 @@ const server = http.createServer((req, res) => {
         return;
     }
 
-    if (pathname === '/hub.css' || pathname === '/hub.js') {
+    if (HUB_STATIC_FILES.has(pathname)) {
         try {
             const content = fs.readFileSync(path.join(__dirname, pathname.slice(1)));
             res.writeHead(200, { 'Content-Type': pathname.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8' });
@@ -450,7 +450,7 @@ const server = http.createServer((req, res) => {
     // 6. 默认页面：主交互式 Web 控制台
     if (pathname === '/' || pathname === '/index.html') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(renderDashboardHtml());
+        res.end(renderDashboardHtml(installedUiLocale()));
         return;
     }
 
@@ -458,15 +458,33 @@ const server = http.createServer((req, res) => {
     res.end('Not Found');
 });
 
+const HUB_STATIC_FILES = new Set(['/hub.css', '/hub.js', '/hub_i18n.css', '/hub_i18n.js']);
+const HUB_UI_LOCALES = new Set(['zh-CN', 'zh-TW', 'en']);
+
+// The page only receives one of three fixed locale ids, never anything else from the user's state.
+// 页面只拿到三个固定语言 ID 之一，不暴露用户状态中的其他内容。
+function installedUiLocale() {
+    try {
+        const target = selectDefaultTarget();
+        if (!target || target.bootstrap) return '';
+        const locale = registeredInstallation(wallpaperState.read(), target.scope)?.uiLocale;
+        return HUB_UI_LOCALES.has(locale) ? locale : '';
+    } catch (error) {
+        recordHubError('HUB_LOCALE_READ_FAILED', error);
+        return '';
+    }
+}
+
 // 前端 SPA 页面 HTML
-function renderDashboardHtml() {
+function renderDashboardHtml(installLocale = '') {
     return `<!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="dark" data-install-locale="${HUB_UI_LOCALES.has(installLocale) ? installLocale : ''}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Antigravity 壁纸控制中心 · Wallpaper Hub</title>
+  <title data-i18n="doc.title">壁纸选择库 · Antigravity</title>
   <link rel="stylesheet" href="/hub.css">
+  <link rel="stylesheet" href="/hub_i18n.css">
   <style>
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0a0d14; }
@@ -550,24 +568,29 @@ function renderDashboardHtml() {
       </div>
       <div>
         <h1 class="text-lg font-bold tracking-tight flex items-center gap-2">
-          <span>Antigravity 壁纸控制中心</span>
+          <span data-i18n="brand.title">Antigravity 壁纸选择库</span>
         </h1>
-        <p class="text-xs text-slate-400">Wallpaper Engine 创意工坊</p>
+        <p class="text-xs text-slate-400" data-i18n="brand.subtitle">Wallpaper Engine 创意工坊</p>
       </div>
     </div>
 
     <!-- 搜索与类型过滤 -->
     <div class="flex items-center gap-3 flex-1 max-w-xl">
       <div class="relative w-full">
-        <input id="searchInput" type="text" placeholder="搜索壁纸名称或工坊 ID..." class="w-full bg-[#161c2a] border border-cardBorder rounded-xl pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-slate-200 placeholder-slate-500" />
+        <input id="searchInput" type="text" placeholder="搜索壁纸名称或工坊 ID…" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder" aria-label="搜索壁纸名称或工坊 ID…" class="w-full bg-[#161c2a] border border-cardBorder rounded-xl pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-slate-200 placeholder-slate-500" />
         <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
       </div>
     </div>
 
     <!-- 状态指示 -->
     <div class="flex items-center gap-3">
-      <span id="statBadge" class="text-xs px-3 py-1.5 rounded-lg bg-[#161c2a] border border-cardBorder text-slate-300 font-medium">正在读取壁纸库...</span>
-      <button data-action="refresh" class="p-2 rounded-xl bg-[#161c2a] hover:bg-[#1f273a] border border-cardBorder text-slate-300 hover:text-white transition" title="刷新壁纸库">
+      <span id="statBadge" class="text-xs px-3 py-1.5 rounded-lg bg-[#161c2a] border border-cardBorder text-slate-300 font-medium" data-i18n="status.loading" aria-live="polite">正在读取壁纸库…</span>
+      <div id="langSwitch" class="hub-lang" role="radiogroup" data-i18n-aria-label="lang.label" aria-label="界面语言">
+        <button type="button" role="radio" data-lang="zh-CN" lang="zh-CN" aria-checked="true">简</button>
+        <button type="button" role="radio" data-lang="zh-TW" lang="zh-TW" aria-checked="false" tabindex="-1">繁</button>
+        <button type="button" role="radio" data-lang="en" lang="en" aria-checked="false" tabindex="-1">EN</button>
+      </div>
+      <button type="button" data-action="refresh" class="p-2 rounded-xl bg-[#161c2a] hover:bg-[#1f273a] border border-cardBorder text-slate-300 hover:text-white transition" title="刷新壁纸库" data-i18n-title="action.refresh" data-i18n-aria-label="action.refresh" aria-label="刷新壁纸库">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
       </button>
     </div>
@@ -576,15 +599,13 @@ function renderDashboardHtml() {
   <!-- 二级过滤标签 -->
   <div class="px-6 py-3 border-b border-cardBorder/60 bg-[#0d111a] flex items-center justify-between gap-4 text-xs">
     <div class="flex items-center gap-2 overflow-x-auto py-1">
-      <button class="tab-btn active px-3 py-1 rounded-lg bg-blue-600 text-white font-medium transition" data-type="all">全部 (<span id="countAll">0</span>)</button>
-      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="scene">场景动画 (<span id="countScene">0</span>)</button>
-      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="video">视频壁纸 (<span id="countVideo">0</span>)</button>
-      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="web">网页/交互 (<span id="countWeb">0</span>)</button>
-      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-emerald-400 font-medium transition" data-type="active">当前生效</button>
+      <button class="tab-btn active px-3 py-1 rounded-lg bg-blue-600 text-white font-medium transition" data-type="all"><span data-i18n="type.all">全部</span> (<span id="countAll">0</span>)</button>
+      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="scene"><span data-i18n="type.scene">场景</span> (<span id="countScene">0</span>)</button>
+      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="video"><span data-i18n="type.video">视频</span> (<span id="countVideo">0</span>)</button>
+      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-slate-300 font-medium transition" data-type="web"><span data-i18n="type.web">网页</span> (<span id="countWeb">0</span>)</button>
+      <button class="tab-btn px-3 py-1 rounded-lg bg-[#161c2a] hover:bg-[#1f273a] text-emerald-400 font-medium transition" data-type="active"><span data-i18n="type.active">当前生效</span></button>
     </div>
-    <div class="text-slate-400 text-xs hidden sm:block">
-      点击卡片调整壁纸效果
-    </div>
+    <div class="text-slate-400 text-xs hidden sm:block" data-i18n="hint.clickCard">点击卡片调整壁纸效果</div>
   </div>
 
   <!-- 主网格区 -->
@@ -593,7 +614,7 @@ function renderDashboardHtml() {
       <!-- 动态注入壁纸卡片 -->
     </div>
     <div id="emptyTip" class="hidden text-center py-20">
-      <p class="text-slate-500 text-sm">没有匹配到相关的壁纸</p>
+      <p class="text-slate-500 text-sm" data-i18n="empty.noMatch">没有匹配的壁纸</p>
     </div>
   </main>
 
@@ -602,9 +623,9 @@ function renderDashboardHtml() {
     <!-- 抽屉头部 -->
     <div class="p-5 border-b border-cardBorder flex items-center justify-between">
       <div class="flex items-center gap-2">
-        <h2 class="text-base font-bold text-white">壁纸设置</h2>
+        <h2 class="text-base font-bold text-white" data-i18n="drawer.title">壁纸设置</h2>
       </div>
-      <button data-action="close" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+      <button type="button" data-action="close" data-i18n-aria-label="drawer.close" data-i18n-title="drawer.close" aria-label="关闭" title="关闭" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
       </button>
     </div>
@@ -623,12 +644,12 @@ function renderDashboardHtml() {
 
       <!-- 参数微调面板 -->
       <div class="space-y-4 bg-[#141a29] p-4 rounded-xl border border-cardBorder select-none">
-        <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">显示效果</h3>
+        <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider" data-i18n="drawer.section">显示效果</h3>
         
         <!-- 透明度 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">壁纸透明度 (Opacity)</span>
+            <label for="sliderOpacity" class="text-slate-300" data-i18n="slider.opacity">不透明度</label>
             <span id="valOpacity" class="font-mono text-blue-400 font-bold">68%</span>
           </div>
           <input id="sliderOpacity" type="range" min="15" max="100" value="68" class="hub-slider w-full cursor-pointer" />
@@ -637,7 +658,7 @@ function renderDashboardHtml() {
         <!-- 磨砂模糊 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">毛玻璃模糊 (Blur)</span>
+            <label for="sliderBlur" class="text-slate-300" data-i18n="slider.blur">毛玻璃模糊</label>
             <span id="valBlur" class="font-mono text-blue-400 font-bold">0 px</span>
           </div>
           <input id="sliderBlur" type="range" min="0" max="25" value="0" class="hub-slider w-full cursor-pointer" />
@@ -646,7 +667,7 @@ function renderDashboardHtml() {
         <!-- 亮度 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">画面亮度 (Brightness)</span>
+            <label for="sliderBrightness" class="text-slate-300" data-i18n="slider.brightness">亮度</label>
             <span id="valBrightness" class="font-mono text-blue-400 font-bold">105%</span>
           </div>
           <input id="sliderBrightness" type="range" min="50" max="150" value="105" class="hub-slider w-full cursor-pointer" />
@@ -655,7 +676,7 @@ function renderDashboardHtml() {
         <!-- 对比度 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">对比度 (Contrast)</span>
+            <label for="sliderContrast" class="text-slate-300" data-i18n="slider.contrast">对比度</label>
             <span id="valContrast" class="font-mono text-blue-400 font-bold">110%</span>
           </div>
           <input id="sliderContrast" type="range" min="50" max="160" value="110" class="hub-slider w-full cursor-pointer" />
@@ -664,7 +685,7 @@ function renderDashboardHtml() {
         <!-- 饱和度 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">色彩饱和度 (Saturate)</span>
+            <label for="sliderSaturate" class="text-slate-300" data-i18n="slider.saturate">饱和度</label>
             <span id="valSaturate" class="font-mono text-blue-400 font-bold">110%</span>
           </div>
           <input id="sliderSaturate" type="range" min="30" max="180" value="110" class="hub-slider w-full cursor-pointer" />
@@ -673,7 +694,7 @@ function renderDashboardHtml() {
         <!-- 暗化遮罩 -->
         <div>
           <div class="flex justify-between text-xs mb-1.5">
-            <span class="text-slate-300">边缘暗角遮罩 (Darken Mask)</span>
+            <label for="sliderDarken" class="text-slate-300" data-i18n="slider.darken">边缘暗角</label>
             <span id="valDarken" class="font-mono text-blue-400 font-bold">18%</span>
           </div>
           <input id="sliderDarken" type="range" min="0" max="50" value="18" class="hub-slider w-full cursor-pointer" />
@@ -681,7 +702,7 @@ function renderDashboardHtml() {
 
         <!-- 重置参数 -->
         <div class="pt-1 flex justify-end">
-          <button data-action="reset" class="text-[11px] text-slate-400 hover:text-blue-400 transition">恢复默认参数</button>
+          <button type="button" data-action="reset" class="text-[11px] text-slate-400 hover:text-blue-400 transition" data-i18n="action.reset">恢复默认参数</button>
         </div>
       </div>
 
@@ -689,13 +710,13 @@ function renderDashboardHtml() {
       <div class="space-y-3 pt-2">
         <button id="btnApply" data-action="apply" class="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-          <span>应用壁纸并重启 Antigravity</span>
+          <span data-i18n="action.apply">应用壁纸并重启 Antigravity</span>
         </button>
 
         <div class="flex items-center justify-between text-xs text-slate-400 px-1 pt-1">
-          <button data-action="open-folder" class="hover:text-slate-200 transition underline">打开壁纸本地目录</button>
+          <button type="button" data-action="open-folder" class="hover:text-slate-200 transition underline" data-i18n="action.openFolder">打开壁纸所在文件夹</button>
           <a id="steamLink" href="#" target="_blank" rel="noopener noreferrer" class="hover:text-blue-400 transition flex items-center gap-1">
-            <span>在 Steam 工坊中查看</span>
+            <span data-i18n="action.viewOnSteam">在 Steam 创意工坊中查看</span>
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
           </a>
         </div>
@@ -706,6 +727,7 @@ function renderDashboardHtml() {
   <!-- 全局 Toast 提示 -->
   <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none px-4 py-3 rounded-xl text-sm font-medium shadow-2xl flex items-center gap-2"></div>
 
+  <script src="/hub_i18n.js"></script>
   <script src="/hub.js" defer></script>
 </body>
 </html>`;

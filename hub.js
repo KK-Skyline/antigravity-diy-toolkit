@@ -3,7 +3,7 @@ let allWallpapers = [];
     let selectedWp = null;
     let activeWorkshopId = '';
     const sessionStorageKey = 'wallpaper-hub-session';
-    const openFromLauncher = '请从客户端壁纸入口或本机启动脚本重新打开壁纸库。';
+    const t = (key, vars) => window.HubI18n.t(key, vars);
     const tokenPattern = /^[0-9a-f]{64}$/;
     let authSession = null;
     try {
@@ -38,7 +38,23 @@ let allWallpapers = [];
       document.getElementById('drawerTitle').textContent = '';
       document.getElementById('drawerTypeBadge').textContent = '';
       document.getElementById('steamLink').removeAttribute('href');
-      document.getElementById('statBadge').textContent = openFromLauncher;
+      setStatus('session.reopen');
+    }
+
+    // The badge keeps its message key so a language switch re-renders it in place.
+    // 徽标保留文案 key，切换语言时可原地重绘。
+    function setStatus(key, vars) {
+      const badge = document.getElementById('statBadge');
+      badge.dataset.i18n = key;
+      if (vars) badge.dataset.i18nVars = JSON.stringify(vars);
+      else delete badge.dataset.i18nVars;
+      badge.textContent = t(key, vars);
+    }
+
+    function serverMessage(data, fallbackKey) {
+      const key = 'error.' + data?.code;
+      if (data?.code && window.HubI18n.has(key)) return t(key);
+      return data?.error || t(fallbackKey);
     }
 
     async function loadSession() {
@@ -68,14 +84,14 @@ let allWallpapers = [];
 
     async function authenticatedFetch(route, options = {}) {
       const session = authSession;
-      if (!session) throw new Error(openFromLauncher);
+      if (!session) throw new Error(t('session.reopen'));
       const response = await fetch(route, {
         ...options, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
         headers: { ...options.headers, Authorization: 'Bearer ' + session }
       });
       if (response.status === 401) {
         if (session === authSession) showLocked();
-        throw new Error(openFromLauncher);
+        throw new Error(t('session.reopen'));
       }
       return response;
     }
@@ -149,7 +165,7 @@ let allWallpapers = [];
 
     async function fetchWallpapers(force = false) {
       if (!authSession) return showLocked();
-      document.getElementById('statBadge').textContent = '正在极速扫描壁纸库...';
+      setStatus('status.scanning');
       try {
         const res = await authenticatedFetch('/api/wallpapers' + (force ? '?refresh=1' : ''));
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -162,11 +178,11 @@ let allWallpapers = [];
         document.getElementById('countScene').textContent = allWallpapers.filter(w => w.type === 'scene').length;
         document.getElementById('countVideo').textContent = allWallpapers.filter(w => w.type === 'video').length;
         document.getElementById('countWeb').textContent = allWallpapers.filter(w => w.type === 'web').length;
-        document.getElementById('statBadge').textContent = allWallpapers.length + ' 款已订阅壁纸已就绪';
+        setStatus('status.ready', { count: allWallpapers.length });
 
         renderGrid();
       } catch(e) {
-        if (authSession) document.getElementById('statBadge').textContent = '扫描失败: ' + e.message;
+        if (authSession) setStatus('status.scanFailed', { detail: e.message });
       }
     }
 
@@ -223,7 +239,7 @@ let allWallpapers = [];
         const typeColor = item.type === 'video' ? 'bg-purple-500/20 text-purple-300 border-purple-500/30' :
                          item.type === 'web' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
                          'bg-blue-500/20 text-blue-300 border-blue-500/30';
-        const typeLabel = item.type === 'video' ? '视频' : item.type === 'web' ? '网页' : '场景';
+        const typeKey = item.type === 'video' ? 'type.video' : item.type === 'web' ? 'type.web' : 'type.scene';
 
         return `
           <div data-wallpaper-id="${item.id}" class="group relative rounded-2xl bg-card border ${isActive ? 'border-emerald-500 ring-2 ring-emerald-500/30' : 'border-cardBorder hover:border-blue-500/60'} overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/50 flex flex-col">
@@ -233,11 +249,11 @@ let allWallpapers = [];
 
               <!-- 标签徽章 -->
               <div class="absolute top-2 right-2 flex items-center gap-1">
-                ${item.hasAnimated ? '<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/80 text-white font-mono text-[9px] shadow-sm font-bold">60帧超清</span>' : ''}
-                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-medium border backdrop-blur-md ${typeColor}">${typeLabel}</span>
+                ${item.hasAnimated ? '<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/80 text-white font-mono text-[9px] shadow-sm font-bold" data-i18n="card.animated">' + t('card.animated') + '</span>' : ''}
+                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-medium border backdrop-blur-md ${typeColor}" data-i18n="${typeKey}">${t(typeKey)}</span>
               </div>
 
-              ${isActive ? '<div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-emerald-500 text-black font-bold text-[10px] shadow-lg flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>已生效</div>' : ''}
+              ${isActive ? '<div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-emerald-500 text-black font-bold text-[10px] shadow-lg flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span><span data-i18n="card.active">' + t('card.active') + '</span></div>' : ''}
             </div>
 
             <!-- 卡片文本 -->
@@ -245,7 +261,7 @@ let allWallpapers = [];
               <h3 class="text-xs font-semibold text-slate-200 line-clamp-1 group-hover:text-blue-400 transition" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</h3>
               <div class="mt-2 flex items-center justify-between text-[10px] text-slate-500 font-mono">
                 <span>ID: ${item.id}</span>
-                <span class="text-blue-400/80 opacity-0 group-hover:opacity-100 transition">配置 →</span>
+                <span class="text-blue-400/80 opacity-0 group-hover:opacity-100 transition" data-i18n="card.configure">${t('card.configure')}</span>
               </div>
             </div>
           </div>
@@ -267,7 +283,9 @@ let allWallpapers = [];
       if (!selectedWp) return;
 
       document.getElementById('drawerTitle').textContent = selectedWp.title;
-      document.getElementById('drawerTypeBadge').textContent = selectedWp.type.toUpperCase();
+      const typeBadge = document.getElementById('drawerTypeBadge');
+      typeBadge.dataset.i18n = selectedWp.type === 'video' ? 'type.video' : selectedWp.type === 'web' ? 'type.web' : 'type.scene';
+      window.HubI18n.apply(typeBadge);
       const preview = document.getElementById('drawerPreviewImg');
       if (selectedWp.hasPreview) loadPreview(preview, selectedWp.id);
       else clearPreview(preview);
@@ -409,7 +427,8 @@ let allWallpapers = [];
       const btn = document.getElementById('btnApply');
       const oldHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '<span class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></span> 正在应用壁纸并重启...';
+      btn.innerHTML = '<span class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></span> <span data-i18n="action.applying"></span>';
+      window.HubI18n.apply(btn);
 
       const payload = {
         workshopId: selectedWp.id,
@@ -431,26 +450,27 @@ let allWallpapers = [];
         const data = await res.json();
         if (data.success && data.substituted) {
           // 引擎拒绝了所选壁纸（低清预览/视频未下载完），实际生效的是上一张
-          showToast('所选壁纸未能应用：' + data.warnings.join(' '), 'error', 12000);
+          showToast(t('toast.substituted'), 'error', 12000);
         } else if (data.success) {
           activeWorkshopId = selectedWp.id;
           renderGrid();
-          showToast(data.message, 'success');
+          showToast(t(payload.autoRestart ? 'toast.applied.restart' : 'toast.applied.manual'), 'success');
         } else {
-          showToast('应用失败: ' + (data.error || '未知错误'), 'error');
+          showToast(t('toast.applyFailed', { detail: serverMessage(data, 'error.unknown') }), 'error');
         }
       } catch(e) {
         if (payload.autoRestart && e instanceof TypeError) {
           // 自动重启时，连接被客户端重载瞬间掐断属于预期情况
           activeWorkshopId = selectedWp.id;
           renderGrid();
-          showToast('指令已提交，客户端正在重载，请稍候…（若长时间未启动请手动打开）', 'success');
+          showToast(t('toast.restarting'), 'success');
         } else {
-          showToast('请求异常: ' + e.message, 'error');
+          showToast(t('toast.requestFailed', { detail: e.message }), 'error');
         }
       } finally {
         btn.disabled = false;
         btn.innerHTML = oldHtml;
+        window.HubI18n.apply(btn);
       }
     }
 
@@ -462,7 +482,7 @@ let allWallpapers = [];
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: selectedWp.id })
         });
-        if (!response.ok) showToast('无法打开壁纸目录。', 'error');
+        if (!response.ok) showToast(serverMessage(await response.json().catch(() => null), 'error.OPEN_FOLDER_FAILED'), 'error');
       } catch (error) {
         showToast(error.message, 'error');
       }

@@ -271,6 +271,8 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
             settings, updated: Date.now(), installDir: options.installDir, resourcesDir,
             media: ctx.shared.wallpaperMedia || null,
             lastGood: ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            uiLocale: !active.some(plugin => plugin.manifest.id === 'i18n-zh') ? 'en'
+                : allConfigs['i18n-zh']?.locale === 'zh-TW' ? 'zh-TW' : 'zh-CN',
             launcher: active.some(plugin => plugin.manifest.id === 'wallpaper-hub-launcher')
                 ? { hubDir: __dirname, nodeExec: process.execPath } : null
         } }

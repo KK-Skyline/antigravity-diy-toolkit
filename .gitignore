@@ -20,6 +20,8 @@ preview_frame*
 .codex/
 codex/
 .codegraph/
+CLAUDE.local.md
+.claude/settings.local.json
 
 # Proxy configuration & injection modules (local only)
 proxy_config/
