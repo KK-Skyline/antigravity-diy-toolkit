@@ -127,7 +127,6 @@
   "Agent ID:": "智能体 ID：",
   "Agent can retrieve console logs from the browser and return it for further processing.": "智能体可以从浏览器获取控制台日志并返回以进行进一步处理。",
   "Agent can scroll on browser pages to access more content.": "智能体可以在浏览器页面上滚动以访问更多内容。",
-  "Agents created by": "由",
   "Specifies the agent's behavior when asking for review on artifacts, which are documents it creates to enable a richer conversation experience.": "指定智能体在请求审核产物（用于提供丰富对话体验的文档）时的行为。",
   "Use the IDE's shell integration to detect and report terminal command execution. When disabled, the agent uses its own shell. Restart the application for this to take effect.": "使用 IDE 的 Shell 集成来检测并报告终端命令执行情况。禁用后，智能体将使用自带 Shell（需重启应用生效）。",
   "When Turbo mode is on, the agent will automatically capture screenshots in the Browser without explicit user input. You can toggle this setting in Antigravity's settings.": "开启极速 (Turbo) 模式时，智能体将在浏览器中自动截取屏幕截图而无需用户显式确认。您可以在 Antigravity 设置中切换此选项。",

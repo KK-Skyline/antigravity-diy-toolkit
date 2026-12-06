@@ -127,7 +127,6 @@
   "Agent ID:": "代理 ID：",
   "Agent can retrieve console logs from the browser and return it for further processing.": "代理可以從瀏覽器擷取主控台記錄檔並傳回以進行進一步處理。",
   "Agent can scroll on browser pages to access more content.": "代理可以在瀏覽器頁面上捲動以存取更多內容。",
-  "Agents created by": "由",
   "Specifies the agent's behavior when asking for review on artifacts, which are documents it creates to enable a richer conversation experience.": "指定代理在請求審查成品（用於提供豐富對話體驗的文件）時的行為。",
   "Use the IDE's shell integration to detect and report terminal command execution. When disabled, the agent uses its own shell. Restart the application for this to take effect.": "使用 IDE 的 Shell 整合來偵測並報告終端機指令執行情況。停用後，代理將使用內建 Shell（需重新啟動應用程式生效）。",
   "When Turbo mode is on, the agent will automatically capture screenshots in the Browser without explicit user input. You can toggle this setting in Antigravity's settings.": "開啟極速 (Turbo) 模式時，代理將在瀏覽器中自動擷取螢幕截圖而無需使用者明確確認。您可以在 Antigravity 設定中切換此選項。",

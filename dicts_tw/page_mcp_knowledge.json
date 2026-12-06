@@ -238,7 +238,6 @@
   "Use Add MCP to browse the store.": "按一下「新增 MCP」瀏覽商店。",
   "When enabled, the agent will include default customizations, including default skills.": "啟用後，代理將載入預設自訂項目（包含內建預設技能）。",
   "Workflows are being deprecated in favor of skills. You can use the agent to migrate your workflows.": "工作流程 (Workflows) 即將棄用並由技能 (Skills) 替代。您可以使用代理自動遷移現有的工作流程。",
-  "No plugin found for": "找不到外掛程式",
   "This is a preview of the plugin's source. Nothing below is active until you install it.": "以下是該外掛程式的原始碼預覽，安裝前不會生效。",
   "You don't have any custom agents or plugins configured. Create agent scripts in the agents/ directory or add plugins to the plugins/ directory inside your Gemini configuration folder.": "您尚未設定任何自訂代理或外掛程式。可在 Gemini 設定資料夾下的 agents/ 目錄中建立代理指令碼，或在 plugins/ 目錄中新增外掛程式。",
   "Add MCP": "新增 MCP",

@@ -94,6 +94,9 @@ for (const [label, sheet] of [['studio.css', css], ['theme-acrylic.css', acrylic
     assert.match(sheet, /\[data-testid="voice-live-pill"\]\.text-background:not\(\.bg-red-600\)[\s\S]*?background-color:\s*#FFFFFF\s*!important;[\s\S]*?color:\s*#090C10\s*!important;/, `${label} must preserve Start Voice mode white pill and black icon`);
 }
 assert.match(css, /html\[data-ag-style="prism-clay"\][^\{]*:not\(\[data-testid="voice-start-button"\]\)/, 'prism-clay must exclude voice-start-button');
+assert.doesNotMatch(css, /@layer\s+ob-composer\b/, 'studio.css must NOT wrap ob-composer rules inside @layer (unlayered !important would defeat @layer !important)');
+assert.match(css, /html\[data-ag-style\]:not\(\[data-ag-style="native-baseline"\]\)\s+body\s+:is\(\[id="antigravity\.agentSidePanelInputBox"\]\.surface-composer\s*>\s*\.surface-composer-card\[data-ob-primary\],\s*\[data-ob-primary\]\)/, 'Unlayered [data-ob-primary] rule must carry native-baseline guard and beat earlier/acrylic !important specificity');
+assert.match(css, /html\[data-ag-style\]:not\(\[data-ag-style="native-baseline"\]\)\[data-ag-appearance="light"\]\s+\[data-testid="voice-live-pill"\]\.text-background:not\(\.bg-red-600\)[\s\S]*?border:\s*1px solid/, 'Light mode voice pill must include subtle hairline border');
 
 // 3. Validate studio_runtime.js inside a minimal vm DOM stub
 const runtimePath = path.join(PLUGIN_DIR, 'studio_runtime.js');
@@ -499,7 +502,7 @@ for (const stop of [
                 const parts = sel.split(',').map(s => s.trim());
                 const matchOne = (node) => parts.some(p => {
                     if (p === ':scope > .surface-composer-card' || p === '.surface-composer-card') return node.classList.contains('surface-composer-card');
-                    if (p === 'textarea') return node.tagName === 'TEXTAREA';
+                    if (p === 'textarea' || p === '[contenteditable="true"]') return node.tagName === 'TEXTAREA' || node.getAttribute('contenteditable') === 'true';
                     if (p === '[data-testid="send-button"]') return node.getAttribute('data-testid') === 'send-button';
                     if (p === 'button[aria-label="语音输入"]' || p === '[data-testid="voice-input-button"]') return node.getAttribute('aria-label') === '语音输入';
                     if (p === '[data-testid="holiday-snow-overlay"]:not([data-ob-owned])') return node.getAttribute('data-testid') === 'holiday-snow-overlay' && !node.hasAttribute('data-ob-owned');
@@ -579,6 +582,169 @@ for (const stop of [
     // Native baseline cleanly unmounts winter snow overlay
     compApi.setState({ style: 'native-baseline' });
     assert.equal(scope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'native-baseline must unmount snow overlay');
+}
+
+// 4b. Verify collapsed floating pill exclusion & Lexical mutation/keyup snow puff without native `input` event
+{
+    assert.ok(runtimeSrc.includes('.surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"])'), 'COMPOSER_INPUT must exclude collapsed floating pill');
+
+    let arcCount = 0;
+    const makeLexEl = (tag, init = {}) => {
+        const attrs = new Map(Object.entries(init.attrs || {}));
+        const classes = new Set(init.classes || []);
+        const inline = new Map();
+        const children = [];
+        const el = {
+            tagName: tag.toUpperCase(),
+            id: init.id || '',
+            textContent: init.textContent || '',
+            parentElement: null,
+            children,
+            clientWidth: 520,
+            offsetWidth: 520,
+            isConnected: true,
+            style: {
+                cssText: '',
+                setProperty: (k, v) => inline.set(k, String(v)),
+                getPropertyValue: (k) => inline.get(k) || '',
+                removeProperty: (k) => inline.delete(k)
+            },
+            classList: {
+                add: (...c) => c.forEach(x => classes.add(x)),
+                remove: (...c) => c.forEach(x => classes.delete(x)),
+                toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+                contains: (c) => classes.has(c)
+            },
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+            hasAttribute(k) { return attrs.has(k); },
+            removeAttribute(k) { attrs.delete(k); },
+            getBoundingClientRect: () => ({ left: 20, top: 400, width: 520, height: 96, bottom: 496, right: 540 }),
+            getClientRects: () => [{}],
+            matches: (sel) => sel.split(',').some(s => {
+                const t = s.trim();
+                if (t === '[data-ob-owned]') return attrs.has('data-ob-owned');
+                if (t === '.agy-floating-composer-pill') return classes.has('agy-floating-composer-pill');
+                if (t === '[data-mode="collapsed"]') return attrs.get('data-mode') === 'collapsed';
+                return false;
+            }),
+            closest: (sel) => {
+                let cur = el;
+                while (cur) {
+                    if (sel.includes('agy-floating-composer-pill') && (cur.classList.contains('agy-floating-composer-pill') || cur.getAttribute('data-mode') === 'collapsed')) return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+            appendChild(child) { child.parentElement = el; children.push(child); return child; },
+            insertBefore(child, ref) {
+                child.parentElement = el;
+                const idx = ref ? children.indexOf(ref) : -1;
+                if (idx >= 0) children.splice(idx, 0, child);
+                else children.push(child);
+                return child;
+            },
+            remove() {
+                if (el.parentElement) {
+                    const idx = el.parentElement.children.indexOf(el);
+                    if (idx >= 0) el.parentElement.children.splice(idx, 1);
+                    el.parentElement = null;
+                }
+                el.isConnected = false;
+            },
+            addEventListener() {},
+            getContext: () => ({
+                save() {}, restore() {}, setTransform() {}, clearRect() {},
+                beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+                arc() { arcCount++; }, fill() {}, stroke() {},
+                createLinearGradient: () => ({ addColorStop() {} })
+            }),
+            querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+            querySelectorAll: (sel) => {
+                const res = [];
+                const parts = sel.split(',').map(s => s.trim());
+                const matchOne = (node) => parts.some(p => {
+                    if (p === ':scope > .surface-composer-card' || p === '.surface-composer-card') return node.classList.contains('surface-composer-card');
+                    if (p === '[contenteditable="true"]') return node.getAttribute('contenteditable') === 'true';
+                    return false;
+                });
+                const walk = (node) => { for (const c of node.children) { if (matchOne(c)) res.push(c); walk(c); } };
+                walk(el);
+                return res;
+            }
+        };
+        return el;
+    };
+
+    const collapsedPill = makeLexEl('div', {
+        attrs: { 'data-testid': 'aux-pane-floating-composer', 'data-mode': 'collapsed' },
+        classes: ['agy-floating-composer-pill', 'surface-composer']
+    });
+    const collapsedCard = makeLexEl('div', { classes: ['surface-composer-card'] });
+    collapsedPill.appendChild(collapsedCard);
+
+    const lexScope = makeLexEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
+    const lexCard = makeLexEl('div', { classes: ['surface-composer-card'] });
+    const lexEditor = makeLexEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+    lexCard.appendChild(lexEditor);
+    lexScope.appendChild(lexCard);
+
+    const observers = [];
+    class FakeMutationObserver {
+        constructor(cb) { this.cb = cb; this.target = null; observers.push(this); }
+        observe(target) { this.target = target; }
+        disconnect() { this.target = null; }
+        trigger() { if (this.target) this.cb([]); }
+    }
+
+    const lexRaf = new Map();
+    let lexSeq = 0;
+    let lexNow = 0;
+    const lexDom = createDomStub();
+    lexDom.sandbox.MutationObserver = FakeMutationObserver;
+    lexDom.sandbox.document.createElement = (tag) => makeLexEl(tag);
+    lexDom.sandbox.document.querySelectorAll = (sel) => {
+        if (!sel.includes('agentSidePanelInputBox')) return [];
+        // Return collapsedPill only if selector does NOT exclude it
+        return sel.includes(':not(.agy-floating-composer-pill)') ? [lexScope] : [collapsedPill, lexScope];
+    };
+    lexDom.sandbox.window.getComputedStyle = () => ({ position: 'relative' });
+    lexDom.sandbox.window.performance = { now: () => lexNow };
+    lexDom.sandbox.performance = lexDom.sandbox.window.performance;
+    lexDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++lexSeq; lexRaf.set(id, cb); return id; };
+    lexDom.sandbox.window.cancelAnimationFrame = (id) => { lexRaf.delete(id); };
+    const flushLexRaf = (ms) => {
+        lexNow = ms;
+        const cbs = [...lexRaf.values()];
+        lexRaf.clear();
+        for (const cb of cbs) cb(ms);
+    };
+
+    vm.runInNewContext(runtimeSrc, lexDom.sandbox);
+    lexDom.sandbox.module.exports({});
+    flushLexRaf(16);
+
+    assert.equal(collapsedCard.hasAttribute('data-ob-primary'), false, 'Collapsed floating composer pill must NOT receive data-ob-primary');
+    assert.equal(collapsedPill.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'Collapsed pill must NOT mount snow overlay');
+
+    const editorObs = observers.find(o => o.target === lexEditor);
+    assert.ok(editorObs, 'Lexical contenteditable editor must be observed by MutationObserver');
+
+    // Simulate typing without native `input` event (Lexical preventDefault() path)
+    lexEditor.textContent = 'hello';
+    lexNow = 100;
+    editorObs.trigger();
+    arcCount = 0;
+    flushLexRaf(116);
+    assert.equal(arcCount, 39, 'Typing in Lexical must trigger 5 puff particles (34 flakes + 5 puffs = 39 arcs)');
+
+    // Simulate Lexical Enter/Backspace clear to empty without `input` event
+    lexEditor.textContent = '\n';
+    lexNow = 200;
+    editorObs.trigger();
+    arcCount = 0;
+    flushLexRaf(216);
+    assert.equal(arcCount, 61, 'Clearing Lexical editor to empty must trigger 22 puff particles (34 flakes + 5 + 22 = 61 arcs)');
 }
 
 // 5. Validate index.js patchMain(ctx) and getPreloadRuntime(ctx)

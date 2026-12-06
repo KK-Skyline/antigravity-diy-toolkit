@@ -150,7 +150,7 @@ function createObsidianOptics(win, doc, configuration) {
 }
 /* END SHARED OBSIDIAN OPTICS */
 
-    const COMPOSER_INPUT = '[id="antigravity.agentSidePanelInputBox"], .surface-composer';
+    const COMPOSER_INPUT = '[id="antigravity.agentSidePanelInputBox"], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"])';
     const COMPOSER_CARD = ':scope > .surface-composer-card, :scope > .bg-card';
     const COMPOSER_EDITOR = 'textarea, [contenteditable="true"]';
     const COMPOSER_CONTROLS = {
@@ -179,8 +179,8 @@ function createObsidianOptics(win, doc, configuration) {
             node.getClientRects().length;
         const changes = new Map();
         const layers = new Set();
-        let bodyObserver, scopeObserver, layerObserver;
-        let scope, composer, editor, telemetry, panel, trigger;
+        let bodyObserver, scopeObserver, layerObserver, editorObserver;
+        let scope, composer, editor, observedEditor, telemetry, panel, trigger;
         let snapshots = null;
         let expiry = 0;
         let keyboardTrigger = false;
@@ -479,6 +479,7 @@ function createObsidianOptics(win, doc, configuration) {
             }
 
             function onEditorInput(textLen) {
+                if (textLen === prevTextLen) return;
                 const now = performance.now();
                 if (textLen > 0) {
                     if (now - lastPuffAt >= 90) {
@@ -641,10 +642,28 @@ function createObsidianOptics(win, doc, configuration) {
             window.requestAnimationFrame(() => { pending = false; sync(); });
         }
 
+        function readEditorTextLength(node) {
+            if (!node) return 0;
+            if (typeof node.value === 'string') return node.value.length;
+            const raw = (node.textContent || '').replace(/\u200B/g, '');
+            return raw === '\n' ? 0 : raw.length;
+        }
+
+        function readEditorText(node) {
+            if (!node) return '';
+            if (typeof node.value === 'string') return node.value;
+            return (node.textContent || '').replace(/\u200B/g, '');
+        }
+
         function sync() {
             if (!enabled || document.hidden || !document.body) return;
             for (const node of changes.keys()) if (!node.isConnected) unmark(node);
-            const candidates = qa(COMPOSER_INPUT).filter(node => visible(node) && eligible(q(COMPOSER_CARD, node)));
+            const candidates = qa(COMPOSER_INPUT).filter(node =>
+                visible(node) &&
+                !node.matches?.('.agy-floating-composer-pill, [data-mode="collapsed"]') &&
+                !node.closest?.('.agy-floating-composer-pill, [data-mode="collapsed"]') &&
+                eligible(q(COMPOSER_CARD, node))
+            );
             const next = candidates.find(node => node.id === 'antigravity.agentSidePanelInputBox') || candidates[0];
             const card = next && q(COMPOSER_CARD, next);
             if (card !== composer) {
@@ -654,6 +673,8 @@ function createObsidianOptics(win, doc, configuration) {
                 telemetry?.remove();
                 scopeObserver?.disconnect();
                 layerObserver?.disconnect();
+                editorObserver?.disconnect();
+                observedEditor = null;
                 trigger = null;
                 scope = next;
                 composer = card;
@@ -666,7 +687,17 @@ function createObsidianOptics(win, doc, configuration) {
             }
             if (!composer) return;
             editor = qa(COMPOSER_EDITOR, composer).find(eligible);
-            if (editor) mark(editor, 'data-ob-composer-editor');
+            if (editor) {
+                mark(editor, 'data-ob-composer-editor');
+                if (editor !== observedEditor && editorObserver) {
+                    editorObserver.disconnect();
+                    observedEditor = editor;
+                    editorObserver.observe(editor, { childList: true, subtree: true, characterData: true });
+                }
+            } else if (observedEditor) {
+                editorObserver?.disconnect();
+                observedEditor = null;
+            }
             const controls = {};
             for (const [kind, selector] of Object.entries(COMPOSER_CONTROLS)) {
                 const control = qa(selector, composer).find(node =>
@@ -781,6 +812,11 @@ function createObsidianOptics(win, doc, configuration) {
                 bodyObserver.observe(document.body, { childList: true });
                 scopeObserver = new MutationObserver(queue);
                 layerObserver = new MutationObserver(queue);
+                editorObserver = new MutationObserver(() => {
+                    if (enabled && editor?.isConnected) {
+                        winterSnow.onEditorInput(readEditorTextLength(editor));
+                    }
+                });
             }
             optics.refresh();
             winterSnow.refresh();
@@ -795,10 +831,11 @@ function createObsidianOptics(win, doc, configuration) {
             bodyObserver?.disconnect();
             scopeObserver?.disconnect();
             layerObserver?.disconnect();
-            bodyObserver = scopeObserver = layerObserver = null;
+            editorObserver?.disconnect();
+            bodyObserver = scopeObserver = layerObserver = editorObserver = null;
             panel?.remove();
             telemetry?.remove();
-            panel = telemetry = composer = editor = scope = null;
+            panel = telemetry = composer = editor = observedEditor = scope = null;
             trigger = snapshots = null;
         }
 
@@ -837,10 +874,27 @@ function createObsidianOptics(win, doc, configuration) {
                 if (node && node !== telemetry) trackInteraction(node);
             }
         }, true);
+        function isEditorEvent(event) {
+            return Boolean(editor && (event.target === editor || editor.contains?.(event.target)));
+        }
+        document.addEventListener('beforeinput', event => {
+            if (!enabled || !isEditorEvent(event)) return;
+            const scheduleMicrotask = typeof queueMicrotask === 'function' ? queueMicrotask : (fn) => Promise.resolve().then(fn);
+            scheduleMicrotask(() => {
+                if (!enabled || !editor?.isConnected) return;
+                const text = readEditorText(editor);
+                winterSnow.onEditorInput(readEditorTextLength(editor));
+                if (/(?:^|\s)[/@][^\s/@]*$/.test(text)) trackInteraction(editor, true);
+            });
+        }, true);
+        document.addEventListener('keyup', event => {
+            if (!enabled || event.isComposing || !isEditorEvent(event)) return;
+            winterSnow.onEditorInput(readEditorTextLength(editor));
+        }, true);
         document.addEventListener('input', event => {
-            if (event.target !== editor || !enabled) return;
-            const text = editor.value !== undefined ? editor.value : (editor.textContent || '');
-            winterSnow.onEditorInput(text.length);
+            if (!enabled || !isEditorEvent(event)) return;
+            const text = readEditorText(editor);
+            winterSnow.onEditorInput(readEditorTextLength(editor));
             if (/(?:^|\s)[/@][^\s/@]*$/.test(text)) trackInteraction(editor, true);
             else queue();
         }, true);

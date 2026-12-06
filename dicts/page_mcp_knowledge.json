@@ -238,7 +238,6 @@
   "Use Add MCP to browse the store.": "点击“添加 MCP”浏览商店。",
   "When enabled, the agent will include default customizations, including default skills.": "启用后，智能体将加载默认自定义项（包含内置默认技能）。",
   "Workflows are being deprecated in favor of skills. You can use the agent to migrate your workflows.": "工作流 (Workflows) 即将弃用并由技能 (Skills) 替代。您可以使用智能体自动迁移现有的工作流。",
-  "No plugin found for": "未找到插件",
   "This is a preview of the plugin's source. Nothing below is active until you install it.": "以下是该插件的源码预览，安装前不会生效。",
   "You don't have any custom agents or plugins configured. Create agent scripts in the agents/ directory or add plugins to the plugins/ directory inside your Gemini configuration folder.": "您尚未配置任何自定义智能体或插件。可在 Gemini 配置文件夹下的 agents/ 目录中创建智能体脚本，或在 plugins/ 目录中添加插件。",
   "Add MCP": "添加 MCP",
