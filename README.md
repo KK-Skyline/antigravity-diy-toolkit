@@ -1,6 +1,6 @@
 # Antigravity 汉化与换肤工具
 
-> 许可状态：上游代码及素材的再发布授权仍待核实；请勿仅凭仓库公开可见或历史 MIT 徽章推定可自由再分发。
+> 许可：本工具包的源代码按 [MIT](LICENSE) 提供；第三方内容和素材不因本仓库的许可证而获得额外授权。参见 [第三方声明](THIRD_PARTY_NOTICES.md)。
 >
 > 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
 
@@ -154,6 +154,6 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ## 致谢与反馈
 
-- 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，保留原项目与贡献者归属。上游未提供许可证文件，再发布授权范围待确认。
+- 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分词典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。两者均采用 MIT；本项目保留其版权和许可声明。
 - 本仓库不包含 Google Antigravity 或 Wallpaper Engine 的任何安装文件，相关商标归各自权利人所有。
 - Bug 或建议请在 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 反馈。

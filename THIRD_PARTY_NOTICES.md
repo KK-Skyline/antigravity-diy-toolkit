@@ -1,0 +1,8 @@
+# Third-party notices / 第三方声明
+
+The root [MIT license](LICENSE) covers the toolkit's source code and associated project documentation to the extent the respective copyright holders license those works. It does not grant rights to separately licensed dependencies or to third-party content, trademarks, or media.
+
+- [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn): upstream localization suite. Copyright (c) 2026 qqxpee. [Upstream MIT license at the licensing commit](https://github.com/qqxpee/antigravity2-cn/blob/e9633edb4bbf683ad49aff54a2b3ae1bd6ad2cf2/LICENSE).
+- [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese): source of some upstream dictionary entries. Copyright (c) 2026 Antigravity Chinese Localization Contributors. [Upstream MIT license](https://github.com/yiheng8023/antigravity-chinese/blob/main/LICENSE).
+- npm dependencies retain their own licenses. See the relevant package notices and `package-lock.json`.
+- No license is granted here to Google Antigravity or Wallpaper Engine software, third-party UI or artwork shown in `showimg/` screenshots, Steam Workshop wallpaper content, or third-party names and marks. Third-party rights remain with their respective holders. The toolkit license does not override the terms for using or modifying another product.

@@ -1,5 +1,7 @@
 # Antigravity 繁體中文漢化與換膚工具
 
+> 授權：本工具包的原始碼採 [MIT](LICENSE)；第三方內容與素材不因本倉庫的授權而取得額外權利。請參閱[第三方聲明](THIRD_PARTY_NOTICES.md)。
+>
 > 使用邊界：本工具會修改 Google Antigravity 的 `app.asar`；[Google 通用條款](https://policies.google.com/terms)禁止修改其軟體。私人倉庫不改變此條款；詳見 [Google Antigravity 附加條款](https://antigravity.google/terms)。
 
 [簡體中文版說明 (README.md)](README.md)
@@ -222,7 +224,7 @@ node localization_engine.js --tw --brand-title translated
 ---
 
 ## 🤝 致謝
-- 本專案衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)；原專案及貢獻者保有其權利。上游尚無授權檔案，本倉庫整體再發布與授權範圍待確認。
+- 本專案衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分詞典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。兩者皆採 MIT；本專案保留其著作權與授權聲明。
 - 本倉庫未包含 Google Antigravity 或 Wallpaper Engine 的安裝檔案。問題回報請使用本倉庫的 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues)。
 - 感謝所有參與測試與回饋的貢獻者！
 - 舊版曾參考 [yuaotian/antigravity-proxy](https://github.com/yuaotian/antigravity-proxy)；目前自動注入功能已停用。
