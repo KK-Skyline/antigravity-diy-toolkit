@@ -1,65 +1,145 @@
-# Claude 交接：三语适配与产品体验改造（给 Antigravity / Codex 接手用）
+# Claude 交接总说明：三语适配、体验改造与输入舱修复
 
-> 写于 2026-12-05。如果你是 Antigravity 智能体或 Codex，从零接手本项目，先读本文，再读 [AGENTS.md](../AGENTS.md) 与 [HANDOFF.md](../HANDOFF.md)。本文只记录这轮改造的现状、决定和待办，不重复仓库规则。
+> 写于 2026-12-05，给 **Codex** 和 **Antigravity 智能体**接手用。先读本文，再读 [AGENTS.md](../AGENTS.md) 与 [HANDOFF.md](../HANDOFF.md)。本文只讲这轮改了什么、为什么、合并时会在哪里碰壁；仓库通用规则不在这里重复。
+>
+> 本机的具体路径不写进仓库，写在主检出根目录未跟踪的 `HANDOFF_CLAUDE_POINTER.md` 里。
 
-## 1. 先确认三件事
+## 0. 三十秒速读
 
-1. **工作在哪里**：本轮改动全部在分支 `claude/hub-i18n` 上（用 `git worktree list` 找到它的检出位置）。主检出可能有用户自己未提交的改动，不要动。本机的具体路径写在主检出根目录未跟踪的 `HANDOFF_CLAUDE_POINTER.md` 里。
-2. **用户的客户端从哪里注入**：安装记录里的 `launcher.hubDir` 指向执行安装的那个检出，客户端顶栏「壁纸」按钮会从那里拉起选择库。如果用户是从 `claude/hub-i18n` 的 worktree 注入的，**合并进 `main` 之前不要删除那个 worktree**；合并后从 `main` 用同样的参数重新注入一次（例如 `node localization_engine.js --wallpaper --enable theme-studio --confirm-unverified-baseline --close-app`，需用户确认），入口就会指回主检出。
-3. **客户端版本**：写作时实机是 Antigravity 2.38.0，比仓库验证过的 2.36.0 新；`node tools/audit_harness_compat.mjs --json` 结果是 `COMPATIBLE`，所以重注入需要 `--confirm-unverified-baseline`。
+1. 全部工作在分支 **`claude/hub-i18n`**（4 个提交，见第 1 节），**还没合进 `main`，也没推送**。
+2. 用户的客户端**正在用这个分支的代码**：上一次注入是在这个分支的 worktree 里执行的，客户端「壁纸」按钮会从那里拉起选择库。合并进 `main` 并从 `main` 重注入之前，**不要删除这个 worktree**。
+3. Codex 的性能/应用分支基于更老的 `5f16bba`，且是未提交的工作区改动。它们和本分支在 `hub.js`、`wallpaper_hub_server.js`、`localization_engine.js` 三处会正面冲突，按第 5 节逐文件处理。
+4. 合并后**必须**跑 `npm run test:hub-i18n`。它会把 Codex 新写的中文文案和缺翻译的错误码逐条列出来，这是预期行为，不是测试坏了。
+5. 最容易踩的三个坑：选择库 `hub_i18n.js` 没被静态白名单放行会导致整页白屏（第 4.1 节）；`.bat` 编码混用（第 4.5 节）；Windows 检出是 CRLF，比较文件内容的测试要先归一化换行（第 4.6 节）。
 
-## 2. 已完成
+## 1. 现状快照
 
-### 第 1 期：壁纸选择库三语（已提交 `d04399a`）
+| 分支 | 提交 | 内容 | 状态 |
+| --- | --- | --- | --- |
+| `claude/hub-i18n` | `d04399a` | 第 1 期：壁纸选择库三语 + 语言切换器 | 已提交，未推送 |
+| `claude/hub-i18n` | `9743607` | 第 2 期：launcher、CLI `--help`、脚本、README 三语 | 已提交，未推送 |
+| `claude/composer-beam-stutter-396992` | `363b13c` | 输入舱光条卡顿修复 | 已提交，已合进 `claude/hub-i18n`（`844a641`） |
+| `main` | `2a6ecdb` | 本分支的基线 | 未改动 |
+| `codex/hub-preview-performance`、`codex/wallpaper-apply-integration`、`codex/first-apply` 及若干 `*-lab` 检出 | 基于 `5f16bba` | Codex 的预览提速、应用流程、首次应用 | **未提交的工作区改动**，Claude 没碰过 |
 
-| 文件 | 作用 |
+客户端注入状态（写作时）：Antigravity 2.38.0（仓库验证基线是 2.36.0），`audit_harness_compat` 结果 `COMPATIBLE`，`check_harness_update` 显示 `localized: true`。启用插件：`i18n-zh`、`theme-acrylic`、`wallpaper-engine`、`wallpaper-hub-launcher`、`theme-studio`、`fx-rain`。安装记录 `uiLocale: zh-CN`。
+
+## 2. 改了什么
+
+### 2.1 第 1 期：壁纸选择库三语
+
+| 文件 | 改动 |
 | --- | --- |
-| `hub_i18n.js` | `HUB_LOCALES` 三语词典（`zh-CN` / `zh-TW` / `en`）、语言推导、`t()`、`apply()`、语言切换器 |
-| `hub_i18n.css` | 顶栏 `简 / 繁 / EN` 切换器样式；不放进编译产物 `hub.css` |
-| `wallpaper_hub_server.js` | 模板节点加 `data-i18n*` 属性；`<html data-install-locale>`；静态白名单改为 `HUB_STATIC_FILES` |
-| `hub.js` | 只把文案字面量换成 `t()`；服务端错误按响应 `code` 映射 |
-| `localization_engine.js` | 安装记录新增 `uiLocale`（`en` / `zh-CN` / `zh-TW`） |
-| `tools/hub_i18n_regression.mjs` | `npm run test:hub-i18n` 门禁 |
+| `hub_i18n.js`（新） | `HUB_LOCALES` 三语词典（`zh-CN` / `zh-TW` / `en`，每种 48 个 key）；`resolveHubLocale`；`createHubI18n(win)` 返回 `{t, has, apply, setLocale, getLocale, onChange}`；绑定 `#langSwitch`（`radiogroup`、方向键/Home/End、roving tabindex） |
+| `hub_i18n.css`（新） | 顶栏 `简 / 繁 / EN` 分段切换器样式。故意不放进编译产物 `hub.css`，Codex 重新生成 `hub.css` 不会把它冲掉 |
+| `wallpaper_hub_server.js` | 模板节点加 `data-i18n` / `data-i18n-placeholder` / `data-i18n-title` / `data-i18n-aria-label` / `data-i18n-vars`；`renderDashboardHtml(installLocale)` 输出 `<html data-install-locale>`；静态白名单改为 `HUB_STATIC_FILES`；新增 `installedUiLocale()`（失败时记 `HUB_LOCALE_READ_FAILED`，回退到浏览器语言） |
+| `hub.js` | 只把中文字面量换成 `t('key')`；新增 `setStatus(key, vars)`、`serverMessage(data, fallbackKey)`（按响应 `code` 映射 `error.<code>`）；按钮 `innerHTML` 替换后调用 `HubI18n.apply(btn)`。**没有改** `loadSession`、`authenticatedFetch`、`loadPreview`、`clearPreview`、`fetchWallpapers` 的签名和数据流 |
+| `localization_engine.js` | 安装记录新增 `uiLocale`：没启用 `i18n-zh` 为 `en`，`i18n-zh` 配置为 `zh-TW` 时为 `zh-TW`，否则 `zh-CN` |
+| `tools/hub_i18n_regression.mjs`（新） | `npm run test:hub-i18n` 门禁，见第 6 节 |
 
-语言推导顺序：用户在选择库里手动选过的语言（`localStorage['ag.hub.locale']`）→ 安装记录里的 `uiLocale` → 浏览器语言 → 英文。
+语言推导顺序：用户在选择库手动选过的语言（`localStorage['ag.hub.locale']`）→ 安装记录 `uiLocale` → `navigator.languages` → `en`。切换语言即时生效，不重新加载预览。
 
-### 第 2 期：周边三语（本次改动，见分支最新提交或工作区）
+### 2.2 第 2 期：周边三语
 
-- `plugins/wallpaper-hub-launcher/labels.js`：launcher 文案抽成三语表，英文也写全 `messages`；`tools/wallpaper_hub_launcher_regression.mjs` 校验三语 key 对齐。
-- `core/cli_help.js`：`node localization_engine.js --help` 三语输出（`--lang`、`--tw`、`--only-skin` 或系统语言决定语言），在任何安装逻辑之前退出。
+- `plugins/wallpaper-hub-launcher/labels.js`（新）：入口按钮、菜单、错误提示的三语表，英文也写全 `messages`。`index.js` 始终传 `messages`。回归测试里原来断言「英文时 `messages === undefined`」，已改为断言英文文案内容，并新增三语 key 对齐检查。
+- `core/cli_help.js`（新）：`node localization_engine.js --help`（或 `-h`）三语帮助。语言优先级：`--lang` → `--tw` 为繁中 → `--only-skin` / `--no-i18n` 为英文 → 系统语言。它在引擎 `require` 之后立即处理并 `exit 0`，不会触发任何安装逻辑。
 - 脚本：
-  - `双击安装繁体中文.bat` 的提示原本是简体，且是 GBK 编码，在繁中系统（代码页 950）上会乱码；已改为繁体文字 + UTF-8 + `chcp 65001`。
-  - 新增 `雙擊開啟-桌布選擇庫.bat`、`雙擊換膚-連動桌布引擎(繁體中文).bat`、`Open Wallpaper Hub.bat`、`Install Skin + Wallpaper (English UI).bat`、`Restore Official Antigravity.bat/.command`。
-  - `双击打开-壁纸选择库.bat` 统一名称为「壁纸选择库」，修正错字「零重力」，保留 GBK 编码。
-- README：新增 `README_EN.md`；`README_TW.md` 按 `README.md` 新结构重写；三份顶部互跳导航；三份都加了「词典维护与已知限制」一节。
+  - `双击安装繁体中文.bat`：原本是简体文字 + GBK，在繁中 Windows（代码页 950）上乱码。已改为繁体文字 + UTF-8 + `@chcp 65001 >nul`。
+  - `双击打开-壁纸选择库.bat`：**保持 GBK**，只改名称「壁纸控制中心」→「壁纸选择库」、错字「零重力」→「Antigravity」。
+  - 新增（UTF-8 + CRLF + `chcp 65001`）：`雙擊開啟-桌布選擇庫.bat`、`雙擊換膚-連動桌布引擎(繁體中文).bat`、`Open Wallpaper Hub.bat`、`Install Skin + Wallpaper (English UI).bat`、`Restore Official Antigravity.bat`。
+  - 新增 `Restore Official Antigravity.command`（macOS，LF，可执行位已用 `git update-index --chmod=+x` 记录）。
+- README：新增 `README_EN.md`；`README_TW.md` 按 `README.md` 结构整篇重写；三份顶部互跳导航；都加了「词典维护与已知限制」一节。
+- 项目说明：`CLAUDE.md`（Claude Code 专用，`@AGENTS.md` + 4 条规则）、`.claude/rules/wallpaper-hub-merge.md`（改 Hub 相关文件时自动加载的合并规则）。非 Claude 智能体当作参考约定读即可。
 
-## 3. 已定的设计决定
+### 2.3 输入舱光条卡顿修复
 
-- **命名**：简中「壁纸选择库」、繁中「桌布選擇庫」、英文「Wallpaper Hub」，与客户端按钮和菜单一致。不要再用「壁纸控制中心」。
-- **不改会话协议**：启动 URL 的 hash 被安全测试断言为 `^#launch=[a-f0-9]{64}$`，所以安装语言走安装记录的 `uiLocale`，而不是 URL 参数。
+- **现象**：鼠标在提示词输入框上移动时，8 秒一圈的巡航光条明显卡顿；鼠标静止或移开就恢复。
+- **根因**：`plugins/theme-studio/studio_runtime.js` 里 `cursorGlow` 的 `pointermove` rAF 每帧往 `<html>` 写 `--ag-mx` / `--ag-my`。全仓库没有任何地方读这两个变量，但根节点上的可继承自定义属性一改，整棵文档都要重算样式。
+- **修复**：删掉这两行写入（局部反光用的 `--ag-lx` / `--ag-ly` 保留）。`tools/theme_studio_v2_regression.mjs` 新增断言：`pointermove` 不得写 `<html>` 的内联样式。
+- **测量**（无头 Chrome，CPU 4 倍节流，鼠标在输入舱上移动）：帧时间中位数 87.6ms → 8.4ms，丢帧 52 → 0，样式重算 855 → 293 ms/s。
+- **顺带修的测试脆弱点**：`theme_studio_v2_regression.mjs` 只对提取出的 CSS 归一化了换行，没对样板页 `design/deep_obsidian_orbit.html` 归一化，在 CRLF 检出里必然失败。已补上 `.replaceAll('\r\n', '\n')`。
+- **以后不要**再往 `document.documentElement` 上做逐帧写入。需要跟随光标的变量写到局部元素上。
+
+## 3. 已定的设计决定（改之前先问用户）
+
+- **命名**：简中「壁纸选择库」、繁中「桌布選擇庫」、英文「Wallpaper Hub」，和客户端按钮、菜单一致。不再用「壁纸控制中心」。
+- **不改会话协议**：启动 URL 的 hash 被 `test:security` 断言为 `^#launch=[a-f0-9]{64}$`。安装语言因此走安装记录的 `uiLocale`，**不要**改成 URL 参数。
 - **繁中用词**：桌布、套用、重設、重新整理、模糊度、飽和度、對比、連接埠、用戶端、工作坊。
-- **Modern UI Studio 归宿（用户已同意方案 A，待第 4 期实现）**：不加常驻悬浮胶囊；复用已验收的顶栏胶囊，改为「外观 / 外觀 / Appearance」轻菜单，里面两项：「快速外观」（客户端内约 320px 弹层，放风格、动效、季节动效开关、光学边框开关、音效，可实时预览）和「打开壁纸库…」。低频的持久参数放进选择库新增的「外观」页。理由：主题状态在客户端的 `localStorage`，选择库是另一个源、另一个进程，在选择库里改主题无法实时预览。
+- **Modern UI Studio 入口（用户已同意方案 A，待第 4 期实现）**：不加常驻悬浮胶囊；把已验收的顶栏胶囊改为「外观 / 外觀 / Appearance」轻菜单，两项：「快速外观」（客户端内约 320px 弹层，可实时预览）和「打开壁纸库…」。低频持久参数放进选择库新增的「外观」页。理由：主题状态在客户端的 `localStorage`，选择库是另一个源、另一个进程，在选择库里改主题无法实时预览。
 
-## 4. 待办（按优先级）
+## 4. 碰壁清单
 
-1. **独立审查**：第 1、2 期还没有由未参与编写的审查者独立验证。宣布可发布前需要做。
-2. **第 3 期：空状态与上手体验**（主要改 `hub.js` 和模板）
-   - 区分四种状态，各给出下一步：会话失效、扫描失败、零壁纸（引导安装 Wallpaper Engine、订阅、刷新）、搜索无结果。
-   - 「应用」拆成「应用并重启」（二次确认）和「仅保存，下次启动生效」（`autoRestart: false`，服务端已支持）。
-   - 抽屉打开时会盖住顶栏的语言切换器（`#drawer` 全高 `z-50`），需要调整。
-   - 卡片改成 `button` 语义；按 Esc 关闭抽屉；当前生效的壁纸置顶。
-   - 「仅缩略图」提前标注和本地图片/视频导入需要后端字段，等 Codex 的 `wallpaper-apply-integration` 合入后再做。
-3. **第 4 期**：按第 3 节方案 A 实现 Studio 入口，改 `plugins/theme-studio` 和 `plugins/wallpaper-hub-launcher/renderer.js`。UI 定位改动必须实机截图验证（见 HANDOFF.md 第 4 节第 11 条）。
-4. **子任务**：鼠标悬停在提示词框时光条动画卡顿。已安排给单独的 Claude 会话（分支名含 `composer-beam-stutter`，基于 `main`），只改 `plugins/theme-studio/`，与本分支没有文件冲突。
+### 4.1 选择库白屏：`hub_i18n.js` 必须能被加载
 
-## 5. 与 Codex 性能分支合并
+- `hub.js` 顶部是 `const t = (key, vars) => window.HubI18n.t(key, vars);`。`hub_i18n.js` 没加载，`hub.js` 第一次调用 `t()` 就抛错，整页不工作。
+- 本分支把静态白名单从 `pathname === '/hub.css' || pathname === '/hub.js'` 改成了 `HUB_STATIC_FILES`（含 `/hub_i18n.css`、`/hub_i18n.js`）。**Codex 两个分支里仍是旧写法**（`apply-integration` 约第 904 行，`preview-performance` 约第 782 行）。冲突时以 Codex 为准的话，一定要把这两个文件加回白名单。
+- 模板里 `<script src="/hub_i18n.js"></script>` 必须在 `<script src="/hub.js" defer>` **之前**，而且**不加 `defer`**。
+- CSP 是 `script-src 'self'`，所以词典不能内联进 HTML，只能走静态文件。
+- `security_regression.js` 的夹具只复制 `hub.css` 和 `hub.js`，不覆盖 i18n 文件；它通过不代表选择库能正常打开。改完要实际打开选择库看一眼。
 
-Codex 的 hub 预览/扫描提速改动尚未提交（在 `codex/hub-preview-performance` 等 worktree 的工作区里），会大幅改写 `hub.js`、`wallpaper_hub_server.js`、`hub.css` 和 `core/wallpaper_paths.js`。合并时：
+### 4.2 门禁 `test:hub-i18n` 报错是在帮你
 
-1. 冲突时以 Codex 的数据流、扫描、缓存和预览逻辑为准。
-2. 再把本分支的两类改动重新套上去：模板上的 `data-i18n*` 属性，以及 `hub.js` 里把字面量换成 `t()`。`hub_i18n.js` 和 `hub_i18n.css` 是新文件，不会冲突。
-3. 运行 `npm run test:hub-i18n`。它会列出 Codex 新增、尚未登记的中文文案（例如「预览加载失败」），以及缺翻译的服务端 `code`；把这些补进 `HUB_LOCALES` 三种语言，直到通过。
-4. 如果 Codex 重新生成了 `hub.css`，不受影响：切换器样式在 `hub_i18n.css` 里。
+- `hub.js` 里（注释除外）不允许出现任何中文字面量；模板里所有中文都必须登记在 `HUB_LOCALES`。
+- 新文案要**三种语言一起加**：`zh-TW` 不能出现简体专用字，`en` 不能含中文，三种语言的 key 和 `{占位符}` 必须完全一致。
+- 服务端新增带 `error:` 的响应 `code`，要在三种语言里补 `error.<CODE>`。
+- 动态插入 HTML 后，调用 `HubI18n.apply(容器)` 刷新 `data-i18n` 节点。
+
+### 4.3 `hub.js` 的语法坑
+
+- `hub.js` 大量用单引号字符串拼 HTML。不要在里面写 `${t('...')}`：单引号字符串不插值，而且 `t('...')` 里的引号会提前结束字符串，直接变成语法错误，整个 `hub.js` 不执行。本分支踩过一次，靠 `test:adapt` 才发现。正确写法是 `' + t('card.animated') + '` 拼接，或者把整段改成模板字符串。门禁现在有 `vm.Script` 解析检查，能拦住这类错误。
+
+### 4.4 新增 CLI 参数或 launcher 文案
+
+- `localization_engine.js` 新增参数时，同步更新 `core/cli_help.js` 的三种语言。门禁第 5 节会检查三种语言的参数列表一致，而且每个参数都确实被引擎或服务端读取。
+- launcher 新增提示时，`labels.js` 三种语言都要有；`test:hub-launcher` 会检查对齐。
+
+### 4.5 `.bat` 编码混用
+
+- 有 `@chcp 65001 >nul` 开头的是 UTF-8；没有的是 GBK（代码页 936）。
+- **不要**把 GBK 文件直接存成 UTF-8：简中 Windows 会乱码。要改编码就同时加上 `chcp 65001`，并在繁中/英文系统上验证。
+- 繁中用户的系统代码页是 950，GBK 文件在那里必然乱码，所以繁体脚本一律用 UTF-8。
+- `.command` 必须是 LF，并保留可执行位。
+
+### 4.6 换行与测试
+
+- 仓库 `core.autocrlf=true`，Windows 检出里的文本文件是 CRLF，Linux/macOS 检出是 LF。
+- 凡是比较两个文件内容的测试，**两边都要**先 `.replaceAll('\r\n', '\n')`。
+- `git status` 突然列出一堆改动但内容一样时，先查 `core.autocrlf` 和 `git diff`，不要为了消状态重写文件。
+
+### 4.7 注入、Hub 进程与客户端
+
+- 重注入命令带 `--close-app` 会 `taskkill /t` 掉客户端，**必须先得到用户明确同意**。
+- 从客户端内部拉起重注入时，要脱离客户端进程树（见 HANDOFF.md 第 4 节第 7 条）。
+- 选择库是独立的 Node 进程（`127.0.0.1:3210`）。改了服务端或前端代码后，**旧进程还在用旧代码**：先关掉它，再从客户端「壁纸」按钮重新拉起，否则看到的还是旧页面。
+- 安装记录里的 `launcher.hubDir` 指向执行注入的那个检出。从哪个检出注入，按钮就从哪里拉起选择库。
+
+### 4.8 隐私
+
+- 仓库文档、提交信息、PR 里不写本机绝对路径、用户名、主机名，也不写 `wallpaper_config.json`、`plugins.config.json`、`last_good_wallpaper.json` 的内容。本机路径只放在未跟踪的指路牌和 `CLAUDE.local.md`（已 gitignore）。
+- 主检出里 `wallpaper_config.json` 的未提交改动属于用户，不要动。
+
+## 5. 与 Codex 分支合并的操作手册
+
+### 5.1 推荐顺序（执行前和用户确认）
+
+1. 先把 `claude/hub-i18n` 合进 `main`。它基于当前 `main`，没有冲突，门禁全绿。
+2. Codex 各分支先把工作区改动提交到自己的分支，再合入新的 `main`。注意 Codex 基于 `5f16bba`，而 `main` 的 `2a6ecdb` 本身就改过 `theme-studio`、词典和 README，所以这一步不只会撞上 Claude 的改动。
+3. 每合一个分支就跑一遍第 6 节的全部门禁，再进行下一个。
+
+### 5.2 逐文件处理
+
+| 文件 | Codex 分支 | 处理方式 |
+| --- | --- | --- |
+| `wallpaper_hub_server.js` | preview-performance、apply-integration（大改） | 以 Codex 的扫描、缓存、预览、应用逻辑为准，再套回：`HUB_STATIC_FILES` + `HUB_UI_LOCALES`、`installedUiLocale()`、`/` 路由传 `installedUiLocale()`、模板的 `data-i18n*` 属性、`data-install-locale`、`<link href="/hub_i18n.css">`、`<script src="/hub_i18n.js">`、`#langSwitch` 切换器（在刷新按钮前） |
+| `hub.js` | 同上（apply-integration 改了约 740 行） | 以 Codex 为准，再把中文字面量换成 `t()`、状态栏改用 `setStatus()`、错误提示改用 `serverMessage()`。Codex 新增的「预览加载失败」之类文案，按第 4.2 节补进词典 |
+| `localization_engine.js` | apply-integration | 以 Codex 为准。在文件头 `require` 后套回 `cli_help` 的 `--help` 提前退出；在安装记录里 `launcher:` 字段旁（Codex 版本约第 299 行）套回 `uiLocale` |
+| `plugins/wallpaper-hub-launcher/index.js` | apply-integration | 两边改的是不同段落：Codex 改运行时文件复制，Claude 改文案来源（`require('./labels')`）。两边都保留 |
+| `tools/wallpaper_hub_launcher_regression.mjs` | apply-integration | 两边都保留。英文现在有完整 `messages`，不要恢复「英文时 `messages` 为 `undefined`」的旧断言 |
+| `plugins/theme-studio/studio_runtime.js` | apply-integration（`wallpaperDetected` 生命周期） | 和光条修复不在同一段。确认合并后 `pointermove` 里没有写回 `--ag-mx` / `--ag-my`，跑 `theme_studio_v2_regression.mjs` |
+| `README.md` / `README_TW.md` | apply-integration（小改） | `README_TW.md` 已整篇重写，以本分支为准，再把 Codex 新增内容的意思**三语都补上**（含 `README_EN.md`） |
+| `hub.css` / `hub-tailwind.input.css` | 两个分支 | 用 Codex 的。切换器样式在 `hub_i18n.css`，不受影响。模板里出现新 Tailwind 类时重新编译 |
+| `package.json` | — | 保留 `test:hub-i18n`；Codex 新增的脚本也保留 |
+| `security_regression.js` | 两个分支 | 用 Codex 的。可以顺手把 `hub_i18n.js` / `hub_i18n.css` 加进夹具，并断言返回 200 |
 
 ## 6. 门禁
 
@@ -75,7 +155,38 @@ npm run test:asar
 npm run test:security
 npm run test:workshop-privacy
 npm run test:desktop-wallpaper-privacy
+node tools/theme_studio_v2_regression.mjs   # 不在 package.json 里，要手动跑
 node tools/audit_harness_compat.mjs --json
 ```
 
-Claude Code 的项目规则在 [CLAUDE.md](../CLAUDE.md) 和 [.claude/rules/wallpaper-hub-merge.md](../.claude/rules/wallpaper-hub-merge.md)。如果你不是 Claude，把它们当作参考约定阅读即可。
+`test:hub-i18n` 的检查项：
+
+- 三语 key 和占位符对齐；英文无中文；繁中无简体专用字。
+- 语言推导顺序正确。
+- 模板默认文字等于 `zh-CN` 值，且模板没有未登记的中文。
+- `hub.js` 和 `hub_i18n.js` 能被解析。
+- `hub.js` 注释外没有中文。
+- 词典里没有闲置的 key（`error.*` 除外）。
+- 带 `error:` 的服务端 `code` 都有翻译。
+- CLI 帮助三语参数一致，且每个参数都被实际读取。
+
+门禁全绿不等于界面正确。改了界面要实际打开选择库，并切换 `简 / 繁 / EN` 看一遍。
+
+## 7. 待办（按优先级）
+
+1. **独立审查**：第 1、2 期和光条修复都还没有由未参与编写的审查者独立验证。宣布可发布前必须做。
+2. **光条修复实机确认**：已注入客户端，等用户实机确认手感。
+3. **第 3 期：空状态与上手体验**（主要改 `hub.js` 和模板，最好在 Codex 合并之后做）：
+   - 区分四种状态，各给下一步：会话失效、扫描失败、零壁纸（引导安装 Wallpaper Engine、订阅、刷新）、搜索无结果。
+   - 「应用」拆成「应用并重启」（二次确认）和「仅保存，下次启动生效」（`autoRestart: false`，服务端已支持）。
+   - 抽屉打开时盖住顶栏语言切换器（`#drawer` 全高 `z-50`）。
+   - 卡片改用 `button` 语义；Esc 关闭抽屉；当前生效的壁纸置顶。
+   - 「仅缩略图」标注和本地图片/视频导入要等 `codex/wallpaper-apply-integration` 合入后再做。
+4. **第 4 期**：按第 3 节方案 A 实现 Studio 入口，改 `plugins/theme-studio` 和 `plugins/wallpaper-hub-launcher/renderer.js`。UI 定位改动必须实机截图验证（HANDOFF.md 第 4 节第 11 条）。
+
+## 8. 合并后的收尾
+
+1. 从 `main` 用同样的参数重注入一次（需用户同意）：`node localization_engine.js --wallpaper --enable theme-studio --confirm-unverified-baseline --close-app`。重启后用 `node tools/check_harness_update.mjs --json` 确认 `localized: true`。
+2. 确认客户端「壁纸」按钮拉起的是主检出里的选择库后，再删除 `claude/hub-i18n` 和光条修复的 worktree（删除前问用户）。
+3. 删除主检出根目录的 `HANDOFF_CLAUDE_POINTER.md`。
+4. 把本文第 7 节剩余待办挪进 HANDOFF.md 或新的交接文档，本文可以归档。
