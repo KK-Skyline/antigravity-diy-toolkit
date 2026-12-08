@@ -33,5 +33,12 @@ node tools/audit_harness_compat.mjs --cdp --json
 
 ## 3. 提交前护栏（零依赖原生 Git hook）
 - `npm run hooks:install` 一次性把 `core.hooksPath` 指向 `.githooks`（只写本地 `.git/config`，不入库）。
-- `.githooks/pre-commit` 在每次提交时读取**暂存区 blob**（不读工作树）：拦截禁止入库的路径与高置信度凭据、校验 `.bat`（UTF-8 / 无 BOM / CRLF / 首行 `@chcp 65001 >nul`）、对 `.js`/`.mjs` 跑 `node --check`，并按改动路径触发对应回归门禁。
+- `.githooks/pre-commit` 在每次提交时读取**暂存区 blob**（不读工作树）：拦截禁止入库的路径（大小写与 `/`、`\` 变体一律规范化后匹配）与高置信度凭据（只报 `文件:行号 + 规则`，绝不回显行内容）、校验 `.bat`（UTF-8 / 无 BOM / CRLF / 首行 `@chcp 65001 >nul`，之后仍继续走凭据扫描）、对 `.js`/`.mjs` 跑 `node --check`，并按改动路径触发对应回归门禁。
+- 路径到门禁的路由（`tools/pre_commit_guard.mjs` 的 `GUARD_ROUTES`，改这些文件前先看清会跑什么）：
+  - `plugins/theme-studio/*`、`design/deep_obsidian_orbit.html`、`theme-acrylic.css`、`tools/theme_studio_v2_regression.mjs` → `node tools/theme_studio_v2_regression.mjs` + `npm run test:plugin`；
+  - `localization_engine.js`、`core/*`、`asar_transaction.mjs`、`asar_transaction_regression.mjs`、`tools/fast_asar_regression.mjs`、`tools/harness_maintenance_regression.mjs` → `npm run test:asar`、`test:fast-asar`、`test:maintenance`；
+  - `plugins/<插件名>/plugin.json`、`tools/plugin_architecture_regression.mjs` → `npm run test:plugin`（`plugins/wallpaper-hub-launcher/*` 还会额外触发 `test:hub-i18n`、`test:hub-launcher`、`test:security`）；
+  - `hub.js`、`hub_i18n.*`、`wallpaper_hub_server.js`、`core/cli_help.js`、`plugins/wallpaper-hub-launcher/*`、`tools/hub_i18n_regression.mjs`、`tools/wallpaper_hub_launcher_regression.mjs`、`security_regression.js` → `npm run test:hub-i18n`、`test:hub-launcher`、`test:security`；
+  - `dicts/*`、`dicts_tw/*`、`tools/compare_dicts.js` → `npm run test:dicts`；
+  - `.githooks/*`、`tools/pre_commit_guard.mjs`、`tools/pre_commit_guard_regression.mjs` → `npm run test:pre-commit`。
 - 改动护栏本身后跑 `npm run test:pre-commit`；应急跳过门禁用 `PRE_COMMIT_SKIP_TESTS=1 git commit ...`（会打印醒目警告，别把它当常规做法）。

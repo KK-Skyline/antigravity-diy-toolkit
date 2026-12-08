@@ -12,6 +12,13 @@ const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const CHCP_FIRST_LINE = '@chcp 65001 >nul';
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
 
+// Windows and macOS file systems are case-insensitive, so every path rule compares the normalized form:
+// forward slashes only and lower case. Otherwise `git add .ENV` or `Wallpaper_Config.json` slips through.
+// 大小写不敏感的文件系统上，逐字比较会被 `.ENV`、`Wallpaper_Config.json` 这类写法绕过，故统一规范化后匹配。
+export function normalizePath(file) {
+    return file.replace(/\\/g, '/').toLowerCase();
+}
+
 // Paths that must never enter the repository, whatever the branch or reason.
 export const FORBIDDEN_PATHS = [
     {
@@ -36,7 +43,7 @@ export const FORBIDDEN_PATHS = [
     },
     {
         id: 'key-material',
-        test: (file) => /\.(pem|key|p12)$/i.test(file),
+        test: (file) => /\.(pem|key|p12)$/.test(file),
         reason: 'private key or certificate material'
     }
 ];
@@ -62,7 +69,8 @@ export function looksBinary(buffer) {
 }
 
 export function planForbiddenPath(file) {
-    return FORBIDDEN_PATHS.find((rule) => rule.test(file)) || null;
+    const normalized = normalizePath(file);
+    return FORBIDDEN_PATHS.find((rule) => rule.test(normalized)) || null;
 }
 
 export function checkForbiddenPaths(files) {
@@ -74,6 +82,9 @@ export function checkForbiddenPaths(files) {
     return findings;
 }
 
+// The report names the file, the line and the rule, never the line itself: masking a matched pattern
+// still leaks a second credential on the same line, so no excerpt is printed at all.
+// 只报 文件:行号 + 规则，绝不输出行内容：仅把命中的那一段替换成 [REDACTED] 仍会泄露同一行里的第二份凭据。
 export function checkSecrets(file, text) {
     if (TEXT_SKIP_EXTENSIONS.test(file)) return [];
     const findings = [];
@@ -83,9 +94,7 @@ export function checkSecrets(file, text) {
         if (line.includes(SECRET_ALLOW_MARKER)) continue;
         for (const pattern of SECRET_PATTERNS) {
             if (!pattern.re.test(line)) continue;
-            const masked = line.trim().replace(pattern.re, '[REDACTED]').slice(0, 120);
-            findings.push({ file, line: index + 1, rule: pattern.id, message: `possible credential (${pattern.id}): ${masked}` });
-            break;
+            findings.push({ file, line: index + 1, rule: pattern.id, message: `possible credential (${pattern.id}); line content withheld` });
         }
     }
     return findings;
@@ -132,7 +141,8 @@ export function checkJsSyntax(file, buffer) {
     }
 }
 
-// Path -> gate routing. Every rule names the regression that can actually catch a breakage in those files.
+// Every rule names the regression that can catch a breakage in those files.
+// 每条路由都指向真能抓到该类改坏的回归；核心运行时（localization_engine.js、core/*）与插件清单同样有门禁。
 export const GUARD_ROUTES = [
     {
         id: 'theme-studio',
@@ -144,6 +154,26 @@ export const GUARD_ROUTES = [
             { label: 'theme studio regression', kind: 'node', file: 'tools/theme_studio_v2_regression.mjs' },
             { label: 'npm run test:plugin', kind: 'npm', script: 'test:plugin' }
         ]
+    },
+    {
+        id: 'core-runtime',
+        test: (file) => file === 'localization_engine.js' ||
+            file.startsWith('core/') ||
+            file === 'asar_transaction.mjs' ||
+            file === 'asar_transaction_regression.mjs' ||
+            file === 'tools/fast_asar_regression.mjs' ||
+            file === 'tools/harness_maintenance_regression.mjs',
+        commands: [
+            { label: 'npm run test:asar', kind: 'npm', script: 'test:asar' },
+            { label: 'npm run test:fast-asar', kind: 'npm', script: 'test:fast-asar' },
+            { label: 'npm run test:maintenance', kind: 'npm', script: 'test:maintenance' }
+        ]
+    },
+    {
+        id: 'plugin-manifest',
+        test: (file) => /^plugins\/[^/]+\/plugin\.json$/.test(file) ||
+            file === 'tools/plugin_architecture_regression.mjs',
+        commands: [{ label: 'npm run test:plugin', kind: 'npm', script: 'test:plugin' }]
     },
     {
         id: 'wallpaper-hub',
@@ -216,7 +246,6 @@ export function checkStagedContent(root, files) {
         }
         if (file.toLowerCase().endsWith('.bat')) {
             findings.push(...checkBatFile(file, buffer));
-            continue;
         }
         if (looksBinary(buffer)) continue;
         if (/\.(m?js)$/i.test(file)) findings.push(...checkJsSyntax(file, buffer));
