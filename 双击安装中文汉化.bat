@@ -1,32 +1,33 @@
+@chcp 65001 >nul
 @echo off
-title Antigravity ������װ����
+title Antigravity 汉化安装工具
 
 echo.
-echo ��ѡ�����Ͻ�Ʒ����ʾ��ʽ��
-echo [1] ����Ӣ�� Antigravity���Ƽ���
-echo [2] ����Ʒ����
-echo [3] ����ΪƷ��������������
+echo 请选择左上角品牌显示方式：
+echo [1] 保持英文 Antigravity（推荐）
+echo [2] 隐藏品牌名
+echo [3] 汉化为品牌名（反重力）
 set "CHOICE_VAL=1"
-set /p "CHOICE_VAL=��ѡ�� [1/2/3] (ֱ�Ӱ� Enter Ĭ��Ϊ 1): "
+set /p "CHOICE_VAL=请选择 [1/2/3] (直接按 Enter 默认为 1): "
 set "BRAND_ARG=--brand-title english"
 if "%CHOICE_VAL%"=="2" set "BRAND_ARG=--brand-title hidden"
 if "%CHOICE_VAL%"=="3" set "BRAND_ARG=--brand-title translated"
 
 echo.
-echo [1/2] ����ע�뺺��...
+echo [1/2] 正在注入汉化...
 node "%~dp0localization_engine.js" %BRAND_ARG% %*
 
 if %errorlevel% neq 0 (
     echo.
-    echo [��] ע��ʧ�ܣ������Ϸ�������Ϣ��
+    echo [×] 注入失败，请检查上方错误信息。
     pause
     exit /b 1
 )
 
 echo.
-echo [2/2] ע����ɣ�
+echo [2/2] 注入完成！
 echo.
-echo ��ʾ�������ѳɹ���װ��
+echo 提示：汉化已成功安装。
 echo.
-echo ���ڽ��� 5 ����Զ��ر�...
+echo 窗口将在 5 秒后自动关闭...
 timeout /t 5

@@ -131,7 +131,9 @@ function createObsidianOptics(win, doc, configuration) {
             const ly = current.y.toFixed(2) + 'px';
             const phase = ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg';
             const prev = lastWritten.get(vessel);
-            if (!prev || prev.lx !== lx || prev.ly !== ly || prev.phase !== phase) {
+            const inlineMatches = typeof vessel.style.getPropertyValue !== 'function'
+                || vessel.style.getPropertyValue('--ob-lx') === lx;
+            if (!prev || !inlineMatches || prev.lx !== lx || prev.ly !== ly || prev.phase !== phase) {
                 vessel.style.setProperty('--ob-lx', lx);
                 vessel.style.setProperty('--ob-ly', ly);
                 vessel.style.setProperty('--ob-sparkle-phase', phase);
@@ -157,10 +159,15 @@ function createObsidianOptics(win, doc, configuration) {
         }
     }
 
+    function forget(node) {
+        locations.delete(node);
+        lastWritten.delete(node);
+    }
+
     win.addEventListener('pointermove', onMove, { passive: true });
     doc.addEventListener('visibilitychange', refresh);
     reduced.addEventListener?.('change', refresh);
-    return { refresh };
+    return { refresh, forget };
 }
 /* END SHARED OBSIDIAN OPTICS */
 
@@ -221,6 +228,7 @@ function createObsidianOptics(win, doc, configuration) {
                 else node.setAttribute(attr, previous);
             }
             for (const property of ['--ob-lx', '--ob-ly', '--ob-sparkle-phase', '--ob-enter-y']) node.style.removeProperty(property);
+            optics?.forget?.(node);
             changes.delete(node);
         }
 
@@ -1434,6 +1442,9 @@ function createObsidianOptics(win, doc, configuration) {
                     // Pointer inside the composer or its popups must not drive an ancestor card's glow: inherited variables restyle the subtree every frame.
                     // 指针在输入舱或其浮层内时不驱动外层 card 的反光：可继承变量会让子树每帧重算样式。
                     if (rawTarget && typeof rawTarget.closest === 'function' && rawTarget.closest(GLOW_COMPOSER_SEL)) {
+                        glowTargetEl = null;
+                    }
+                    if (glowTargetEl && glowTargetEl.isConnected === false) {
                         glowTargetEl = null;
                     }
                     // Never write pointer variables on <html>: an inherited custom property there restyles the whole document every frame and stalls the composer orbit.

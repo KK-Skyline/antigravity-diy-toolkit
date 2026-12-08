@@ -498,11 +498,16 @@ for (const stop of [
         hasAttribute: k => k === 'data-ob-primary',
         style: { setProperty: () => { ops.push('write'); } }
     };
+    const secInline = new Map();
     const secV = {
         isConnected: true, closest: () => null, getClientRects: () => [{}],
         getBoundingClientRect: () => { ops.push('read'); return { left: 20, top: 20, width: 120, height: 28 }; },
         hasAttribute: () => false,
-        style: { setProperty: () => { ops.push('write'); secWrites++; } }
+        style: {
+            setProperty: (k, v) => { ops.push('write'); secWrites++; secInline.set(k, String(v)); },
+            getPropertyValue: (k) => secInline.get(k) || '',
+            removeProperty: (k) => secInline.delete(k)
+        }
     };
     const eng2 = vm.runInNewContext(shared(runtimeSrc) + '\ncreateObsidianOptics;')(
         win2, doc2, () => ({ active: true, brightness: 1, vessels: () => [primaryV, secV] })
@@ -522,6 +527,15 @@ for (const stop of [
     secWrites = 0;
     runFrame(32);
     assert.equal(secWrites, 0, 'Settled secondary vessel must skip redundant CSSOM writes on subsequent frames');
+    secWrites = 0;
+    secV.style.removeProperty('--ob-lx');
+    eng2.forget(secV);
+    runFrame(48);
+    assert.equal(secWrites, 3, 'forget(vessel) must invalidate optics cache so re-marked vessels rewrite inline vars on next frame');
+    secWrites = 0;
+    secV.style.removeProperty('--ob-lx');
+    runFrame(64);
+    assert.equal(secWrites, 3, 'missing --ob-lx inline property must bypass cache skip and rewrite inline vars');
 }
 
 // 4. Validate resident [data-ob-primary] orbit, zero dummy telemetry, voice-mode isolation, and winter snow overlay

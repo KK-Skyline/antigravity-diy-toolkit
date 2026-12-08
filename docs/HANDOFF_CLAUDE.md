@@ -46,7 +46,7 @@
 - `core/cli_help.js`（新）：`node localization_engine.js --help`（或 `-h`）三语帮助。语言优先级：`--lang` → `--tw` 为繁中 → `--only-skin` / `--no-i18n` 为英文 → 系统语言。它在引擎 `require` 之后立即处理并 `exit 0`，不会触发任何安装逻辑。
 - 脚本：
   - `双击安装繁体中文.bat`：原本是简体文字 + GBK，在繁中 Windows（代码页 950）上乱码。已改为繁体文字 + UTF-8 + `@chcp 65001 >nul`。
-  - `双击打开-壁纸选择库.bat`：**保持 GBK**，只改名称「壁纸控制中心」→「壁纸选择库」、错字「零重力」→「Antigravity」。
+  - `双击安装中文汉化.bat`、`双击打开-壁纸选择库.bat`：均已统一转为 UTF-8（无 BOM）+ CRLF + 首行 `@chcp 65001 >nul`，与繁体版及英文版脚本编码对齐。
   - 新增（UTF-8 + CRLF + `chcp 65001`）：`雙擊開啟-桌布選擇庫.bat`、`雙擊換膚-連動桌布引擎(繁體中文).bat`、`Open Wallpaper Hub.bat`、`Install Skin + Wallpaper (English UI).bat`、`Restore Official Antigravity.bat`。
   - 新增 `Restore Official Antigravity.command`（macOS，LF，可执行位已用 `git update-index --chmod=+x` 记录）。
 - README：新增 `README_EN.md`；`README_TW.md` 按 `README.md` 结构整篇重写；三份顶部互跳导航；都加了「词典维护与已知限制」一节。

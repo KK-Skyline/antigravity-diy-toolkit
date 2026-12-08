@@ -93,7 +93,7 @@
 
 在主仓实测及复核时发现，当鼠标在已打开的 `/` 菜单或右上角「上下文窗口」（`[data-testid="context-usage-indicator"]`）大弹层内**快速连续晃动**时，仍存在 4 类叠加卡顿源，已一并收口：
 
-1. **大弹层逐帧重绘**：`mountObsidianComposer` 的 `vessels()` 把已打开的 `[data-ob-composer-layer]` 浮层传入 `createObsidianOptics()`，导致鼠标晃动时每帧都在几百像素的大弹层上重写 `--ob-lx`/`--ob-ly`，反复触发整块 `mask-composite` + `blur(4px)` + 60px 阴影重光栅化。现已将 `[data-ob-composer-layer]` 从每帧巡航列表移除（保留静态 `35% / 0%` 顶边微光）。
+1. **大弹层逐帧重绘**：`mountObsidianComposer` 的 `vessels()` 把已打开的 `[data-ob-composer-layer]` 浮层以及 `#ob-composer-telemetry` 遥测面板（`panel`）传入 `createObsidianOptics()`，导致鼠标晃动时每帧都在几百像素的大弹层上重写 `--ob-lx`/`--ob-ly`，反复触发整块 `mask-composite` + `blur(4px)` + 60px 阴影重光栅化。现已将 `[data-ob-composer-layer]` 与遥测面板一并从每帧巡航列表移除（均保留静态 `35% / 0%` 顶边微光）。
 2. **帧内读写交错（Layout Thrashing）与冗余写入**：`updateOptics()` 已拆分为「先批量读完所有 `getBoundingClientRect()`，再统一计算并跳过未变化的 `setProperty()`」；`.ob-optical-vessel::before, ::after` 补充 `transform: translateZ(0)` 独立合成层；`onMove()` 去掉每事件一次的 `composedPath()` 数组分配。
 3. **`scopeObserver` 悬停重扫风暴**：`/` 菜单挂载在输入舱 `scope` 内，悬停高亮切换会触发 `scopeObserver` 全文档重扫 16 个浮层选择器；现已在 `scopeObserver` 内过滤掉已标记 `[data-ob-composer-layer]` 内部子节点变更。
 4. **`cursorGlow` 高频选择器与弹层误命中**：`pointermove` 现仅记录坐标与 `target`，把 `closest()` 解析放进单帧 rAF 回调，并把 `[data-ob-composer-layer]`、`[data-hover-card-popup]`、`[data-select-popup]` 纳入排除列表。

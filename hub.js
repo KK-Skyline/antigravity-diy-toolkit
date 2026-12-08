@@ -54,6 +54,7 @@ let allWallpapers = [];
     function serverMessage(data, fallbackKey) {
       const key = 'error.' + data?.code;
       if (data?.code && window.HubI18n.has(key)) return t(key);
+      if (window.HubI18n.getLocale() !== 'zh-CN') return t(fallbackKey);
       return data?.error || t(fallbackKey);
     }
 
@@ -447,11 +448,11 @@ let allWallpapers = [];
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
-        if (data.success && data.substituted) {
+        const data = await res.json().catch(() => null);
+        if (data?.success && data.substituted) {
           // 引擎拒绝了所选壁纸（低清预览/视频未下载完），实际生效的是上一张
           showToast(t('toast.substituted'), 'error', 12000);
-        } else if (data.success) {
+        } else if (data?.success) {
           activeWorkshopId = selectedWp.id;
           renderGrid();
           showToast(t(payload.autoRestart ? 'toast.applied.restart' : 'toast.applied.manual'), 'success');

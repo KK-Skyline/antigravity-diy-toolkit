@@ -106,7 +106,7 @@ Google 更新 Antigravity 時會覆蓋 `app.asar`，之前的中文化與桌布�
 | `双击卸载还原官方英文.bat` | 從已儲存的基準版本還原為未注入狀態 |
 | `一键彻底还原官方英文(保底防炸).bat` | 同上，預設要求先結束用戶端；檔名不代表已驗證官方來源 |
 
-macOS 請使用 `双击安装繁体中文.command` 與 `双击卸载还原官方英文.command`。簡體中文指令碼見 [README.md](README.md#常用脚本windows)，英文指令碼見 [README_EN.md](README_EN.md#scripts)。執行 `node localization_engine.js --tw --help` 可查看全部參數的繁體中文說明。
+macOS 請使用 `双击安装繁体中文.command` 與 `双击卸载还原官方英文.command`。簡體中文指令碼見 [README.md](README.md#常用脚本windows)，英文指令碼見 [README_EN.md](README_EN.md#scripts)。執行 `node localization_engine.js --tw --help`（或搭配 `--lang zh-TW` / `--lang zh-CN` / `--lang en`）可查看全部參數的多語說明。
 
 ---
 

@@ -113,6 +113,9 @@ node localization_engine.js --dark-blue --only-skin
 node localization_engine.js --wallpaper
 node localization_engine.js --tw --wallpaper
 
+# Custom window title branding
+node localization_engine.js --wallpaper --brand-title "My Antigravity"
+
 # Turn plugins on or off by id (i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher, theme-studio)
 node localization_engine.js --only-skin --enable wallpaper-engine,theme-acrylic --disable fx-rain
 

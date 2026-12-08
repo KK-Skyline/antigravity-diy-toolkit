@@ -22,6 +22,7 @@ codex/
 .codegraph/
 CLAUDE.local.md
 .claude/settings.local.json
+.claude/worktrees/
 
 # Proxy configuration & injection modules (local only)
 proxy_config/

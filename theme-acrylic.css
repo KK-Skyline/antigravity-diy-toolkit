@@ -367,7 +367,20 @@ body[data-agy-theme] .quick-input-widget.surface-glass {
   backdrop-filter: none !important;
   border: 0 !important;
   box-shadow: none !important;
+  animation: none !important;
   pointer-events: none !important;
+}
+
+#typeahead-menu:empty::before,
+#typeahead-menu:empty::after,
+[role="listbox"]:empty::before,
+[role="listbox"]:empty::after,
+[role="menu"]:empty::before,
+[role="menu"]:empty::after,
+[role="tooltip"]:empty::before,
+[role="tooltip"]:empty::after {
+  content: none !important;
+  display: none !important;
 }
 
 /* ==================================================================
