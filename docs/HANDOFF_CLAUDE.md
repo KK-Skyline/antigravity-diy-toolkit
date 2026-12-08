@@ -7,7 +7,7 @@
 ## 0. 三十秒速读
 
 1. Claude 的全部工作（三语适配、两次光条卡顿修复）**已经合进 `main`**（合并提交 `fad32e0`），随后又在 `main` 上做了合并审查修复和提交前护栏，见第 1 节。现役代码以 `main` 为准。
-2. 用户的客户端是**从主检出注入的**（安装记录 `launcher.hubDir` 指向主检出），「壁纸」按钮从主检出拉起选择库。但这次注入发生在 `e6b923a` 之后、`a0f88b3` 之前：之后改过的 `studio_runtime.js`、`studio.css`、`theme-acrylic.css` 还没进客户端，要重注入一次（第 7 节）。
+2. 用户的客户端是**从主检出注入的**（安装记录 `launcher.hubDir` 指向主检出），「壁纸」按钮从主检出拉起选择库。2026-12-08 已从 `3421a41` 重注入，客户端运行时与 `main` 一致；用户已实机确认光条不再卡顿。
 3. Codex 的性能/应用工作**仍是未提交的工作区改动**，基于更老的 `5f16bba`。它们和 `main` 在 `hub.js`、`wallpaper_hub_server.js`、`localization_engine.js` 三处会正面冲突，按第 5 节逐文件处理。
 4. 合并后**必须**跑 `npm run test:hub-i18n`。它会把 Codex 新写的中文文案和缺翻译的错误码逐条列出来，这是预期行为，不是测试坏了。
 5. 最容易踩的三个坑：选择库 `hub_i18n.js` 没被静态白名单放行会导致整页白屏（第 4.1 节）；`.bat` 必须是 UTF-8 + `chcp 65001`，提交护栏会拦（第 4.5 节）；Windows 检出是 CRLF，比较文件内容的测试要先归一化换行（第 4.6 节）。
@@ -22,7 +22,7 @@
 | `82b9681` | 输入舱光条卡顿修复（“/”菜单、card 祖先） | 已在 `main` |
 | `fad32e0` | `claude/hub-i18n` 合入 `main` | — |
 | `e6b923a` | 弹层鼠标晃动卡顿、布局抖动、悬停重扫 | 已在 `main` |
-| `a0f88b3`、`cc014f0` | DeepSeek 合并审查发现项的修复（审查报告本身不在仓库里） | 已在 `main`，**未注入客户端** |
+| `a0f88b3`、`cc014f0` | DeepSeek 合并审查发现项的修复（审查报告本身不在仓库里） | 已在 `main`，已注入客户端 |
 | `88766c9`、`bb40289`、`64af1ff` | 提交前护栏 `.githooks/pre-commit`；其余 `.bat` 统一为 UTF-8 | 已在 `main`，不影响客户端 |
 
 写作时本地 `main` 与 `origin/main` 一致，以最后一次 fetch 为准。`claude/hub-i18n`、`claude/composer-beam-stutter-396992` 已经没有 `main` 之外的提交。
@@ -185,7 +185,7 @@ node tools/audit_harness_compat.mjs --json
 
 ## 7. 待办（按优先级）
 
-1. **重注入并实机确认**：从主检出重注入一次，让 `a0f88b3`、`cc014f0` 进入客户端（需用户同意，会关掉并重启客户端）：`node localization_engine.js --wallpaper --enable theme-studio --confirm-unverified-baseline --close-app`，之后用 `node tools/check_harness_update.mjs --json` 确认 `localized: true`。然后请用户确认光条和“/”菜单的手感（A/B 数据见 [COMPOSER_BEAM_PERF.md](COMPOSER_BEAM_PERF.md) 第 4.1 节）。
+1. ~~实机确认~~：2026-12-08 从主检出重注入（`localized: true`）后，用户实机确认光条不再卡顿（A/B 数据见 [COMPOSER_BEAM_PERF.md](COMPOSER_BEAM_PERF.md) 第 4.1 节）。
 2. **审查记录**：合并后由 DeepSeek 做过一轮审查，发现项已在 `a0f88b3`、`cc014f0` 修复。审查报告不在仓库里，要留档就补到 `docs/`。
 3. **第 3 期：空状态与上手体验**（主要改 `hub.js` 和模板，最好在 Codex 合并之后做）：
    - 区分四种状态，各给下一步：会话失效、扫描失败、零壁纸（引导安装 Wallpaper Engine、订阅、刷新）、搜索无结果。
@@ -197,7 +197,7 @@ node tools/audit_harness_compat.mjs --json
 
 ## 8. 合并后的收尾
 
-1. ~~从 `main` 重注入~~：已完成，安装记录的 `launcher.hubDir` 已指回主检出（还差一次补注入，见第 7 节第 1 条）。
+1. ~~从 `main` 重注入~~：已完成，安装记录的 `launcher.hubDir` 已指回主检出；2026-12-08 又从 `3421a41` 补注入了一次。
 2. `claude/hub-i18n` 和光条修复的 worktree、分支已经没有独有内容，可以删除（删除前问用户）。
 3. 删除主检出根目录未跟踪的临时文件：`HANDOFF_CLAUDE_POINTER.md`、`MERGE_REQUEST_GLOW_FIX.md`、`glow-fix-composer-card.patch`（删除前问用户）。
 4. 第 3、4 期开工时，把本文第 7 节剩余待办挪进 HANDOFF.md 或新的交接文档，本文可以归档。
