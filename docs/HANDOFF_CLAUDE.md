@@ -1,27 +1,33 @@
 # Claude 交接总说明：三语适配、体验改造与输入舱修复
 
-> 写于 2026-12-05，给 **Codex** 和 **Antigravity 智能体**接手用。先读本文，再读 [AGENTS.md](../AGENTS.md) 与 [HANDOFF.md](../HANDOFF.md)。本文只讲这轮改了什么、为什么、合并时会在哪里碰壁；仓库通用规则不在这里重复。
+> 写于 2026-12-05，2026-12-08 按合并后的现状校订。给 **Codex** 和 **Antigravity 智能体**接手用。先读本文，再读 [AGENTS.md](../AGENTS.md) 与 [HANDOFF.md](../HANDOFF.md)。本文只讲这轮改了什么、为什么、后续合并时会在哪里碰壁；仓库通用规则不在这里重复。
 >
-> 本机的具体路径不写进仓库，写在主检出根目录未跟踪的 `HANDOFF_CLAUDE_POINTER.md` 里。
+> 本机的具体路径不写进仓库。
 
 ## 0. 三十秒速读
 
-1. 全部工作在分支 **`claude/hub-i18n`**（提交见第 1 节），**还没合进 `main`，也没推送**。
-2. 用户的客户端**正在用这个分支的代码**：上一次注入是在这个分支的 worktree 里执行的，客户端「壁纸」按钮会从那里拉起选择库。合并进 `main` 并从 `main` 重注入之前，**不要删除这个 worktree**。
-3. Codex 的性能/应用分支基于更老的 `5f16bba`，且是未提交的工作区改动。它们和本分支在 `hub.js`、`wallpaper_hub_server.js`、`localization_engine.js` 三处会正面冲突，按第 5 节逐文件处理。
+1. Claude 的全部工作（三语适配、两次光条卡顿修复）**已经合进 `main`**（合并提交 `fad32e0`），随后又在 `main` 上做了合并审查修复和提交前护栏，见第 1 节。现役代码以 `main` 为准。
+2. 用户的客户端是**从主检出注入的**（安装记录 `launcher.hubDir` 指向主检出），「壁纸」按钮从主检出拉起选择库。但这次注入发生在 `e6b923a` 之后、`a0f88b3` 之前：之后改过的 `studio_runtime.js`、`studio.css`、`theme-acrylic.css` 还没进客户端，要重注入一次（第 7 节）。
+3. Codex 的性能/应用工作**仍是未提交的工作区改动**，基于更老的 `5f16bba`。它们和 `main` 在 `hub.js`、`wallpaper_hub_server.js`、`localization_engine.js` 三处会正面冲突，按第 5 节逐文件处理。
 4. 合并后**必须**跑 `npm run test:hub-i18n`。它会把 Codex 新写的中文文案和缺翻译的错误码逐条列出来，这是预期行为，不是测试坏了。
-5. 最容易踩的三个坑：选择库 `hub_i18n.js` 没被静态白名单放行会导致整页白屏（第 4.1 节）；`.bat` 编码混用（第 4.5 节）；Windows 检出是 CRLF，比较文件内容的测试要先归一化换行（第 4.6 节）。
+5. 最容易踩的三个坑：选择库 `hub_i18n.js` 没被静态白名单放行会导致整页白屏（第 4.1 节）；`.bat` 必须是 UTF-8 + `chcp 65001`，提交护栏会拦（第 4.5 节）；Windows 检出是 CRLF，比较文件内容的测试要先归一化换行（第 4.6 节）。
 
-## 1. 现状快照
+## 1. 现状快照（2026-12-08）
 
-| 分支 | 提交 | 内容 | 状态 |
-| --- | --- | --- | --- |
-| `claude/hub-i18n` | `d04399a` | 第 1 期：壁纸选择库三语 + 语言切换器 | 已提交，未推送 |
-| `claude/hub-i18n` | `9743607` | 第 2 期：launcher、CLI `--help`、脚本、README 三语 | 已提交，未推送 |
-| `claude/composer-beam-stutter-396992` | `363b13c` | 输入舱光条卡顿修复（鼠标移动） | 已提交，已合进 `claude/hub-i18n`（`844a641`） |
-| `claude/composer-beam-stutter-396992` | `82b9681` | 输入舱光条卡顿修复（“/”菜单、card 祖先） | 已提交，已合进 `claude/hub-i18n`（`c04cecd`） |
-| `main` | `2a6ecdb` | 本分支的基线 | 未改动 |
-| `codex/hub-preview-performance`、`codex/wallpaper-apply-integration`、`codex/first-apply` 及若干 `*-lab` 检出 | 基于 `5f16bba` | Codex 的预览提速、应用流程、首次应用 | **未提交的工作区改动**，Claude 没碰过 |
+| 提交 | 内容 | 状态 |
+| --- | --- | --- |
+| `d04399a` | 第 1 期：壁纸选择库三语 + 语言切换器 | 已在 `main` |
+| `9743607` | 第 2 期：launcher、CLI `--help`、脚本、README 三语 | 已在 `main` |
+| `363b13c` | 输入舱光条卡顿修复（鼠标移动写根节点） | 已在 `main` |
+| `82b9681` | 输入舱光条卡顿修复（“/”菜单、card 祖先） | 已在 `main` |
+| `fad32e0` | `claude/hub-i18n` 合入 `main` | — |
+| `e6b923a` | 弹层鼠标晃动卡顿、布局抖动、悬停重扫 | 已在 `main` |
+| `a0f88b3`、`cc014f0` | DeepSeek 合并审查发现项的修复（审查报告本身不在仓库里） | 已在 `main`，**未注入客户端** |
+| `88766c9`、`bb40289`、`64af1ff` | 提交前护栏 `.githooks/pre-commit`；其余 `.bat` 统一为 UTF-8 | 已在 `main`，不影响客户端 |
+
+写作时本地 `main` 与 `origin/main` 一致，以最后一次 fetch 为准。`claude/hub-i18n`、`claude/composer-beam-stutter-396992` 已经没有 `main` 之外的提交。
+
+Codex 的 `codex/hub-preview-performance`、`codex/wallpaper-apply-integration`、`codex/first-apply` 分支指针仍停在 `5f16bba`，改动全在各自 worktree 的工作区里，Claude 没碰过。
 
 客户端注入状态（写作时）：Antigravity 2.38.0（仓库验证基线是 2.36.0），`audit_harness_compat` 结果 `COMPATIBLE`，`check_harness_update` 显示 `localized: true`。启用插件：`i18n-zh`、`theme-acrylic`、`wallpaper-engine`、`wallpaper-hub-launcher`、`theme-studio`、`fx-rain`。安装记录 `uiLocale: zh-CN`。
 
@@ -75,7 +81,7 @@
 ### 4.1 选择库白屏：`hub_i18n.js` 必须能被加载
 
 - `hub.js` 顶部是 `const t = (key, vars) => window.HubI18n.t(key, vars);`。`hub_i18n.js` 没加载，`hub.js` 第一次调用 `t()` 就抛错，整页不工作。
-- 本分支把静态白名单从 `pathname === '/hub.css' || pathname === '/hub.js'` 改成了 `HUB_STATIC_FILES`（含 `/hub_i18n.css`、`/hub_i18n.js`）。**Codex 两个分支里仍是旧写法**（`apply-integration` 约第 904 行，`preview-performance` 约第 782 行）。冲突时以 Codex 为准的话，一定要把这两个文件加回白名单。
+- `main` 已把静态白名单从 `pathname === '/hub.css' || pathname === '/hub.js'` 改成了 `HUB_STATIC_FILES`（含 `/hub_i18n.css`、`/hub_i18n.js`）。**Codex 两个分支里仍是旧写法**（`apply-integration` 约第 904 行，`preview-performance` 约第 782 行）。冲突时以 Codex 为准的话，一定要把这两个文件加回白名单。
 - 模板里 `<script src="/hub_i18n.js"></script>` 必须在 `<script src="/hub.js" defer>` **之前**，而且**不加 `defer`**。
 - CSP 是 `script-src 'self'`，所以词典不能内联进 HTML，只能走静态文件。
 - `security_regression.js` 的夹具只复制 `hub.css` 和 `hub.js`，不覆盖 i18n 文件；它通过不代表选择库能正常打开。改完要实际打开选择库看一眼。
@@ -98,9 +104,8 @@
 
 ### 4.5 `.bat` 编码混用
 
-- 有 `@chcp 65001 >nul` 开头的是 UTF-8；没有的是 GBK（代码页 936）。
-- **不要**把 GBK 文件直接存成 UTF-8：简中 Windows 会乱码。要改编码就同时加上 `chcp 65001`，并在繁中/英文系统上验证。
-- 繁中用户的系统代码页是 950，GBK 文件在那里必然乱码，所以繁体脚本一律用 UTF-8。
+- 从 `bb40289` 起，仓库里所有 `.bat` 都是 UTF-8（无 BOM）+ CRLF，首行 `@chcp 65001 >nul`。新脚本照此写；`.githooks/pre-commit` 会拦不合规的 `.bat`（启用方法见 AGENTS.md 第 3 节）。
+- 不能去掉首行的 `chcp 65001`：简中 Windows 默认代码页 936、繁中 950，没有它中文提示会乱码。
 - `.command` 必须是 LF，并保留可执行位。
 
 ### 4.6 换行与测试
@@ -118,15 +123,15 @@
 
 ### 4.8 隐私
 
-- 仓库文档、提交信息、PR 里不写本机绝对路径、用户名、主机名，也不写 `wallpaper_config.json`、`plugins.config.json`、`last_good_wallpaper.json` 的内容。本机路径只放在未跟踪的指路牌和 `CLAUDE.local.md`（已 gitignore）。
+- 仓库文档、提交信息、PR 里不写本机绝对路径、用户名、主机名，也不写 `wallpaper_config.json`、`plugins.config.json`、`last_good_wallpaper.json` 的内容。本机路径只放在 `CLAUDE.local.md` 等已 gitignore 的本地文件里。
 - 主检出里 `wallpaper_config.json` 的未提交改动属于用户，不要动。
 
 ## 5. 与 Codex 分支合并的操作手册
 
 ### 5.1 推荐顺序（执行前和用户确认）
 
-1. 先把 `claude/hub-i18n` 合进 `main`。它基于当前 `main`，没有冲突，门禁全绿。
-2. Codex 各分支先把工作区改动提交到自己的分支，再合入新的 `main`。注意 Codex 基于 `5f16bba`，而 `main` 的 `2a6ecdb` 本身就改过 `theme-studio`、词典和 README，所以这一步不只会撞上 Claude 的改动。
+1. ~~先把 `claude/hub-i18n` 合进 `main`~~：已完成（`fad32e0`）。
+2. Codex 各分支先把工作区改动提交到自己的分支，再合入当前 `main`。注意 Codex 基于 `5f16bba`，而 `main` 之后改过 `theme-studio`、词典、README、全部 `.bat` 和提交护栏，所以这一步不只会撞上三语改动。提交时 pre-commit 护栏会按改动路径自动跑对应门禁。
 3. 每合一个分支就跑一遍第 6 节的全部门禁，再进行下一个。
 
 ### 5.2 逐文件处理
@@ -158,9 +163,12 @@ npm run test:asar
 npm run test:security
 npm run test:workshop-privacy
 npm run test:desktop-wallpaper-privacy
+npm run test:pre-commit                      # 只在改了 .githooks 或护栏脚本时需要
 node tools/theme_studio_v2_regression.mjs   # 不在 package.json 里，要手动跑
 node tools/audit_harness_compat.mjs --json
 ```
+
+2026-12-08 在 `main`（`64af1ff`）上全部通过，审计结果 `COMPATIBLE`。
 
 `test:hub-i18n` 的检查项：
 
@@ -177,8 +185,8 @@ node tools/audit_harness_compat.mjs --json
 
 ## 7. 待办（按优先级）
 
-1. **独立审查**：第 1、2 期和光条修复都还没有由未参与编写的审查者独立验证。宣布可发布前必须做。
-2. **光条修复实机确认**：“/”菜单修复已在 2.38.0 上通过 CDP 临时插入样式做过 A/B 验证（数据见 COMPOSER_BEAM_PERF.md 第 4.1 节）。整个分支还没从 `c04cecd` 重注入，重注入后等用户确认手感。
+1. **重注入并实机确认**：从主检出重注入一次，让 `a0f88b3`、`cc014f0` 进入客户端（需用户同意，会关掉并重启客户端）：`node localization_engine.js --wallpaper --enable theme-studio --confirm-unverified-baseline --close-app`，之后用 `node tools/check_harness_update.mjs --json` 确认 `localized: true`。然后请用户确认光条和“/”菜单的手感（A/B 数据见 [COMPOSER_BEAM_PERF.md](COMPOSER_BEAM_PERF.md) 第 4.1 节）。
+2. **审查记录**：合并后由 DeepSeek 做过一轮审查，发现项已在 `a0f88b3`、`cc014f0` 修复。审查报告不在仓库里，要留档就补到 `docs/`。
 3. **第 3 期：空状态与上手体验**（主要改 `hub.js` 和模板，最好在 Codex 合并之后做）：
    - 区分四种状态，各给下一步：会话失效、扫描失败、零壁纸（引导安装 Wallpaper Engine、订阅、刷新）、搜索无结果。
    - 「应用」拆成「应用并重启」（二次确认）和「仅保存，下次启动生效」（`autoRestart: false`，服务端已支持）。
@@ -189,7 +197,7 @@ node tools/audit_harness_compat.mjs --json
 
 ## 8. 合并后的收尾
 
-1. 从 `main` 用同样的参数重注入一次（需用户同意）：`node localization_engine.js --wallpaper --enable theme-studio --confirm-unverified-baseline --close-app`。重启后用 `node tools/check_harness_update.mjs --json` 确认 `localized: true`。
-2. 确认客户端「壁纸」按钮拉起的是主检出里的选择库后，再删除 `claude/hub-i18n` 和光条修复的 worktree（删除前问用户）。
-3. 删除主检出根目录的 `HANDOFF_CLAUDE_POINTER.md`。
-4. 把本文第 7 节剩余待办挪进 HANDOFF.md 或新的交接文档，本文可以归档。
+1. ~~从 `main` 重注入~~：已完成，安装记录的 `launcher.hubDir` 已指回主检出（还差一次补注入，见第 7 节第 1 条）。
+2. `claude/hub-i18n` 和光条修复的 worktree、分支已经没有独有内容，可以删除（删除前问用户）。
+3. 删除主检出根目录未跟踪的临时文件：`HANDOFF_CLAUDE_POINTER.md`、`MERGE_REQUEST_GLOW_FIX.md`、`glow-fix-composer-card.patch`（删除前问用户）。
+4. 第 3、4 期开工时，把本文第 7 节剩余待办挪进 HANDOFF.md 或新的交接文档，本文可以归档。

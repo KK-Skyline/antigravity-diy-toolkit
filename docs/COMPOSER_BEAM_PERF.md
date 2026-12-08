@@ -1,6 +1,6 @@
 # 输入舱巡航光条卡顿：根因、修复与测量
 
-> 写于 2026-12-07。对应提交：`363b13c`、`82b9681`（分支 `claude/composer-beam-stutter-396992`，已合进 `claude/hub-i18n`，合并提交 `844a641`、`c04cecd`）。
+> 写于 2026-12-07。对应提交：`363b13c`、`82b9681`（分支 `claude/composer-beam-stutter-396992`，已合进 `claude/hub-i18n`，合并提交 `844a641`、`c04cecd`；随 `fad32e0` 合入 `main`）。
 > 改 `plugins/theme-studio/` 的光学样式、光标反光或巡航循环之前先读本文。
 
 ## 1. 背景
