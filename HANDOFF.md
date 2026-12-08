@@ -1,6 +1,6 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> 当前已验证基线：**Antigravity 2.36.0**（更新于 2026-11-28）。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+> 当前已验证基线：**Antigravity 2.36.0**（更新于 2026-12-07）。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
 
 ---
 
@@ -15,8 +15,8 @@
 | `plugins/i18n-zh` | 简繁 UI 翻译运行时（`dicts/` 与 `dicts_tw/` 100% 键对齐）及主进程菜单、托盘、更新弹窗补丁 |
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
 | `plugins/wallpaper-engine` | 从本地 Steam 创意工坊选择视频或封面，按用户保留上次可用选择，由注入的 `agWallpaperVideo.js` 在受信任窗口加载 |
-| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.36+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），并在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞 |
-| `plugins/theme-studio` | 深空黑曜输入舱处于前端设计开发阶段。样板、宿主占位和数据边界见 [输入舱设计规范](design/design.md) |
+| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.38+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞；历史 `> .bg-card` 规则已排除 `[role="listbox"]` / `[data-mention-menu]` / `[data-chat-mention-menu]` 并重置空 `#typeahead-menu:empty` |
+| `plugins/theme-studio` | 现代界面引擎：`showSwitcher: false` 默认隐藏前端切换器，常驻 8 秒光学输入舱边框、输入舱上方冬季飘雪（`holiday-snow-overlay`）、`Start Voice mode` 官配黑标保护、实色 `#11131A` 附属浮层与空 `#typeahead-menu` 排除；配置与契约见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 与 [输入舱设计规范](design/design.md) |
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 顶栏「窗口」（`Window` / `視窗`）右侧同高「壁纸 / 桌布 / Wallpaper」胶囊按钮 + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
@@ -63,6 +63,7 @@ npm run audit:harness
 # 全套本地回归验证（test:security 使用独立的临时回环端口）
 npm run test:dicts
 npm run test:plugin
+node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
 npm run test:fast-asar
 npm run test:maintenance
@@ -93,6 +94,8 @@ node tools/agcdp.js shot now.png
 9. **原生窗口控制按钮不是 DOM**：右上角最小化/最大化/关闭色块由 Electron `titleBarOverlay`（或 `2.35+` Insiders 自定义窗口控件开关）控制，需走 `window:set-title-bar-overlay` IPC 拦截而非纯 CSS。
 10. **勿用宽泛 `[class*="backdrop"]` 选择器**：会误伤宿主自带的 `backdrop-blur-*` 组件。
 11. **UI 定位与样式改动必须实机截图验真**：VM DOM 桩通过不能证明真实 Electron 窗口渲染正确（如冷启动水合超 `6.2s` 或 `data-testid` 变更）；若沙箱终端直接截图报 `The handle is invalid`，通过 `Win32_Process.Create` 在交互桌面会话调用截图脚本并视觉核对实际像素位置。
+12. **禁止对输入舱/浮层覆写使用 `@layer`，且 `> .bg-card` 须排除浮层**：未分层 `!important` 永远压过 `@layer !important`；2.34+ 的 `/` 与 `@` 命令菜单（`<div role="listbox" data-mention-menu class="... bg-card">`）会经 `portalAnchorRef` 直接挂载为 `#antigravity.agentSidePanelInputBox` 的直接子元素，历史 `> .bg-card` 规则必须加 `:not([role="listbox"]):not([data-mention-menu]):not([data-chat-mention-menu])` 防透明劫持。
+13. **忽略 Lexical 空锚点 `#typeahead-menu:empty`**：输入 `/` 或 `@` 时 `LexicalTypeaheadMenuPlugin` 会在 `document.body` 挂载空 `<div id="typeahead-menu" role="listbox">`（由编辑器 `aria-controls` 指向）；浮层 CSS 与运行时 `isOpenLayer()` 必须要求 `:not(:empty)` / 非空内容，避免在光标下渲染多余黑块。
 
 ---
 
