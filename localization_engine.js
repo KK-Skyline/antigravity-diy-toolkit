@@ -5,6 +5,12 @@ const crypto = require('crypto');
 const child_process = require('child_process');
 const { getPrivateRuntimeDir } = require('./core/hub_session');
 const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES } = require('./core/wallpaper_state');
+const cliHelp = require('./core/cli_help');
+
+if (cliHelp.wantsCliHelp(process.argv.slice(2))) {
+    console.log(cliHelp.renderCliHelp(cliHelp.resolveCliLocale(process.argv.slice(2))));
+    process.exit(0);
+}
 
 // --tw 參數：使用繁體中文字典 (dicts_tw/)，否則使用預設簡體字典 (dicts/)
 const USE_TW = process.argv.includes('--tw');
@@ -271,6 +277,8 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
             settings, updated: Date.now(), installDir: options.installDir, resourcesDir,
             media: ctx.shared.wallpaperMedia || null,
             lastGood: ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            uiLocale: !active.some(plugin => plugin.manifest.id === 'i18n-zh') ? 'en'
+                : allConfigs['i18n-zh']?.locale === 'zh-TW' ? 'zh-TW' : 'zh-CN',
             launcher: active.some(plugin => plugin.manifest.id === 'wallpaper-hub-launcher')
                 ? { hubDir: __dirname, nodeExec: process.execPath } : null
         } }

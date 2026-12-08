@@ -684,7 +684,7 @@ async function testCli() {
                 assert.ok(!preload.includes('壁纸选择库'), 'en preload must not include zh-CN label');
                 assert.ok(!preload.includes('桌布選擇庫'), 'en preload must not include zh-TW label');
                 assert.equal(injectedConfig.title, 'Antigravity Wallpaper Hub');
-                assert.equal(injectedConfig.messages, undefined);
+                assert.equal(injectedConfig.messages.hubPortInUse, 'The service on port 3210 could not be verified as Antigravity Wallpaper Hub.');
                 assert.doesNotMatch(serialized, /[\u4e00-\u9fff]/);
             } else if (localeMode === 'zh-CN') {
                 assert.ok(preload.includes('"short":"壁纸"'), 'zh-CN preload must include short 壁纸 label');
@@ -721,8 +721,23 @@ async function testCli() {
     syntaxCheck(generated);
 }
 
+function testLabelAlignment() {
+    const { LAUNCHER_LABELS, launcherLocale } = require('../plugins/wallpaper-hub-launcher/labels.js');
+    const shape = value => Object.entries(value).map(([key, item]) =>
+        typeof item === 'object' ? key + '{' + shape(item) + '}' : key).sort().join(',');
+    assert.deepEqual(Object.keys(LAUNCHER_LABELS), ['zh-CN', 'zh-TW', 'en']);
+    for (const locale of ['zh-TW', 'en']) {
+        assert.equal(shape(LAUNCHER_LABELS[locale]), shape(LAUNCHER_LABELS['zh-CN']), locale + ' launcher labels must match zh-CN keys');
+    }
+    assert.doesNotMatch(JSON.stringify(LAUNCHER_LABELS.en), /[㐀-鿿]/);
+    assert.doesNotMatch(JSON.stringify(LAUNCHER_LABELS['zh-TW']), /[壁纸选择库启动开关闭读端口]/, 'zh-TW labels must use Traditional characters');
+    assert.equal(launcherLocale({ allConfigs: { 'i18n-zh': { locale: 'zh-TW' } } }), 'zh-TW');
+    assert.equal(launcherLocale({ allConfigs: {} }), 'en');
+}
+
 try {
     fs.mkdirSync(distDir);
+    testLabelAlignment();
     testInjection();
     testRendererPositioning();
     await testMainProcess();

@@ -21,6 +21,9 @@
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 顶栏「窗口」（`Window` / `視窗`）右侧同高「壁纸 / 桌布 / Wallpaper」胶囊按钮 + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
 | `wallpaper_hub_server.js` | 本地选壁纸服务（`127.0.0.1:3210`）：以用户私有身份密钥验证启动，并校验 Host、Origin 与 CSP。通过私有请求委托安装器在锁内更新用户状态 |
+| `hub_i18n.js` / `hub_i18n.css` | 壁纸选择库三语词典（`zh-CN` / `zh-TW` / `en`）、语言推导（手动选择 > 安装记录 `uiLocale` > 浏览器 > 英文）与顶栏 `简 / 繁 / EN` 切换器；`npm run test:hub-i18n` 拦截未登记的中文字面量 |
+| `plugins/wallpaper-hub-launcher/labels.js` | 客户端入口按钮、菜单与错误提示的三语文案表 |
+| `core/cli_help.js` | `localization_engine.js --help` 三语帮助（`--lang` / `--tw` / `--only-skin` / 系统语言） |
 | `prepare_hd_wallpaper.py` / `extract_scene_pkg.py` | 场景壁纸 `scene.pkg` LZ4 解包、`preview_hd.jpg` 多图层合成、嵌入 `.tex` MP4 提取与跳过黑场的视频封面抽帧 |
 | `harness_compat.json` / `tools/check_harness_update.mjs` / `tools/audit_harness_compat.mjs` | 14 项主进程钩子锚点清单、只读版本更新检测与三模式沙箱（`default-i18n` / `wallpaper-full` / `skin-only`）兼容审计 |
 | `tools/agcdp.js` / `tools/check-wallpaper.js` | CDP 调试工具（2.34+ 需带 `--remote-debugging-port=9222` 启动客户端）与壳层透明/壁纸状态自检脚本 |
@@ -62,6 +65,7 @@ npm run audit:harness
 
 # 全套本地回归验证（test:security 使用独立的临时回环端口）
 npm run test:dicts
+npm run test:hub-i18n
 npm run test:plugin
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
@@ -96,6 +100,7 @@ node tools/agcdp.js shot now.png
 11. **UI 定位与样式改动必须实机截图验真**：VM DOM 桩通过不能证明真实 Electron 窗口渲染正确（如冷启动水合超 `6.2s` 或 `data-testid` 变更）；若沙箱终端直接截图报 `The handle is invalid`，通过 `Win32_Process.Create` 在交互桌面会话调用截图脚本并视觉核对实际像素位置。
 12. **禁止对输入舱/浮层覆写使用 `@layer`，且 `> .bg-card` 须排除浮层**：未分层 `!important` 永远压过 `@layer !important`；2.34+ 的 `/` 与 `@` 命令菜单（`<div role="listbox" data-mention-menu class="... bg-card">`）会经 `portalAnchorRef` 直接挂载为 `#antigravity.agentSidePanelInputBox` 的直接子元素，历史 `> .bg-card` 规则必须加 `:not([role="listbox"]):not([data-mention-menu]):not([data-chat-mention-menu])` 防透明劫持。
 13. **忽略 Lexical 空锚点 `#typeahead-menu:empty`**：输入 `/` 或 `@` 时 `LexicalTypeaheadMenuPlugin` 会在 `document.body` 挂载空 `<div id="typeahead-menu" role="listbox">`（由编辑器 `aria-controls` 指向）；浮层 CSS 与运行时 `isOpenLayer()` 必须要求 `:not(:empty)` / 非空内容，避免在光标下渲染多余黑块。
+14. **禁止向 `<html>` 逐帧写自定义属性或注册光学巡航变量为 `@property`**：见 [docs/COMPOSER_BEAM_PERF.md](docs/COMPOSER_BEAM_PERF.md)；`--ob-lx` / `--ob-ly` / `--ob-sparkle-phase` 必须保留 `.ob-optical-vessel > :not(.ob-optical-vessel)` 子元素重置，防止打开斜杠菜单等大子树时每帧整树重算。
 
 ---
 

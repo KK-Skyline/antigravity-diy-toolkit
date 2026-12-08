@@ -970,6 +970,17 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-winter-scope
 .ob-optical-vessel {
   border: 1px solid var(--ob-hairline);
 }
+/* Re-seed the per-frame orbit variables on vessel children so each write stops there instead of restyling the whole subtree (e.g. an open slash menu); @property is avoided because typed writes churn the GC. */
+/* 在容器子元素上重置每帧巡航变量，让写入止步于此，而不是整棵子树（如打开的“/”菜单）重算；不用 @property，因为类型化写入会加重 GC。 */
+.ob-optical-vessel > :not(.ob-optical-vessel) {
+  --ob-lx: initial;
+  --ob-ly: initial;
+  --ob-sparkle-phase: initial;
+}
+.ob-optical-vessel:not([data-ob-primary]) {
+  --ob-lx: 35%;
+  --ob-ly: 0%;
+}
 .ob-optical-vessel::before,
 .ob-optical-vessel::after {
   content: "";

@@ -4,51 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const registerWallpaperHub = require('./main');
 const mountLauncher = require('./renderer');
-
-function labels(ctx) {
-    const locale = ctx.allConfigs?.['i18n-zh']?.locale;
-    if (locale === 'zh-TW') {
-        return {
-            title: 'Antigravity 桌布選擇庫',
-            menu: '桌布選擇庫...',
-            short: '桌布',
-            open: '開啟桌布選擇庫',
-            failure: '無法開啟桌布選擇庫。',
-            messages: {
-                hubScriptMissing: '未找到桌布選擇庫腳本，請重新執行安裝程式。',
-                hubReadFailed: '無法讀取桌布選擇庫檔案，請檢查工具包的存取權限。',
-                hubStartTimeout: '桌布選擇庫啟動逾時，請檢查連接埠 3210 後重試。',
-                hubStartFailed: '無法啟動桌布選擇庫，請檢查 Node.js 與工具包後重試。',
-                hubPortInUse: '連接埠 3210 的服務未能確認為本工具的桌布選擇庫。',
-                hubOpenFailed: '無法開啟桌布選擇庫，請重試。'
-            }
-        };
-    }
-    if (locale === 'zh-CN') {
-        return {
-            title: 'Antigravity 壁纸选择库',
-            menu: '壁纸选择库...',
-            short: '壁纸',
-            open: '打开壁纸选择库',
-            failure: '无法打开壁纸选择库。',
-            messages: {
-                hubScriptMissing: '未找到壁纸选择库脚本，请重新运行安装器。',
-                hubReadFailed: '无法读取壁纸选择库文件，请检查工具包的访问权限。',
-                hubStartTimeout: '壁纸选择库启动超时，请检查端口 3210 后重试。',
-                hubStartFailed: '无法启动壁纸选择库，请检查 Node.js 和工具包后重试。',
-                hubPortInUse: '端口 3210 的服务未能确认为本工具的壁纸选择库。',
-                hubOpenFailed: '无法打开壁纸选择库，请重试。'
-            }
-        };
-    }
-    return {
-        title: 'Antigravity Wallpaper Hub',
-        menu: 'Wallpaper Hub...',
-        short: 'Wallpaper',
-        open: 'Open Wallpaper Hub',
-        failure: 'Could not open Wallpaper Hub.'
-    };
-}
+const { labels } = require('./labels');
 
 function addMenuItem(menu, MenuItem, label) {
     const file = menu.items.find(item => {
@@ -100,7 +56,7 @@ module.exports = {
         const config = {
             openMode: ctx.pluginConfig.openMode,
             title: loc.title,
-            ...(loc.messages ? { messages: loc.messages } : {})
+            messages: loc.messages
         };
         const sessionFile = path.join(ctx.rootDir, 'core', 'hub_session.js');
         fs.copyFileSync(sessionFile, path.join(ctx.distDir, 'agWallpaperHubSession.js'));

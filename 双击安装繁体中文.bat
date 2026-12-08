@@ -1,33 +1,34 @@
+@chcp 65001 >nul
 @echo off
-title Antigravity - Install Traditional Chinese
+title Antigravity 繁體中文化安裝工具
 
 echo.
-echo ��ѡ�����Ͻ�Ʒ����ʾ��ʽ:
-echo [1] ����Ӣ�� Antigravity
-echo [2] ����ʾƷ������
-echo [3] ��ʾ��������Ʒ����
+echo 請選擇左上角品牌顯示方式：
+echo [1] 顯示英文 Antigravity（推薦）
+echo [2] 不顯示品牌名稱
+echo [3] 顯示繁體中文品牌名
 set "CHOICE_VAL=1"
-set /p "CHOICE_VAL=������ѡ�� [1/2/3] (ֱ�Ӱ� Enter Ĭ��Ϊ 1): "
+set /p "CHOICE_VAL=請輸入選項 [1/2/3]（直接按 Enter 預設為 1）："
 set "BRAND_ARG=--brand-title english"
 if "%CHOICE_VAL%"=="2" set "BRAND_ARG=--brand-title hidden"
 if "%CHOICE_VAL%"=="3" set "BRAND_ARG=--brand-title translated"
 
 echo.
-echo [1/2] ����ע�뷱�����ĺ���...
+echo [1/2] 正在安裝繁體中文化...
 cd /d "%~dp0"
 node localization_engine.js --tw %BRAND_ARG% %*
 
 if %errorlevel% neq 0 (
     echo.
-    echo ����: ����ע��ʧ��, ��ȷ���Ƿ��Ѱ�װ Node.js��
+    echo 錯誤：中文化安裝失敗，請確認已安裝 Node.js，並先完全結束 Antigravity（或加上 --close-app）。
     pause
     exit /b 1
 )
 
 echo.
-echo [2/2] ���!
+echo [2/2] 完成！
 echo.
-echo ��ʾ: �������ĺ����ѳɹ�����
+echo 提示：繁體中文化已成功安裝。
 echo.
-echo ��ͼ���� 5 ����Զ��ر�...
+echo 視窗將在 5 秒後自動關閉...
 timeout /t 5
