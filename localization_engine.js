@@ -12,6 +12,13 @@ if (cliHelp.wantsCliHelp(process.argv.slice(2))) {
     process.exit(0);
 }
 
+// --lang only picks the --help output language, never the installed UI language; say so instead of ignoring it.
+// --lang 只选择 --help 的输出语言，不会改变安装界面语言；明确提示，而不是静默忽略。
+if (process.argv.slice(2).some(arg => arg === '--lang' || arg.startsWith('--lang='))) {
+    console.log('[提示] --lang 仅用于 --help 的帮助输出语言，不会切换安装界面语言；切换界面语言请用 --tw 或 --only-skin。');
+    console.log('[hint] --lang only picks the --help output language; use --tw or --only-skin for the installed UI language.');
+}
+
 // --tw 參數：使用繁體中文字典 (dicts_tw/)，否則使用預設簡體字典 (dicts/)
 const USE_TW = process.argv.includes('--tw');
 // --theme-blue / --dark-blue 參數：啟用 Antigravity 官方質感科技藍黑皮膚 (Obsidian Blue)

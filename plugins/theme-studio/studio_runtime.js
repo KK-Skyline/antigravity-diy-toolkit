@@ -144,7 +144,16 @@ function createObsidianOptics(win, doc, configuration) {
     }
 
     function onMove(event) {
-        if (!configuration().active || event.target?.closest?.(excluded)) return;
+        const target = event.target;
+        if (!configuration().active || target?.closest?.(excluded)) return;
+        // A shadow-DOM hit retargets to the host, so closest() alone cannot see an excluded inner editor.
+        // composedPath() allocates, so it is only paid when the hit target actually is a shadow host.
+        // 命中 Shadow DOM 时事件目标会被重定向到宿主，仅靠 closest() 看不到内部的排除区；
+        // composedPath() 会产生分配，因此只在真正命中 Shadow Host 时才调用。
+        if (target?.shadowRoot && typeof event.composedPath === 'function') {
+            const path = event.composedPath();
+            for (const node of path) if (node?.closest?.(excluded)) return;
+        }
         pointer = { x: event.clientX, y: event.clientY, time: win.performance.now() };
         queueOptics();
     }
@@ -202,7 +211,13 @@ function createObsidianOptics(win, doc, configuration) {
         const changes = new Map();
         const layers = new Set();
         let bodyObserver, scopeObserver, layerObserver, editorObserver;
+        // Declared before unmark() so the optics cache can be invalidated without depending on declaration order.
+        // 先于 unmark() 声明，反标记时才能安全地作废 optics 缓存，不再依赖声明顺序。
+        let optics = null;
         let scope, composer, editor, observedEditor, telemetry, panel, trigger;
+        // Attributes that can hide an already-open layer; hover relighting never uses them.
+        // 能让已打开浮层隐藏的属性；悬停高亮不会使用这些属性。
+        const LAYER_VISIBILITY_ATTRS = new Set(['hidden', 'style', 'data-state', 'aria-hidden']);
         let snapshots = null;
         let expiry = 0;
         let keyboardTrigger = false;
@@ -245,7 +260,7 @@ function createObsidianOptics(win, doc, configuration) {
             return visible(node) && hasLayerContent(node) && !node.closest('[data-ob-owned]') && !node.matches('[role="dialog"][aria-modal="true"]');
         }
 
-        const optics = createObsidianOptics(window, document, () => ({
+        optics = createObsidianOptics(window, document, () => ({
             active: enabled,
             brightness: 1,
             vessels: () => {
@@ -638,7 +653,16 @@ function createObsidianOptics(win, doc, configuration) {
                 }
             }
             if (!composer) return;
-            const candidates = nativeLayers().filter(node => !layers.has(node) && matchesTrigger(node) &&
+            const natives = qa(COMPOSER_LAYER);
+            // A caret anchor holding only whitespace text nodes does not satisfy CSS :empty, so the runtime marks it
+            // explicitly and the stylesheet can drop the fake opaque panel for those anchors too.
+            // 仅含空白文本的锚点不满足 CSS :empty，由运行时显式标记，样式表才能一并去掉这些锚点的空实色面板。
+            for (const node of natives) {
+                const empty = !hasLayerContent(node);
+                if (empty && !node.hasAttribute('data-ob-layer-empty')) node.setAttribute('data-ob-layer-empty', '1');
+                else if (!empty && node.hasAttribute('data-ob-layer-empty')) node.removeAttribute('data-ob-layer-empty');
+            }
+            const candidates = natives.filter(node => isOpenLayer(node) && !layers.has(node) && matchesTrigger(node) &&
                 !node.parentElement?.closest('[data-ob-composer-layer]'));
             const linked = candidates.filter(node => composer.contains(node) || (scope?.contains(node) && node !== composer) || connectedTo(node, trigger));
             const roots = (linked.length ? linked : candidates).filter((node, _, group) =>
@@ -713,7 +737,7 @@ function createObsidianOptics(win, doc, configuration) {
                     mark(composer, 'ob-optical-vessel');
                     mark(composer, 'data-ob-primary');
                     scopeObserver?.observe(scope, { childList: true, subtree: true, attributes: true,
-                        attributeFilter: ['data-state', 'aria-hidden', 'hidden', 'aria-label', 'aria-disabled', 'disabled'] });
+                        attributeFilter: ['data-state', 'aria-hidden', 'hidden', 'style', 'aria-label', 'aria-disabled', 'disabled'] });
                 }
             }
             if (!composer) return;
@@ -845,10 +869,19 @@ function createObsidianOptics(win, doc, configuration) {
                     if (!records?.length) { queue(); return; }
                     const relevant = records.some(record => {
                         const target = record.target;
+                        if (target?.nodeType === 1 && target.closest?.('[data-ob-owned]')) return false;
                         const layer = target?.nodeType === 1
                             ? target.closest?.('[data-ob-composer-layer]')
                             : target?.parentElement?.closest?.('[data-ob-composer-layer]');
-                        return !layer || target === layer;
+                        if (!layer) return true;
+                        // Hover relighting inside an open layer must not rescan the document; only a visibility switch can
+                        // hide a layer that is still marked open. A layer's own style writes are ignored while it stays
+                        // visible, so the inline --ob-enter-y never feeds back into a rescan loop.
+                        // 层内悬停高亮不得触发全文档重扫；只有可见性开关能让仍带打开标记的浮层隐藏。
+                        // 浮层可见时忽略它自身的 style 写入，inline --ob-enter-y 才不会回灌成重扫循环。
+                        if (record.type !== 'attributes') return false;
+                        if (record.attributeName === 'style') return target !== layer || !visible(layer);
+                        return target === layer || LAYER_VISIBILITY_ATTRS.has(record.attributeName);
                     });
                     if (relevant) queue();
                 });

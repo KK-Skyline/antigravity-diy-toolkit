@@ -338,7 +338,16 @@ function createObsidianOptics(win, doc, configuration) {
     }
 
     function onMove(event) {
-        if (!configuration().active || event.target?.closest?.(excluded)) return;
+        const target = event.target;
+        if (!configuration().active || target?.closest?.(excluded)) return;
+        // A shadow-DOM hit retargets to the host, so closest() alone cannot see an excluded inner editor.
+        // composedPath() allocates, so it is only paid when the hit target actually is a shadow host.
+        // 命中 Shadow DOM 时事件目标会被重定向到宿主，仅靠 closest() 看不到内部的排除区；
+        // composedPath() 会产生分配，因此只在真正命中 Shadow Host 时才调用。
+        if (target?.shadowRoot && typeof event.composedPath === 'function') {
+            const path = event.composedPath();
+            for (const node of path) if (node?.closest?.(excluded)) return;
+        }
         pointer = { x: event.clientX, y: event.clientY, time: win.performance.now() };
         queueOptics();
     }

@@ -109,12 +109,16 @@ for (const [label, sheet] of [['theme-acrylic.css', acrylicCss], ['studio.css', 
 for (const sel of ['[data-select-popup]', '[data-hover-card-popup]', '[role="listbox"][data-mention-menu]', '[data-chat-mention-menu]']) {
     assert.ok(floatingRuleHeader.includes(sel), `Floating opaque rule missing selector: ${sel}`);
 }
+assert.match(css, /@media \(prefers-reduced-transparency: reduce\)[\s\S]*?\[data-chat-mention-menu\]:not\(:empty\)[\s\S]*?\[data-ob-composer-layer\]:not\(:empty\)/, 'prefers-reduced-transparency must cover the role-less composer popups');
+assert.match(css, /@media \(prefers-contrast: more\)[\s\S]*?\[data-select-popup\]:not\(:empty\)[\s\S]*?\[data-ob-composer-layer\]:not\(:empty\)/, 'prefers-contrast must cover the role-less composer popups');
 assert.match(css, /\[id="antigravity\.agentSidePanelInputBox"\]\s*>\s*\[role="listbox"\]\[data-mention-menu\],\s*\[role="listbox"\]\[data-mention-menu\],\s*\[data-chat-mention-menu\][\s\S]*?background:\s*#11131A\s*!important;[\s\S]*?opacity:\s*1\s*!important;/, 'Section 9 opaque #11131A rule must directly style [role="listbox"][data-mention-menu] and [data-chat-mention-menu]');
 
 // Regression: empty Lexical typeahead caret anchors (#typeahead-menu / [role="listbox"]:empty) must stay transparent & unstyled
 for (const [label, sheet] of [['theme-acrylic.css', acrylicCss], ['studio.css', css]]) {
     assert.ok(sheet.includes('[role="listbox"]:not(:empty)'), `${label} must guard [role="listbox"] with :not(:empty)`);
     assert.match(sheet, /(?:#typeahead-menu:empty|:is\(#typeahead-menu[^)]*\):empty)[\s\S]*?background:\s*transparent\s*!important;[\s\S]*?border:\s*0\s*!important;[\s\S]*?box-shadow:\s*none\s*!important;/, `${label} must reset #typeahead-menu:empty to transparent with no border or shadow`);
+    assert.match(sheet, /\[data-ob-layer-empty="1"\]\s*\{[\s\S]*?background:\s*transparent\s*!important;[\s\S]*?pointer-events:\s*none\s*!important;/, `${label} must reset whitespace-only layer anchors through data-ob-layer-empty`);
+    assert.match(sheet, /\[data-ob-layer-empty="1"\]::before[\s\S]*?content:\s*none\s*!important;/, `${label} must hide pseudo elements on whitespace-only layer anchors`);
 }
 
 // 3. Validate studio_runtime.js inside a minimal vm DOM stub
@@ -538,6 +542,58 @@ for (const stop of [
     assert.equal(secWrites, 3, 'missing --ob-lx inline property must bypass cache skip and rewrite inline vars');
 }
 
+// Verify the pointermove hot path stays allocation-free for plain hits while still honouring shadow-DOM excluded regions
+{
+    const frames = new Map();
+    let seq = 0;
+    let now = 0;
+    const win = {
+        matchMedia: () => ({ matches: false }),
+        performance: { now: () => now },
+        requestAnimationFrame(fn) { frames.set(++seq, fn); return seq; },
+        cancelAnimationFrame(id) { frames.delete(id); },
+        addEventListener(type, fn) { if (type === 'pointermove') win.move = fn; }
+    };
+    const doc = { hidden: false, addEventListener() {} };
+    const vessel = {
+        isConnected: true, closest: () => null, getClientRects: () => [{}],
+        getBoundingClientRect: () => ({ left: 0, top: 900, width: 400, height: 90 }),
+        hasAttribute: () => false,
+        style: { setProperty() {}, getPropertyValue: () => '' }
+    };
+    const engine = vm.runInNewContext(shared(runtimeSrc) + '\ncreateObsidianOptics;')(
+        win, doc, () => ({ active: true, brightness: 1, vessels: () => [vessel] })
+    );
+    const drain = (time) => {
+        now = time;
+        const cbs = [...frames.values()];
+        frames.clear();
+        for (const cb of cbs) cb(time);
+    };
+    engine.refresh();
+    drain(0);
+    assert.equal(frames.size, 0, 'A settled secondary-only vessel stops the orbit loop');
+
+    win.move({ clientX: 10, clientY: 10, target: { closest: () => null } });
+    assert.equal(frames.size, 1, 'A plain pointer hit must still be recorded and queue one optics frame');
+    drain(16);
+
+    const excludedHit = { closest: (sel) => (sel.includes('.monaco-editor') ? excludedHit : null) };
+    const shadowHost = { shadowRoot: {}, closest: () => null };
+    let composedCalls = 0;
+    win.move({ clientX: 5, clientY: 5, target: shadowHost, composedPath: () => { composedCalls++; return [excludedHit, shadowHost]; } });
+    assert.equal(composedCalls, 1, 'A shadow-host hit must resolve composedPath() exactly once');
+    assert.equal(frames.size, 0, 'A shadow-DOM hit inside an excluded inner editor must not queue an optics frame');
+
+    win.move({ clientX: 6, clientY: 6, target: shadowHost, composedPath: () => [{ closest: () => null }, shadowHost] });
+    assert.equal(frames.size, 1, 'A shadow-host hit outside every excluded region must still be recorded');
+    drain(32);
+
+    // The plain hit above never paid for composedPath(); only shadow hosts reach that branch.
+    win.move({ clientX: 12, clientY: 12, target: { closest: () => null } });
+    assert.equal(frames.size, 1, 'Plain hits keep the zero-allocation fast path');
+}
+
 // 4. Validate resident [data-ob-primary] orbit, zero dummy telemetry, voice-mode isolation, and winter snow overlay
 {
     const makeEl = (tag, init = {}) => {
@@ -939,6 +995,7 @@ for (const stop of [
                             node.getAttribute('role') !== 'listbox' && !node.hasAttribute('data-mention-menu');
                     }
                     if (p === '[contenteditable="true"]') return node.getAttribute('contenteditable') === 'true';
+                    if (p === '[data-testid="model-picker"]') return node.getAttribute('data-testid') === 'model-picker';
                     if (p === '[role="listbox"]' || p === '[role="listbox"][data-mention-menu]') {
                         return node.getAttribute('role') === 'listbox' && (p === '[role="listbox"]' || node.hasAttribute('data-mention-menu'));
                     }
@@ -966,7 +1023,9 @@ for (const stop of [
     });
     const pCard = makePopupEl('div', { classes: ['surface-composer-card'] });
     const pEditor = makePopupEl('div', { attrs: { contenteditable: 'true', 'aria-controls': 'typeahead-menu' } });
+    const pModel = makePopupEl('div', { attrs: { 'data-testid': 'model-picker' } });
     pCard.appendChild(pEditor);
+    pCard.appendChild(pModel);
     // Insert slashMenu BEFORE pCard inside scope to prove it never steals data-ob-primary
     pScope.appendChild(slashMenu);
     pScope.appendChild(pCard);
@@ -982,9 +1041,17 @@ for (const stop of [
         return [];
     };
     popDom.sandbox.window.getComputedStyle = () => ({ position: 'absolute' });
-    popDom.sandbox.window.performance = { now: () => 16 };
+    let popNow = 16;
+    popDom.sandbox.window.performance = { now: () => popNow };
     popDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++popSeq; popRaf.set(id, cb); return id; };
     popDom.sandbox.window.cancelAnimationFrame = (id) => { popRaf.delete(id); };
+    const popObservers = [];
+    class FakePopObserver {
+        constructor(cb) { this.cb = cb; this.target = null; popObservers.push(this); }
+        observe(target) { this.target = target; }
+        disconnect() { this.target = null; }
+    }
+    popDom.sandbox.MutationObserver = FakePopObserver;
 
     vm.runInNewContext(runtimeSrc, popDom.sandbox);
     popDom.sandbox.module.exports({});
@@ -1003,6 +1070,7 @@ for (const stop of [
 
     // Verify open [data-ob-composer-layer] is NOT written per-frame on mouse shake, and inner hover mutations do not trigger scope rescan
     const slashOption = slashMenu.children[0];
+    slashOption.nodeType = 1;
     slashOption.closest = (sel) => (sel.includes('[data-ob-composer-layer]') ? slashMenu : null);
     let qsaCount = 0;
     const origQsa = popDom.sandbox.document.querySelectorAll;
@@ -1022,6 +1090,102 @@ for (const stop of [
     assert.notEqual(pCard.style.getPropertyValue('--ob-lx'), cardLxBefore,
         '[data-ob-primary] must keep orbiting smoothly while open popup is hovered');
     assert.equal(qsaCount, 0, 'Mouse shake inside popup must not trigger querySelectorAll rescans');
+
+    const flushPop = (time = 64) => {
+        let guard = 0;
+        while (popRaf.size && guard++ < 20) {
+            const cbs = [...popRaf.values()];
+            popRaf.clear();
+            for (const cb of cbs) cb(time);
+        }
+    };
+    const queuePopSync = (time = 64) => {
+        for (const fn of (popDom.docListeners.click || [])) fn({ target: pEditor });
+        flushPop(time);
+    };
+    popDom.sandbox.document.querySelectorAll = (sel) => { qsaCount++; return origQsa(sel); };
+
+    // L3: hover relight inside an open layer must never rescan; an inner visibility switch must re-evaluate
+    const scopeObs = popObservers.find(observer => observer.target === pScope);
+    assert.ok(scopeObs, 'scopeObserver must observe the composer scope');
+    const mutation = (attributeName, target) => ({ type: 'attributes', attributeName, target });
+    let rafCalls = 0;
+    const countRaf = popDom.sandbox.window.requestAnimationFrame;
+    popDom.sandbox.window.requestAnimationFrame = (cb) => { rafCalls += 1; return countRaf(cb); };
+    flushPop(64);
+    rafCalls = 0;
+    qsaCount = 0;
+    scopeObs.cb([mutation('class', slashOption)]);
+    scopeObs.cb([mutation('aria-selected', slashOption)]);
+    scopeObs.cb([{ type: 'childList', target: slashOption, addedNodes: [], removedNodes: [] }]);
+    assert.equal(rafCalls, 0, 'Hover relight or child swap inside an open layer must not queue a document-wide rescan');
+    assert.equal(qsaCount, 0, 'Hover relight inside an open layer must not run querySelectorAll');
+    scopeObs.cb([mutation('style', slashOption)]);
+    assert.equal(rafCalls, 1, 'An inner style switch must re-evaluate layer visibility');
+    flushPop(48);
+    assert.ok(qsaCount > 0, 'Re-evaluation after an inner visibility switch must re-query composer layers');
+    popDom.sandbox.document.querySelectorAll = origQsa;
+    const ownedOverlay = makePopupEl('div', { attrs: { 'data-ob-owned': '' } });
+    ownedOverlay.nodeType = 1;
+    ownedOverlay.closest = (sel) => (sel.includes('[data-ob-owned]') ? ownedOverlay : null);
+    rafCalls = 0;
+    scopeObs.cb([mutation('style', ownedOverlay)]);
+    assert.equal(rafCalls, 0, 'Runtime-owned overlay style writes must never feed back into a rescan loop');
+    scopeObs.cb([mutation('hidden', slashOption)]);
+    assert.equal(rafCalls, 1, 'An inner hidden switch must re-evaluate layer visibility');
+    flushPop(64);
+
+    // A layer's own style write must not feed back while it stays visible, but hiding through its own style must be honoured
+    const selfLayer = makePopupEl('div', { attrs: { 'data-ob-composer-layer': 'option' } });
+    selfLayer.nodeType = 1;
+    selfLayer.closest = (sel) => (sel.includes('[data-ob-composer-layer]') ? selfLayer : null);
+    rafCalls = 0;
+    scopeObs.cb([mutation('style', selfLayer)]);
+    assert.equal(rafCalls, 0, 'A visible layer writing its own inline style must never queue a rescan');
+    const selfLayerRects = selfLayer.getClientRects;
+    selfLayer.getClientRects = () => [];
+    scopeObs.cb([mutation('style', selfLayer)]);
+    assert.equal(rafCalls, 1, 'A layer hidden through its own inline style must be re-evaluated');
+    selfLayer.getClientRects = selfLayerRects;
+    flushPop(64);
+
+    // L5: whitespace-only anchors get an explicit marker so the stylesheet can drop the fake opaque panel
+    assert.equal(emptyTypeaheadAnchor.getAttribute('data-ob-layer-empty'), '1',
+        'A content-less #typeahead-menu anchor must be tagged data-ob-layer-empty="1"');
+    emptyTypeaheadAnchor.textContent = '\n   ';
+    queuePopSync();
+    assert.equal(emptyTypeaheadAnchor.getAttribute('data-ob-layer-empty'), '1',
+        'Whitespace-only #typeahead-menu must keep the empty marker (CSS :empty does not match it)');
+    emptyTypeaheadAnchor.appendChild(makePopupEl('div', { attrs: { role: 'option' }, textContent: '/plan' }));
+    queuePopSync();
+    assert.equal(emptyTypeaheadAnchor.hasAttribute('data-ob-layer-empty'), false,
+        'The empty marker must be removed once the anchor gains content');
+
+    // O1: optics is declared before unmark(), and unmark() invalidates the optics cache through forget()
+    assert.ok(runtimeSrc.indexOf('let optics = null') > -1 &&
+        runtimeSrc.indexOf('let optics = null') < runtimeSrc.indexOf('function unmark('),
+        'optics must be declared before unmark() so the cache hook never depends on declaration order');
+    assert.match(runtimeSrc, /optics\?\.forget\?\.\(node\)/, 'unmark() must invalidate the optics cache');
+    assert.equal(pModel.getAttribute('data-ob-composer-control'), 'model',
+        'Model picker must be tracked as a secondary optical vessel');
+    popNow = 1000;
+    for (const fn of (popDom.winListeners.pointermove || [])) fn({ clientX: 180, clientY: 310, target: pModel });
+    for (let step = 0; step < 8; step++) { popNow += 16; flushPop(popNow); }
+    const followedLx = pModel.style.getPropertyValue('--ob-lx');
+    assert.ok(followedLx && followedLx !== '182.00px',
+        'A pointer-following secondary vessel must deviate from the static 35% baseline');
+    pModel.getClientRects = () => [];
+    queuePopSync();
+    assert.equal(pModel.style.getPropertyValue('--ob-lx'), '', 'unmark() must clear the inline optical variables');
+    pModel.getClientRects = () => [{}];
+    popNow = 5000;
+    queuePopSync(popNow);
+    flushPop(popNow);
+    assert.equal(pModel.style.getPropertyValue('--ob-lx'), '182.00px',
+        'unmark() -> optics.forget() must drop the cached location so a re-tracked vessel restarts from the static baseline');
+    assert.equal(pModel.style.getPropertyValue('--ob-ly'), '0.00px');
+    assert.match(pModel.style.getPropertyValue('--ob-sparkle-phase'), /deg$/,
+        'A re-tracked vessel must rewrite all three inline optical variables');
 }
 
 // 5. Validate index.js patchMain(ctx) and getPreloadRuntime(ctx)

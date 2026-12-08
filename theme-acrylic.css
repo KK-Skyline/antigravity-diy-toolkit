@@ -383,6 +383,25 @@ body[data-agy-theme] .quick-input-widget.surface-glass {
   display: none !important;
 }
 
+/* Whitespace-only anchors do not match :empty, so the runtime tags them with data-ob-layer-empty instead. */
+/* 仅含空白文本的锚点不满足 :empty，改用运行时写入的 data-ob-layer-empty 标记兜底。 */
+[data-ob-layer-empty="1"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  animation: none !important;
+  pointer-events: none !important;
+}
+
+[data-ob-layer-empty="1"]::before,
+[data-ob-layer-empty="1"]::after {
+  content: none !important;
+  display: none !important;
+}
+
 /* ==================================================================
    设置面板、模态弹窗与实色抽屉：保持实色，彻底避免透字
    （旧版用 [class*="backdrop"]，会误伤 Antigravity 自己的 backdrop-blur-* 元素）
