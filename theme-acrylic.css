@@ -288,7 +288,7 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
   padding: 0 !important;
   border-radius: 0 !important;
 }
-[id="antigravity.agentSidePanelInputBox"] > .bg-card,
+[id="antigravity.agentSidePanelInputBox"] > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [id="antigravity.agentSidePanelInputBox"] > .surface-composer-card,
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card,
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card,
@@ -301,7 +301,7 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
   border-top-color: var(--ag-glass-edge-top) !important;
   box-shadow: var(--ag-shadow) !important;
 }
-[id="antigravity.agentSidePanelInputBox"] > .bg-card,
+[id="antigravity.agentSidePanelInputBox"] > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [id="antigravity.agentSidePanelInputBox"] > .surface-composer-card {
   border-radius: var(--ag-r-lg) !important;
   transition: box-shadow .3s ease, background .3s ease, border-color .3s ease !important;
@@ -310,7 +310,7 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
 [data-testid="running-items-panel"].grid-rows-\[1fr\] { margin-bottom: 8px; }
 [data-testid="running-items-panel"] > div { border-radius: var(--ag-r-md) !important; }
 /* 聚焦：不是蓝色描边环，而是整体提亮 + 下方一团强调色光晕 */
-[id="antigravity.agentSidePanelInputBox"]:focus-within > .bg-card,
+[id="antigravity.agentSidePanelInputBox"]:focus-within > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [id="antigravity.agentSidePanelInputBox"]:focus-within > .surface-composer-card,
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card,
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card {
@@ -346,6 +346,8 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
    浮层：下拉菜单 / 列表 / 提示 / 快捷命令面板 —— 背后是任意内容，需要接近实色
    ================================================================== */
 [role="menu"], [role="listbox"], [role="tooltip"],
+[role="listbox"][data-mention-menu], [data-chat-mention-menu], [data-testid="chat-mention-menu"],
+[data-select-popup], [data-hover-card-popup],
 body[data-agy-theme] .agy-fastpick.surface-glass,
 body[data-agy-theme] .quick-input-widget.surface-glass {
   background: var(--ag-popover) !important;

@@ -151,7 +151,7 @@ function createObsidianOptics(win, doc, configuration) {
 /* END SHARED OBSIDIAN OPTICS */
 
     const COMPOSER_INPUT = '[id="antigravity.agentSidePanelInputBox"], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"])';
-    const COMPOSER_CARD = ':scope > .surface-composer-card, :scope > .bg-card';
+    const COMPOSER_CARD = ':scope > .surface-composer-card, :scope > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu])';
     const COMPOSER_EDITOR = 'textarea, [contenteditable="true"]';
     const COMPOSER_CONTROLS = {
         attachment: '[data-testid="add-attachment-button"], [data-testid="attachment-button"], button[aria-label="Add attachment"], button[aria-label="添加附件"]',
@@ -161,11 +161,12 @@ function createObsidianOptics(win, doc, configuration) {
         send: '[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"]',
         stop: '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="停止生成"]'
     };
-    const COMPOSER_COMMAND = '[cmdk-root], .lexical-typeahead-menu, [data-testid="slash-command-menu"], [data-testid="mention-menu"]';
+    const COMPOSER_COMMAND = '[cmdk-root], .lexical-typeahead-menu, [data-testid="slash-command-menu"], [data-testid="mention-menu"], [role="listbox"][data-mention-menu], [data-chat-mention-menu], [data-testid="chat-mention-menu"]';
     const COMPOSER_LAYER = [
         '[role="menu"]', '[role="listbox"]', '[role="dialog"]', '[data-radix-popper-content-wrapper] > *',
         '[data-radix-menu-content]', '[data-radix-select-content]', '[data-radix-popover-content]',
         '[cmdk-root]', '.lexical-typeahead-menu', '[data-testid="slash-command-menu"]', '[data-testid="mention-menu"]',
+        '[role="listbox"][data-mention-menu]', '[data-chat-mention-menu]', '[data-testid="chat-mention-menu"]', '[data-select-popup]',
         '[data-testid="model-dropdown"]', '[data-testid="attachment-menu"]', '[data-testid="permission-mode-menu"]'
     ].join(', ');
     const COMPOSER_EXCLUDED = '.monaco-editor, .cm-editor, .terminal, .xterm, pre, code, [data-browser-hole], webview';
@@ -583,11 +584,11 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         function matchesTrigger(node) {
-            if (composer?.contains(node)) return true;
+            if (composer?.contains(node) || (scope?.contains(node) && node !== composer)) return true;
             if (!trigger?.isConnected || !composer?.contains(trigger)) return false;
             if (connectedTo(node, trigger)) return true;
             if (performance.now() > expiry || snapshots?.has(node) || node.getAttribute('role') === 'dialog') return false;
-            const menu = node.matches('[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper] > *, [data-radix-menu-content], [data-radix-select-content], [data-radix-popover-content]');
+            const menu = node.matches('[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper] > *, [data-radix-menu-content], [data-radix-select-content], [data-radix-popover-content], [data-select-popup]');
             const typeahead = node.matches(COMPOSER_COMMAND);
             return keyboardTrigger ? typeahead || (menu && trigger === editor) : menu;
         }
@@ -609,7 +610,7 @@ function createObsidianOptics(win, doc, configuration) {
             if (!composer) return;
             const candidates = nativeLayers().filter(node => !layers.has(node) && matchesTrigger(node) &&
                 !node.parentElement?.closest('[data-ob-composer-layer]'));
-            const linked = candidates.filter(node => composer.contains(node) || connectedTo(node, trigger));
+            const linked = candidates.filter(node => composer.contains(node) || (scope?.contains(node) && node !== composer) || connectedTo(node, trigger));
             const roots = (linked.length ? linked : candidates).filter((node, _, group) =>
                 !group.some(parent => parent !== node && parent.contains(node)));
             // A new unlinked portal can be attributed only when it is the sole candidate.
@@ -868,7 +869,7 @@ function createObsidianOptics(win, doc, configuration) {
                 return;
             }
             if (!composer?.contains(event.target) || event.isComposing) return;
-            if (event.target === editor && (event.key === '/' || event.key === '@')) trackInteraction(editor, true);
+            if (isEditorEvent(event) && (event.key === '/' || event.key === '@')) trackInteraction(editor, true);
             else if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
                 const node = event.target?.closest?.('button, [role="button"], [role="combobox"]');
                 if (node && node !== telemetry) trackInteraction(node);
