@@ -30,3 +30,8 @@ node tools/audit_harness_compat.mjs --cdp --json
 - **严禁**新增第三方 npm 依赖或改动 `package-lock.json`；所有代码须兼容 Node `>=22.12.0`。
 - **严禁**在任何公开 PR、Issue 或日志摘要中泄露本机绝对路径（`C:\Users\`、`/Users/`、`/home/`、`AppData`、`Temp`）、系统用户名、主机名、个人 `wallpaper_config.json`、`plugins.config.json`、`last_good_wallpaper.json` 或未经人工审阅的 `untranslatedCandidates`。
 - 如需维护者全自动发 PR、强模型 Code Review 与双平台 CI 自动合入流程，见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
+
+## 3. 提交前护栏（零依赖原生 Git hook）
+- `npm run hooks:install` 一次性把 `core.hooksPath` 指向 `.githooks`（只写本地 `.git/config`，不入库）。
+- `.githooks/pre-commit` 在每次提交时读取**暂存区 blob**（不读工作树）：拦截禁止入库的路径与高置信度凭据、校验 `.bat`（UTF-8 / 无 BOM / CRLF / 首行 `@chcp 65001 >nul`）、对 `.js`/`.mjs` 跑 `node --check`，并按改动路径触发对应回归门禁。
+- 改动护栏本身后跑 `npm run test:pre-commit`；应急跳过门禁用 `PRE_COMMIT_SKIP_TESTS=1 git commit ...`（会打印醒目警告，别把它当常规做法）。

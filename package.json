@@ -14,6 +14,8 @@
     "test:adapt": "node tools/adapt_2_34_regression.mjs",
     "test:asar": "node asar_transaction_regression.mjs",
     "test:security": "node security_regression.js",
+    "test:pre-commit": "node tools/pre_commit_guard_regression.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
     "test:desktop-wallpaper-privacy": "node --test tools/desktop_wallpaper_privacy_regression.mjs",
     "test:workshop-privacy": "node --test tools/workshop_privacy_regression.mjs && python -B tools/workshop_privacy_regression.py"
   },
