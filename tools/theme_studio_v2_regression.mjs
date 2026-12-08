@@ -276,12 +276,25 @@ const fakeCard = {
 };
 const rootStylesBeforeMove = JSON.stringify([...dom.styles]);
 for (const fn of (dom.winListeners.pointermove || [])) {
-    fn({ clientX: 95, clientY: 322, target: { closest: () => fakeCard } });
+    fn({ clientX: 95, clientY: 322, target: { closest: (sel) => (sel === '[data-ob-primary]' ? null : fakeCard) } });
 }
 assert.equal(fakeCardStyles.get('--ag-lx'), '55px');
 assert.equal(fakeCardStyles.get('--ag-ly'), '22px');
 assert.equal(JSON.stringify([...dom.styles]), rootStylesBeforeMove,
     'pointermove must never write inline styles on <html>: a root custom property restyles the whole document every frame and stalls the composer orbit');
+// A fresh stub is required: its synchronous rAF leaves the glow frame id set, so a second move on the same instance never schedules.
+// 必须用新桩：同步 rAF 会让反光帧 id 保持非零，同一实例上的第二次移动不会再调度。
+const composerGlowDom = createDomStub();
+vm.runInNewContext(runtimeSrc, composerGlowDom.sandbox);
+composerGlowDom.sandbox.module.exports({ showSwitcher: true });
+fakeCardStyles.clear();
+for (const fn of (composerGlowDom.winListeners.pointermove || [])) {
+    // The pointer is inside a composer that sits in a card ancestor.
+    // 指针位于输入舱内，而输入舱包在一个 card 祖先里。
+    fn({ clientX: 120, clientY: 340, target: { closest: (sel) => (sel === '[data-ob-primary]' ? {} : fakeCard) } });
+}
+assert.equal(fakeCardStyles.size, 0,
+    'pointermove inside [data-ob-primary] must not write --ag-lx/--ag-ly on an ancestor card: it would restyle the composer subtree every frame');
 
 // Default sfxTheme === 'off' must NOT instantiate AudioContext
 assert.equal(api.getState().sfxTheme, 'off');
@@ -407,6 +420,13 @@ assert.equal(edges.size, 4);
 assert.ok(roundedCorner);
 assert.deepEqual(previous, start, 'One full orbit returns to the start without a jump');
 assert.match(optics.values.get('--ob-sparkle-phase'), /deg$/);
+// Every per-frame variable must be re-seeded on vessel children, or each write restyles the whole subtree (an open slash menu stalls the orbit).
+// 每个逐帧变量都必须在容器子元素上重置，否则每次写入都会让整棵子树重算（打开“/”菜单时光条卡顿）。
+const childReset = shared(css).match(/\.ob-optical-vessel > :not\(\.ob-optical-vessel\) \{([^}]*)\}/)?.[1] || '';
+for (const property of optics.values.keys()) {
+    assert.match(childReset, new RegExp(property + ':\\s*initial;'), property + ' must be reset on optical vessel children');
+    assert.doesNotMatch(css, new RegExp('@property\\s+' + property + '\\b'), property + ' must stay unregistered: typed per-frame writes churn the GC');
+}
 
 for (const stop of [
     () => { optics.doc.hidden = true; },
