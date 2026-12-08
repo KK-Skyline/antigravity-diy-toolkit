@@ -1339,6 +1339,11 @@ function createObsidianOptics(win, doc, configuration) {
             if (glowTargetEl && typeof glowTargetEl.closest === 'function' && glowTargetEl.closest(GLOW_FORBIDDEN_SEL)) {
                 glowTargetEl = null;
             }
+            // Pointer inside the composer must not drive an ancestor card's glow: those inherited variables would restyle the composer subtree every frame.
+            // 指针在输入舱内时不驱动外层 card 的反光：这些可继承变量会让输入舱子树每帧重算样式。
+            if (rawTarget && typeof rawTarget.closest === 'function' && rawTarget.closest('[data-ob-primary]')) {
+                glowTargetEl = null;
+            }
             if (!glowRafId && typeof window.requestAnimationFrame === 'function') {
                 glowRafId = window.requestAnimationFrame(() => {
                     glowRafId = 0;
