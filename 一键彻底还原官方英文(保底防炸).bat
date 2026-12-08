@@ -1,5 +1,5 @@
+@chcp 65001 >nul
 @echo off
-chcp 65001 >nul
 title Antigravity 官方备份验证与恢复
 
 rem 默认要求先手动关闭客户端；可显式传入 --close-app 和 --install-dir。
