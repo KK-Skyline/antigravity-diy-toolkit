@@ -75,6 +75,7 @@ function createObsidianOptics(win, doc, configuration) {
     const excluded = '.monaco-editor, .cm-editor, .terminal, .xterm, pre, code, [data-browser-hole], webview';
     const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
     const locations = new WeakMap();
+    const lastWritten = new WeakMap();
     const orbitDuration = 8000;
     let orbitStart = null;
     let pointer = null;
@@ -91,13 +92,20 @@ function createObsidianOptics(win, doc, configuration) {
         opticsFrame = null;
         const { active, brightness, vessels } = configuration();
         if (!active || brightness <= 0 || doc.hidden || reduced.matches) return;
-        let primaryVisible = false;
-        let settling = false;
+        // Phase 1: batch all DOM geometry reads before any style writes to avoid mid-frame layout thrashing.
+        // 第一阶段：在写入任何样式前批量读取几何尺寸，避免同帧内读写交错触发强制重排。
+        const snapshots = [];
         for (const vessel of vessels()) {
             if (!vessel.isConnected || !vessel.getClientRects().length || vessel.closest(excluded)) continue;
             const { left, top, width, height } = vessel.getBoundingClientRect();
             if (!width || !height) continue;
-            const primary = vessel.hasAttribute('data-ob-primary');
+            snapshots.push({ vessel, left, top, width, height, primary: vessel.hasAttribute('data-ob-primary') });
+        }
+        // Phase 2: compute coordinates and skip redundant CSSOM writes when values are unchanged.
+        // 第二阶段：计算坐标并跳过未变化的 CSSOM 写入。
+        let primaryVisible = false;
+        let settling = false;
+        for (const { vessel, left, top, width, height, primary } of snapshots) {
             let current;
             if (primary) {
                 orbitStart ??= now;
@@ -119,16 +127,22 @@ function createObsidianOptics(win, doc, configuration) {
                 }
                 locations.set(vessel, current);
             }
-            vessel.style.setProperty('--ob-lx', current.x.toFixed(2) + 'px');
-            vessel.style.setProperty('--ob-ly', current.y.toFixed(2) + 'px');
-            vessel.style.setProperty('--ob-sparkle-phase', ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg');
+            const lx = current.x.toFixed(2) + 'px';
+            const ly = current.y.toFixed(2) + 'px';
+            const phase = ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg';
+            const prev = lastWritten.get(vessel);
+            if (!prev || prev.lx !== lx || prev.ly !== ly || prev.phase !== phase) {
+                vessel.style.setProperty('--ob-lx', lx);
+                vessel.style.setProperty('--ob-ly', ly);
+                vessel.style.setProperty('--ob-sparkle-phase', phase);
+                lastWritten.set(vessel, { lx, ly, phase });
+            }
         }
         if (primaryVisible || settling) queueOptics();
     }
 
     function onMove(event) {
-        const path = event.composedPath?.() || [event.target];
-        if (!configuration().active || path.some(node => node?.closest?.(excluded))) return;
+        if (!configuration().active || event.target?.closest?.(excluded)) return;
         pointer = { x: event.clientX, y: event.clientY, time: win.performance.now() };
         queueOptics();
     }
@@ -228,12 +242,11 @@ function createObsidianOptics(win, doc, configuration) {
             brightness: 1,
             vessels: () => {
                 const allowSecondary = Boolean(settings().cursorGlow);
-                const list = [...changes.keys()].filter(node =>
+                return [...changes.keys()].filter(node =>
                     node.classList.contains('ob-optical-vessel') &&
+                    !node.hasAttribute('data-ob-composer-layer') &&
                     (node.hasAttribute('data-ob-primary') || allowSecondary)
                 );
-                if (panel && !panel.hidden && allowSecondary) list.push(panel);
-                return list;
             }
         }));
 
@@ -820,7 +833,17 @@ function createObsidianOptics(win, doc, configuration) {
                         !node.matches('[data-ob-owned]')))) queue();
                 });
                 bodyObserver.observe(document.body, { childList: true });
-                scopeObserver = new MutationObserver(queue);
+                scopeObserver = new MutationObserver(records => {
+                    if (!records?.length) { queue(); return; }
+                    const relevant = records.some(record => {
+                        const target = record.target;
+                        const layer = target?.nodeType === 1
+                            ? target.closest?.('[data-ob-composer-layer]')
+                            : target?.parentElement?.closest?.('[data-ob-composer-layer]');
+                        return !layer || target === layer;
+                    });
+                    if (relevant) queue();
+                });
                 layerObserver = new MutationObserver(queue);
                 editorObserver = new MutationObserver(() => {
                     if (enabled && editor?.isConnected) {
@@ -1387,30 +1410,32 @@ function createObsidianOptics(win, doc, configuration) {
         // 单帧节流指针追踪：直接计算目标组件局部坐标 (--ag-lx / --ag-ly)，避免祖先 backdrop-filter 或 transform 导致 fixed 背景坐标偏移。
         const GLOW_TARGET_SEL = '[data-testid="sidebar-navigation-items"] button, [data-testid="conversation-row-sidebar"], .agy-sidebar-row, .settings-card, .plugin-card, [data-testid*="card"]';
         const GLOW_FORBIDDEN_SEL = '.monaco-editor, .cm-editor, .terminal, .xterm, pre, code, [data-browser-hole], webview';
+        const GLOW_COMPOSER_SEL = '[data-ob-primary], [data-ob-composer-layer], [data-hover-card-popup], [data-select-popup]';
         let glowRafId = 0;
         let glowLastX = -999;
         let glowLastY = -999;
-        let glowTargetEl = null;
+        let glowLastTarget = null;
         window.addEventListener('pointermove', (e) => {
             if (!state.cursorGlow || document.hidden) return;
             if (document.documentElement && document.documentElement.getAttribute('data-ag-window-inactive') === 'true') return;
             glowLastX = e.clientX;
             glowLastY = e.clientY;
-            const rawTarget = e.target;
-            glowTargetEl = (rawTarget && typeof rawTarget.closest === 'function')
-                ? rawTarget.closest(GLOW_TARGET_SEL)
-                : null;
-            if (glowTargetEl && typeof glowTargetEl.closest === 'function' && glowTargetEl.closest(GLOW_FORBIDDEN_SEL)) {
-                glowTargetEl = null;
-            }
-            // Pointer inside the composer must not drive an ancestor card's glow: those inherited variables would restyle the composer subtree every frame.
-            // 指针在输入舱内时不驱动外层 card 的反光：这些可继承变量会让输入舱子树每帧重算样式。
-            if (rawTarget && typeof rawTarget.closest === 'function' && rawTarget.closest('[data-ob-primary]')) {
-                glowTargetEl = null;
-            }
+            glowLastTarget = e.target;
             if (!glowRafId && typeof window.requestAnimationFrame === 'function') {
                 glowRafId = window.requestAnimationFrame(() => {
                     glowRafId = 0;
+                    const rawTarget = glowLastTarget;
+                    let glowTargetEl = (rawTarget && typeof rawTarget.closest === 'function')
+                        ? rawTarget.closest(GLOW_TARGET_SEL)
+                        : null;
+                    if (glowTargetEl && typeof glowTargetEl.closest === 'function' && glowTargetEl.closest(GLOW_FORBIDDEN_SEL)) {
+                        glowTargetEl = null;
+                    }
+                    // Pointer inside the composer or its popups must not drive an ancestor card's glow: inherited variables restyle the subtree every frame.
+                    // 指针在输入舱或其浮层内时不驱动外层 card 的反光：可继承变量会让子树每帧重算样式。
+                    if (rawTarget && typeof rawTarget.closest === 'function' && rawTarget.closest(GLOW_COMPOSER_SEL)) {
+                        glowTargetEl = null;
+                    }
                     // Never write pointer variables on <html>: an inherited custom property there restyles the whole document every frame and stalls the composer orbit.
                     // 不要把指针变量写到 <html>：根节点上的可继承自定义属性会让整棵文档每帧重算样式，拖慢输入舱巡航光条。
                     if (glowTargetEl && glowTargetEl.style && typeof glowTargetEl.getBoundingClientRect === 'function') {

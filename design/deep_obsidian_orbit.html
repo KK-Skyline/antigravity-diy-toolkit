@@ -47,6 +47,7 @@
   position: absolute;
   border-radius: inherit;
   pointer-events: none;
+  transform: translateZ(0);
   opacity: clamp(0, calc(var(--ob-prism-opacity, 0.92) * var(--ob-prism-level, 1)), 1);
   transition: opacity 240ms ease;
 }
@@ -268,6 +269,7 @@ function createObsidianOptics(win, doc, configuration) {
     const excluded = '.monaco-editor, .cm-editor, .terminal, .xterm, pre, code, [data-browser-hole], webview';
     const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
     const locations = new WeakMap();
+    const lastWritten = new WeakMap();
     const orbitDuration = 8000;
     let orbitStart = null;
     let pointer = null;
@@ -284,13 +286,20 @@ function createObsidianOptics(win, doc, configuration) {
         opticsFrame = null;
         const { active, brightness, vessels } = configuration();
         if (!active || brightness <= 0 || doc.hidden || reduced.matches) return;
-        let primaryVisible = false;
-        let settling = false;
+        // Phase 1: batch all DOM geometry reads before any style writes to avoid mid-frame layout thrashing.
+        // 第一阶段：在写入任何样式前批量读取几何尺寸，避免同帧内读写交错触发强制重排。
+        const snapshots = [];
         for (const vessel of vessels()) {
             if (!vessel.isConnected || !vessel.getClientRects().length || vessel.closest(excluded)) continue;
             const { left, top, width, height } = vessel.getBoundingClientRect();
             if (!width || !height) continue;
-            const primary = vessel.hasAttribute('data-ob-primary');
+            snapshots.push({ vessel, left, top, width, height, primary: vessel.hasAttribute('data-ob-primary') });
+        }
+        // Phase 2: compute coordinates and skip redundant CSSOM writes when values are unchanged.
+        // 第二阶段：计算坐标并跳过未变化的 CSSOM 写入。
+        let primaryVisible = false;
+        let settling = false;
+        for (const { vessel, left, top, width, height, primary } of snapshots) {
             let current;
             if (primary) {
                 orbitStart ??= now;
@@ -312,16 +321,22 @@ function createObsidianOptics(win, doc, configuration) {
                 }
                 locations.set(vessel, current);
             }
-            vessel.style.setProperty('--ob-lx', current.x.toFixed(2) + 'px');
-            vessel.style.setProperty('--ob-ly', current.y.toFixed(2) + 'px');
-            vessel.style.setProperty('--ob-sparkle-phase', ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg');
+            const lx = current.x.toFixed(2) + 'px';
+            const ly = current.y.toFixed(2) + 'px';
+            const phase = ((current.x * 0.35 + current.y * 0.2) % 360).toFixed(2) + 'deg';
+            const prev = lastWritten.get(vessel);
+            if (!prev || prev.lx !== lx || prev.ly !== ly || prev.phase !== phase) {
+                vessel.style.setProperty('--ob-lx', lx);
+                vessel.style.setProperty('--ob-ly', ly);
+                vessel.style.setProperty('--ob-sparkle-phase', phase);
+                lastWritten.set(vessel, { lx, ly, phase });
+            }
         }
         if (primaryVisible || settling) queueOptics();
     }
 
     function onMove(event) {
-        const path = event.composedPath?.() || [event.target];
-        if (!configuration().active || path.some(node => node?.closest?.(excluded))) return;
+        if (!configuration().active || event.target?.closest?.(excluded)) return;
         pointer = { x: event.clientX, y: event.clientY, time: win.performance.now() };
         queueOptics();
     }

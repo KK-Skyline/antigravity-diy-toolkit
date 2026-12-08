@@ -298,7 +298,7 @@ const fakeCard = {
 };
 const rootStylesBeforeMove = JSON.stringify([...dom.styles]);
 for (const fn of (dom.winListeners.pointermove || [])) {
-    fn({ clientX: 95, clientY: 322, target: { closest: (sel) => (sel === '[data-ob-primary]' ? null : fakeCard) } });
+    fn({ clientX: 95, clientY: 322, target: { closest: (sel) => (sel.includes('data-ob-') ? null : fakeCard) } });
 }
 assert.equal(fakeCardStyles.get('--ag-lx'), '55px');
 assert.equal(fakeCardStyles.get('--ag-ly'), '22px');
@@ -313,10 +313,20 @@ fakeCardStyles.clear();
 for (const fn of (composerGlowDom.winListeners.pointermove || [])) {
     // The pointer is inside a composer that sits in a card ancestor.
     // 指针位于输入舱内，而输入舱包在一个 card 祖先里。
-    fn({ clientX: 120, clientY: 340, target: { closest: (sel) => (sel === '[data-ob-primary]' ? {} : fakeCard) } });
+    fn({ clientX: 120, clientY: 340, target: { closest: (sel) => (sel.includes('[data-ob-primary]') ? {} : fakeCard) } });
 }
 assert.equal(fakeCardStyles.size, 0,
     'pointermove inside [data-ob-primary] must not write --ag-lx/--ag-ly on an ancestor card: it would restyle the composer subtree every frame');
+
+const layerGlowDom = createDomStub();
+vm.runInNewContext(runtimeSrc, layerGlowDom.sandbox);
+layerGlowDom.sandbox.module.exports({ showSwitcher: true });
+fakeCardStyles.clear();
+for (const fn of (layerGlowDom.winListeners.pointermove || [])) {
+    fn({ clientX: 150, clientY: 360, target: { closest: (sel) => (sel.includes('[data-ob-composer-layer]') ? {} : fakeCard) } });
+}
+assert.equal(fakeCardStyles.size, 0,
+    'pointermove inside [data-ob-composer-layer] or hover/select popups must not drive ancestor card glow');
 
 // Default sfxTheme === 'off' must NOT instantiate AudioContext
 assert.equal(api.getState().sfxTheme, 'off');
@@ -465,6 +475,53 @@ for (const stop of [
     optics.configuration.active = true;
     optics.engine.refresh();
     assert.equal(optics.frames.size, 1);
+}
+
+// Verify strict read-before-write batching (zero layout thrashing) and skip of redundant writes on settled secondary vessels
+{
+    const ops = [];
+    const frames2 = new Map();
+    let seq2 = 0;
+    let now2 = 0;
+    let secWrites = 0;
+    const win2 = {
+        matchMedia: () => ({ matches: false }),
+        performance: { now: () => now2 },
+        requestAnimationFrame(fn) { frames2.set(++seq2, fn); return seq2; },
+        cancelAnimationFrame(id) { frames2.delete(id); },
+        addEventListener() {}
+    };
+    const doc2 = { hidden: false, addEventListener() {} };
+    const primaryV = {
+        isConnected: true, closest: () => null, getClientRects: () => [{}],
+        getBoundingClientRect: () => { ops.push('read'); return { left: 0, top: 0, width: 400, height: 90 }; },
+        hasAttribute: k => k === 'data-ob-primary',
+        style: { setProperty: () => { ops.push('write'); } }
+    };
+    const secV = {
+        isConnected: true, closest: () => null, getClientRects: () => [{}],
+        getBoundingClientRect: () => { ops.push('read'); return { left: 20, top: 20, width: 120, height: 28 }; },
+        hasAttribute: () => false,
+        style: { setProperty: () => { ops.push('write'); secWrites++; } }
+    };
+    const eng2 = vm.runInNewContext(shared(runtimeSrc) + '\ncreateObsidianOptics;')(
+        win2, doc2, () => ({ active: true, brightness: 1, vessels: () => [primaryV, secV] })
+    );
+    eng2.refresh();
+    const runFrame = (ms) => {
+        now2 = ms;
+        const cbs = [...frames2.values()];
+        frames2.clear();
+        for (const cb of cbs) cb(ms);
+    };
+    runFrame(16);
+    const firstWriteIdx = ops.indexOf('write');
+    assert.ok(firstWriteIdx > 0 && ops.slice(firstWriteIdx).every(op => op !== 'read'),
+        'updateOptics must read all vessel rects before any style.setProperty write (zero layout thrashing)');
+    assert.equal(secWrites, 3, 'Settled secondary vessel should write once on initial paint');
+    secWrites = 0;
+    runFrame(32);
+    assert.equal(secWrites, 0, 'Settled secondary vessel must skip redundant CSSOM writes on subsequent frames');
 }
 
 // 4. Validate resident [data-ob-primary] orbit, zero dummy telemetry, voice-mode isolation, and winter snow overlay
@@ -911,12 +968,17 @@ for (const stop of [
         return [];
     };
     popDom.sandbox.window.getComputedStyle = () => ({ position: 'absolute' });
+    popDom.sandbox.window.performance = { now: () => 16 };
     popDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++popSeq; popRaf.set(id, cb); return id; };
     popDom.sandbox.window.cancelAnimationFrame = (id) => { popRaf.delete(id); };
 
     vm.runInNewContext(runtimeSrc, popDom.sandbox);
     popDom.sandbox.module.exports({});
-    for (const cb of [...popRaf.values()]) cb(16);
+    {
+        const initCbs = [...popRaf.values()];
+        popRaf.clear();
+        for (const cb of initCbs) cb(16);
+    }
 
     assert.equal(pCard.hasAttribute('data-ob-primary'), true, 'Composer card must still receive data-ob-primary');
     assert.equal(slashMenu.hasAttribute('data-ob-primary'), false, 'Portaled [role="listbox"][data-mention-menu] must NEVER receive data-ob-primary');
@@ -924,6 +986,28 @@ for (const stop of [
     assert.equal(slashMenu.classList.contains('ob-optical-vessel'), true, 'Portaled slash/mention popup must receive ob-optical-vessel');
     assert.equal(emptyTypeaheadAnchor.hasAttribute('data-ob-composer-layer'), false, 'Empty #typeahead-menu anchor must NEVER receive data-ob-composer-layer');
     assert.equal(emptyTypeaheadAnchor.classList.contains('ob-optical-vessel'), false, 'Empty #typeahead-menu anchor must NEVER receive ob-optical-vessel');
+
+    // Verify open [data-ob-composer-layer] is NOT written per-frame on mouse shake, and inner hover mutations do not trigger scope rescan
+    const slashOption = slashMenu.children[0];
+    slashOption.closest = (sel) => (sel.includes('[data-ob-composer-layer]') ? slashMenu : null);
+    let qsaCount = 0;
+    const origQsa = popDom.sandbox.document.querySelectorAll;
+    popDom.sandbox.document.querySelectorAll = (sel) => { qsaCount++; return origQsa(sel); };
+
+    const slashLxBefore = slashMenu.style.getPropertyValue('--ob-lx');
+    const cardLxBefore = pCard.style.getPropertyValue('--ob-lx');
+    for (const fn of (popDom.winListeners.pointermove || [])) {
+        fn({ clientX: 180, clientY: 310, target: slashOption });
+    }
+    for (const cb of [...popRaf.values()]) {
+        popRaf.delete([...popRaf.keys()][0]);
+        cb(32);
+    }
+    assert.equal(slashMenu.style.getPropertyValue('--ob-lx'), slashLxBefore,
+        'Open [data-ob-composer-layer] must NOT be written per-frame by updateOptics when mouse shakes inside it');
+    assert.notEqual(pCard.style.getPropertyValue('--ob-lx'), cardLxBefore,
+        '[data-ob-primary] must keep orbiting smoothly while open popup is hovered');
+    assert.equal(qsaCount, 0, 'Mouse shake inside popup must not trigger querySelectorAll rescans');
 }
 
 // 5. Validate index.js patchMain(ctx) and getPreloadRuntime(ctx)

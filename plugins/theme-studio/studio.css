@@ -987,6 +987,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-winter-scope
   position: absolute;
   border-radius: inherit;
   pointer-events: none;
+  transform: translateZ(0);
   opacity: clamp(0, calc(var(--ob-prism-opacity, 0.92) * var(--ob-prism-level, 1)), 1);
   transition: opacity 240ms ease;
 }
