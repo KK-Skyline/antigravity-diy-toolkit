@@ -345,9 +345,9 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
 /* ==================================================================
    浮层：下拉菜单 / 列表 / 提示 / 快捷命令面板 —— 背后是任意内容，需要接近实色
    ================================================================== */
-[role="menu"], [role="listbox"], [role="tooltip"],
-[role="listbox"][data-mention-menu], [data-chat-mention-menu], [data-testid="chat-mention-menu"],
-[data-select-popup], [data-hover-card-popup],
+[role="menu"]:not(:empty), [role="listbox"]:not(:empty), [role="tooltip"]:not(:empty),
+[role="listbox"][data-mention-menu]:not(:empty), [data-chat-mention-menu]:not(:empty), [data-testid="chat-mention-menu"]:not(:empty),
+[data-select-popup]:not(:empty), [data-hover-card-popup]:not(:empty),
 body[data-agy-theme] .agy-fastpick.surface-glass,
 body[data-agy-theme] .quick-input-widget.surface-glass {
   background: var(--ag-popover) !important;
@@ -356,6 +356,18 @@ body[data-agy-theme] .quick-input-widget.surface-glass {
   border: 1px solid var(--ag-glass-edge) !important;
   border-radius: var(--ag-r-md) !important;
   box-shadow: var(--ag-shadow) !important;
+}
+#typeahead-menu:empty,
+[role="listbox"]:empty,
+[role="menu"]:empty,
+[role="tooltip"]:empty {
+  background: transparent !important;
+  background-color: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
 }
 
 /* ==================================================================

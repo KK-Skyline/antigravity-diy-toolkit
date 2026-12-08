@@ -498,20 +498,20 @@ html[data-ag-style="prism-clay"] :is(button:not(:disabled):not([data-testid="voi
 
 /* ---------- 2. 100% Opaque Floating Surfaces & Materialize Enter/Exit ---------- */
 html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
-  [role="dialog"],
-  [data-radix-dialog-content],
+  [role="dialog"]:not(:empty),
+  [data-radix-dialog-content]:not(:empty),
   .settings-modal-container,
   .agy-dialog,
   .surface-opaque,
-  [role="menu"],
-  [role="listbox"],
-  [role="listbox"][data-mention-menu],
-  [data-chat-mention-menu],
-  [data-testid="chat-mention-menu"],
-  [data-select-popup],
-  [data-hover-card-popup],
-  [role="tooltip"],
-  [data-radix-popper-content-wrapper] > *,
+  [role="menu"]:not(:empty),
+  [role="listbox"]:not(:empty),
+  [role="listbox"][data-mention-menu]:not(:empty),
+  [data-chat-mention-menu]:not(:empty),
+  [data-testid="chat-mention-menu"]:not(:empty),
+  [data-select-popup]:not(:empty),
+  [data-hover-card-popup]:not(:empty),
+  [role="tooltip"]:not(:empty),
+  [data-radix-popper-content-wrapper] > *:not(:empty),
   [data-radix-menu-content],
   [data-radix-select-content],
   [data-radix-popover-content],
@@ -537,20 +537,20 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
               transform var(--ag-dur-enter) var(--ag-ease-spring) !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
-  [role="dialog"],
-  [data-radix-dialog-content],
+  [role="dialog"]:not(:empty),
+  [data-radix-dialog-content]:not(:empty),
   .settings-modal-container,
   .agy-dialog,
   .surface-opaque,
-  [role="menu"],
-  [role="listbox"],
-  [role="listbox"][data-mention-menu],
-  [data-chat-mention-menu],
-  [data-testid="chat-mention-menu"],
-  [data-select-popup],
-  [data-hover-card-popup],
-  [role="tooltip"],
-  [data-radix-popper-content-wrapper] > *,
+  [role="menu"]:not(:empty),
+  [role="listbox"]:not(:empty),
+  [role="listbox"][data-mention-menu]:not(:empty),
+  [data-chat-mention-menu]:not(:empty),
+  [data-testid="chat-mention-menu"]:not(:empty),
+  [data-select-popup]:not(:empty),
+  [data-hover-card-popup]:not(:empty),
+  [role="tooltip"]:not(:empty),
+  [data-radix-popper-content-wrapper] > *:not(:empty),
   [data-radix-menu-content],
   [data-radix-select-content],
   [data-radix-popover-content],
@@ -709,9 +709,9 @@ html[data-ag-window-inactive="true"] .ag-live-dot {
 @media (prefers-reduced-transparency: reduce) {
   html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
     .bg-sidebar,
-    [role="dialog"],
-    [role="menu"],
-    [role="listbox"],
+    [role="dialog"]:not(:empty),
+    [role="menu"]:not(:empty),
+    [role="listbox"]:not(:empty),
     .surface-composer-card,
     .md-sticky-message-bleed [data-testid="lifted-context-menu-trigger"]
   ) {
@@ -724,9 +724,9 @@ html[data-ag-window-inactive="true"] .ag-live-dot {
 @media (prefers-contrast: more) {
   html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
     .bg-sidebar,
-    [role="dialog"],
-    [role="menu"],
-    [role="listbox"],
+    [role="dialog"]:not(:empty),
+    [role="menu"]:not(:empty),
+    [role="listbox"]:not(:empty),
     .surface-composer-card
   ) {
     background: var(--ag-surface) !important;
@@ -1110,7 +1110,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-composer-con
   color: #dbeafe !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-layer-static] { position: relative; }
-html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]) {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]):not(:empty) {
   --ob-prism-opacity: .32;
   --ob-lx: 35%;
   --ob-ly: 0%;
@@ -1127,7 +1127,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-com
   animation: ob-pop-in 200ms var(--ob-ease-out) both !important;
   transform-origin: var(--radix-popper-transform-origin, bottom left) !important;
 }
-html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu])[data-ob-composer-layer-from="bottom"] {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]):not(:empty)[data-ob-composer-layer-from="bottom"] {
   transform-origin: var(--radix-popper-transform-origin, top left) !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-composer-layer].ob-optical-vessel::before { inset: 0 !important; }
@@ -1208,9 +1208,24 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-telemetry] s
   html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-telemetry] [data-ob-telemetry-detail] { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]) { animation: none !important; }
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]):not(:empty) { animation: none !important; }
   html[data-ag-style]:not([data-ag-style="native-baseline"]) :is([data-ob-composer-control="send"], [data-testid="send-button"][data-ob-composer-control="send"]) { transition: none !important; }
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-cursor-glow="off"] :is([data-ob-composer-control="model"], [data-ob-composer-layer], .ob-composer-panel) {
   --ob-prism-level: 0;
+}
+html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(#typeahead-menu, [role="listbox"], [role="menu"], [role="tooltip"]):empty {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: none !important;
+  pointer-events: none !important;
+}
+html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(#typeahead-menu, [role="listbox"], [role="menu"], [role="tooltip"]):empty::before,
+html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(#typeahead-menu, [role="listbox"], [role="menu"], [role="tooltip"]):empty::after {
+  content: none !important;
+  display: none !important;
 }

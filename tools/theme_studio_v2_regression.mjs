@@ -111,6 +111,12 @@ for (const sel of ['[data-select-popup]', '[data-hover-card-popup]', '[role="lis
 }
 assert.match(css, /\[id="antigravity\.agentSidePanelInputBox"\]\s*>\s*\[role="listbox"\]\[data-mention-menu\],\s*\[role="listbox"\]\[data-mention-menu\],\s*\[data-chat-mention-menu\][\s\S]*?background:\s*#11131A\s*!important;[\s\S]*?opacity:\s*1\s*!important;/, 'Section 9 opaque #11131A rule must directly style [role="listbox"][data-mention-menu] and [data-chat-mention-menu]');
 
+// Regression: empty Lexical typeahead caret anchors (#typeahead-menu / [role="listbox"]:empty) must stay transparent & unstyled
+for (const [label, sheet] of [['theme-acrylic.css', acrylicCss], ['studio.css', css]]) {
+    assert.ok(sheet.includes('[role="listbox"]:not(:empty)'), `${label} must guard [role="listbox"] with :not(:empty)`);
+    assert.match(sheet, /(?:#typeahead-menu:empty|:is\(#typeahead-menu[^)]*\):empty)[\s\S]*?background:\s*transparent\s*!important;[\s\S]*?border:\s*0\s*!important;[\s\S]*?box-shadow:\s*none\s*!important;/, `${label} must reset #typeahead-menu:empty to transparent with no border or shadow`);
+}
+
 // 3. Validate studio_runtime.js inside a minimal vm DOM stub
 const runtimePath = path.join(PLUGIN_DIR, 'studio_runtime.js');
 checkSyntax(runtimePath);
@@ -448,6 +454,7 @@ for (const stop of [
         const el = {
             tagName: tag.toUpperCase(),
             id: init.id || '',
+            textContent: init.textContent || '',
             parentElement: null,
             children,
             clientWidth: init.clientWidth ?? 520,
@@ -770,6 +777,7 @@ for (const stop of [
         const el = {
             tagName: tag.toUpperCase(),
             id: init.id || '',
+            textContent: init.textContent || '',
             parentElement: null,
             children,
             clientWidth: 520,
@@ -857,8 +865,13 @@ for (const stop of [
 
     const pScope = makePopupEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
     const slashMenu = makePopupEl('div', { attrs: { role: 'listbox', 'data-mention-menu': '' }, classes: ['bg-card'] });
+    slashMenu.appendChild(makePopupEl('div', { attrs: { role: 'option' }, textContent: '/plan' }));
+    const emptyTypeaheadAnchor = makePopupEl('div', {
+        id: 'typeahead-menu',
+        attrs: { role: 'listbox', 'aria-label': 'Typeahead menu' }
+    });
     const pCard = makePopupEl('div', { classes: ['surface-composer-card'] });
-    const pEditor = makePopupEl('div', { attrs: { contenteditable: 'true' } });
+    const pEditor = makePopupEl('div', { attrs: { contenteditable: 'true', 'aria-controls': 'typeahead-menu' } });
     pCard.appendChild(pEditor);
     // Insert slashMenu BEFORE pCard inside scope to prove it never steals data-ob-primary
     pScope.appendChild(slashMenu);
@@ -868,9 +881,10 @@ for (const stop of [
     let popSeq = 0;
     const popDom = createDomStub();
     popDom.sandbox.document.createElement = (tag) => makePopupEl(tag);
+    popDom.sandbox.document.getElementById = (id) => (id === 'typeahead-menu' ? emptyTypeaheadAnchor : null);
     popDom.sandbox.document.querySelectorAll = (sel) => {
         if (sel.includes('agentSidePanelInputBox')) return [pScope];
-        if (sel.includes('[role="listbox"]')) return [slashMenu];
+        if (sel.includes('[role="listbox"]')) return [slashMenu, emptyTypeaheadAnchor];
         return [];
     };
     popDom.sandbox.window.getComputedStyle = () => ({ position: 'absolute' });
@@ -885,6 +899,8 @@ for (const stop of [
     assert.equal(slashMenu.hasAttribute('data-ob-primary'), false, 'Portaled [role="listbox"][data-mention-menu] must NEVER receive data-ob-primary');
     assert.equal(slashMenu.getAttribute('data-ob-composer-layer'), 'command', 'Portaled slash/mention popup in scope must be tagged data-ob-composer-layer="command"');
     assert.equal(slashMenu.classList.contains('ob-optical-vessel'), true, 'Portaled slash/mention popup must receive ob-optical-vessel');
+    assert.equal(emptyTypeaheadAnchor.hasAttribute('data-ob-composer-layer'), false, 'Empty #typeahead-menu anchor must NEVER receive data-ob-composer-layer');
+    assert.equal(emptyTypeaheadAnchor.classList.contains('ob-optical-vessel'), false, 'Empty #typeahead-menu anchor must NEVER receive ob-optical-vessel');
 }
 
 // 5. Validate index.js patchMain(ctx) and getPreloadRuntime(ctx)

@@ -210,8 +210,17 @@ function createObsidianOptics(win, doc, configuration) {
             changes.delete(node);
         }
 
+        function hasLayerContent(node) {
+            if (!node) return false;
+            const childCount = typeof node.childElementCount === 'number'
+                ? node.childElementCount
+                : (node.children ? node.children.length : 0);
+            if (childCount > 0) return true;
+            return Boolean((node.textContent || '').trim());
+        }
+
         function isOpenLayer(node) {
-            return visible(node) && !node.closest('[data-ob-owned]') && !node.matches('[role="dialog"][aria-modal="true"]');
+            return visible(node) && hasLayerContent(node) && !node.closest('[data-ob-owned]') && !node.matches('[role="dialog"][aria-modal="true"]');
         }
 
         const optics = createObsidianOptics(window, document, () => ({
@@ -633,7 +642,7 @@ function createObsidianOptics(win, doc, configuration) {
                 if (eligible(node)) watch.add(node);
             }
             for (const node of watch) {
-                layerObserver?.observe(node, { attributes: true, attributeFilter: ['data-state', 'aria-hidden', 'hidden'] });
+                layerObserver?.observe(node, { childList: true, attributes: true, attributeFilter: ['data-state', 'aria-hidden', 'hidden'] });
             }
         }
 
