@@ -6,7 +6,7 @@
 
 ## 0. 三十秒速读
 
-1. 全部工作在分支 **`claude/hub-i18n`**（4 个提交，见第 1 节），**还没合进 `main`，也没推送**。
+1. 全部工作在分支 **`claude/hub-i18n`**（提交见第 1 节），**还没合进 `main`，也没推送**。
 2. 用户的客户端**正在用这个分支的代码**：上一次注入是在这个分支的 worktree 里执行的，客户端「壁纸」按钮会从那里拉起选择库。合并进 `main` 并从 `main` 重注入之前，**不要删除这个 worktree**。
 3. Codex 的性能/应用分支基于更老的 `5f16bba`，且是未提交的工作区改动。它们和本分支在 `hub.js`、`wallpaper_hub_server.js`、`localization_engine.js` 三处会正面冲突，按第 5 节逐文件处理。
 4. 合并后**必须**跑 `npm run test:hub-i18n`。它会把 Codex 新写的中文文案和缺翻译的错误码逐条列出来，这是预期行为，不是测试坏了。
@@ -18,7 +18,8 @@
 | --- | --- | --- | --- |
 | `claude/hub-i18n` | `d04399a` | 第 1 期：壁纸选择库三语 + 语言切换器 | 已提交，未推送 |
 | `claude/hub-i18n` | `9743607` | 第 2 期：launcher、CLI `--help`、脚本、README 三语 | 已提交，未推送 |
-| `claude/composer-beam-stutter-396992` | `363b13c` | 输入舱光条卡顿修复 | 已提交，已合进 `claude/hub-i18n`（`844a641`） |
+| `claude/composer-beam-stutter-396992` | `363b13c` | 输入舱光条卡顿修复（鼠标移动） | 已提交，已合进 `claude/hub-i18n`（`844a641`） |
+| `claude/composer-beam-stutter-396992` | `82b9681` | 输入舱光条卡顿修复（“/”菜单、card 祖先） | 已提交，已合进 `claude/hub-i18n`（`c04cecd`） |
 | `main` | `2a6ecdb` | 本分支的基线 | 未改动 |
 | `codex/hub-preview-performance`、`codex/wallpaper-apply-integration`、`codex/first-apply` 及若干 `*-lab` 检出 | 基于 `5f16bba` | Codex 的预览提速、应用流程、首次应用 | **未提交的工作区改动**，Claude 没碰过 |
 
@@ -52,6 +53,8 @@
 - 项目说明：`CLAUDE.md`（Claude Code 专用，`@AGENTS.md` + 4 条规则）、`.claude/rules/wallpaper-hub-merge.md`（改 Hub 相关文件时自动加载的合并规则）。非 Claude 智能体当作参考约定读即可。
 
 ### 2.3 输入舱光条卡顿修复
+
+完整的根因、实机 A/B 数据和红线见 [COMPOSER_BEAM_PERF.md](COMPOSER_BEAM_PERF.md)。下面是第一次修复的摘要；第二次修复（`82b9681`）解决了打开“/”菜单时的卡顿：在光学容器的直接子元素上重置逐帧变量。实机测得每帧重算的元素从 159 个降到 18 个。
 
 - **现象**：鼠标在提示词输入框上移动时，8 秒一圈的巡航光条明显卡顿；鼠标静止或移开就恢复。
 - **根因**：`plugins/theme-studio/studio_runtime.js` 里 `cursorGlow` 的 `pointermove` rAF 每帧往 `<html>` 写 `--ag-mx` / `--ag-my`。全仓库没有任何地方读这两个变量，但根节点上的可继承自定义属性一改，整棵文档都要重算样式。
@@ -135,7 +138,7 @@
 | `localization_engine.js` | apply-integration | 以 Codex 为准。在文件头 `require` 后套回 `cli_help` 的 `--help` 提前退出；在安装记录里 `launcher:` 字段旁（Codex 版本约第 299 行）套回 `uiLocale` |
 | `plugins/wallpaper-hub-launcher/index.js` | apply-integration | 两边改的是不同段落：Codex 改运行时文件复制，Claude 改文案来源（`require('./labels')`）。两边都保留 |
 | `tools/wallpaper_hub_launcher_regression.mjs` | apply-integration | 两边都保留。英文现在有完整 `messages`，不要恢复「英文时 `messages` 为 `undefined`」的旧断言 |
-| `plugins/theme-studio/studio_runtime.js` | apply-integration（`wallpaperDetected` 生命周期） | 和光条修复不在同一段。确认合并后 `pointermove` 里没有写回 `--ag-mx` / `--ag-my`，跑 `theme_studio_v2_regression.mjs` |
+| `plugins/theme-studio/studio_runtime.js` | apply-integration（`wallpaperDetected` 生命周期） | 和光条修复不在同一段。确认合并后 `pointermove` 里没有写回 `--ag-mx` / `--ag-my`，且仍保留「指针在 `[data-ob-primary]` 内不选反光目标」的判断，跑 `theme_studio_v2_regression.mjs` |
 | `README.md` / `README_TW.md` | apply-integration（小改） | `README_TW.md` 已整篇重写，以本分支为准，再把 Codex 新增内容的意思**三语都补上**（含 `README_EN.md`） |
 | `hub.css` / `hub-tailwind.input.css` | 两个分支 | 用 Codex 的。切换器样式在 `hub_i18n.css`，不受影响。模板里出现新 Tailwind 类时重新编译 |
 | `package.json` | — | 保留 `test:hub-i18n`；Codex 新增的脚本也保留 |
@@ -175,7 +178,7 @@ node tools/audit_harness_compat.mjs --json
 ## 7. 待办（按优先级）
 
 1. **独立审查**：第 1、2 期和光条修复都还没有由未参与编写的审查者独立验证。宣布可发布前必须做。
-2. **光条修复实机确认**：已注入客户端，等用户实机确认手感。
+2. **光条修复实机确认**：“/”菜单修复已在 2.38.0 上通过 CDP 临时插入样式做过 A/B 验证（数据见 COMPOSER_BEAM_PERF.md 第 4.1 节）。整个分支还没从 `c04cecd` 重注入，重注入后等用户确认手感。
 3. **第 3 期：空状态与上手体验**（主要改 `hub.js` 和模板，最好在 Codex 合并之后做）：
    - 区分四种状态，各给下一步：会话失效、扫描失败、零壁纸（引导安装 Wallpaper Engine、订阅、刷新）、搜索无结果。
    - 「应用」拆成「应用并重启」（二次确认）和「仅保存，下次启动生效」（`autoRestart: false`，服务端已支持）。
