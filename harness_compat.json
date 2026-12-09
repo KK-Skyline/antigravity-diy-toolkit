@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "lastVerifiedVersion": "2.36.0",
-  "lastVerifiedDate": "2026-11-27",
+  "lastVerifiedVersion": "2.39.0",
+  "lastVerifiedDate": "2026-12-09",
   "changelogUrl": "https://antigravity.google/changelog",
   "hookAnchors": [
     { "id": "preload-exists", "file": "dist/preload.js", "plugin": "core", "required": true, "type": "exists" },
@@ -15,7 +15,7 @@
     { "id": "i18n-tray-create", "file": "dist/tray.js", "plugin": "i18n-zh", "required": true, "type": "regex", "pattern": "function createTray\\([^)]*\\)\\s*\\{" },
     { "id": "i18n-tray-insert", "file": "dist/tray.js", "plugin": "i18n-zh", "required": true, "type": "regex", "pattern": "function insertTrayMenuItem\\([^)]*\\)\\s*\\{" },
     { "id": "i18n-tray-context", "file": "dist/tray.js", "plugin": "i18n-zh", "required": true, "type": "substring", "pattern": "tray.setContextMenu(contextMenu);" },
-    { "id": "i18n-tray-count", "file": "dist/tray.js", "plugin": "i18n-zh", "required": true, "type": "regex", "pattern": "countItem\\.label\\s*=\\s*(?:\\([\\s\\S]*?' running'|count > 0 \\? `\\$\\{count\\} (?:个智能体运行中|個代理執行中)` : '(?:无运行中的智能体|無執行中的代理)');" },
+    { "id": "i18n-tray-count", "file": "dist/tray.js", "plugin": "i18n-zh", "required": true, "type": "regex", "pattern": "(?:countItem\\.label\\s*=\\s*(?:\\([\\s\\S]*?' running'|count > 0 \\? `\\$\\{count\\} (?:个智能体运行中|個代理執行中)` : '(?:无运行中的智能体|無執行中的代理)');|function formatRunningAgentsLabel\\([A-Za-z_$][\\w$]*\\)\\s*\\{\\s*return\\s+(?:\\([\\s\\S]*?' running'\\)|[A-Za-z_$][\\w$]* > 0 \\? `\\$\\{[A-Za-z_$][\\w$]*\\} (?:个智能体运行中|個代理執行中)` : '(?:无运行中的智能体|無執行中的代理)');\\s*\\})" },
     { "id": "i18n-updater-dialog", "file": "dist/updater.js", "plugin": "i18n-zh", "required": true, "type": "regex", "pattern": "                title: '(?:Check for Updates|检查更新|檢查更新)',\\r?\\n                message: '(?:No updates available|暂无可用更新|目前沒有可用的更新)',\\r?\\n                buttons: \\['(?:OK|确定|好)'\\]," },
     { "id": "i18n-loading-overlay", "file": "dist/loadingOverlay.js", "plugin": "i18n-zh", "required": false, "type": "exists", "note": "2.34+ SVG-only overlay skips text patch" }
   ],
@@ -37,6 +37,12 @@
       "verifiedAt": "2026-11-27",
       "status": "adapted",
       "summary": "Verified all 7 plugins, 2.36+ testid-free Window-adjacent Wallpaper Hub pill launcher, fast ASAR patcher, and 14 hook anchors on 2.36.0"
+    },
+    {
+      "version": "2.39.0",
+      "verifiedAt": "2026-12-09",
+      "status": "adapted",
+      "summary": "Adapted dist/tray.js formatRunningAgentsLabel(count) helper extraction in i18n-zh and i18n-tray-count compat anchor on 2.39.0"
     }
   ]
 }

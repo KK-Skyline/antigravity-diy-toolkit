@@ -32,7 +32,8 @@ async function createAuditFixtureAsar(dir, version, {
     localized = false,
     breakDebugConsole = false,
     breakTrayCount = false,
-    breakUpdater = false
+    breakUpdater = false,
+    trayFormatHelper = false
 } = {}) {
     const src = path.join(dir, 'src');
     fs.mkdirSync(path.join(src, 'dist', 'remote'), { recursive: true });
@@ -68,17 +69,34 @@ async function createAuditFixtureAsar(dir, version, {
     );
     fs.writeFileSync(
         path.join(src, 'dist', 'tray.js'),
-        [
-            'function createTray(actions, onClick) {',
-            '  tray.setContextMenu(contextMenu);',
-            '}',
-            'function insertTrayMenuItem(options) {}',
-            'function updateTrayAgentCount(countItem, count) {',
-            breakTrayCount
-                ? "  countItem.text = count + ' active';"
-                : "  countItem.label = (count > 0 ? `${count} agents` : 'No agents') + ' running';",
-            '}'
-        ].join('\n')
+        trayFormatHelper && !breakTrayCount
+            ? [
+                'function formatRunningAgentsLabel(count) {',
+                "    return ((count > 0 ? `${count}` : 'No') +",
+                "        ' agent' +",
+                "        (count === 1 ? '' : 's') +",
+                "        ' running');",
+                '}',
+                'function createTray(actions, onClick) {',
+                '  if (countItem) countItem.label = formatRunningAgentsLabel(0);',
+                '  tray.setContextMenu(contextMenu);',
+                '}',
+                'function insertTrayMenuItem(options) {}',
+                'function updateTrayAgentCount(count) {',
+                '  if (countItem) countItem.label = formatRunningAgentsLabel(count);',
+                '}'
+            ].join('\n')
+            : [
+                'function createTray(actions, onClick) {',
+                '  tray.setContextMenu(contextMenu);',
+                '}',
+                'function insertTrayMenuItem(options) {}',
+                'function updateTrayAgentCount(countItem, count) {',
+                breakTrayCount
+                    ? "  countItem.text = count + ' active';"
+                    : "  countItem.label = (count > 0 ? `${count} agents` : 'No agents') + ' running';",
+                '}'
+            ].join('\n')
     );
     fs.writeFileSync(
         path.join(src, 'dist', 'updater.js'),
@@ -237,6 +255,17 @@ async function runTests() {
                 assert.ok(parsed.sandboxModes.every(m => m.ok === true));
                 assert.equal(sha256File(asarFile), beforeSha);
             }
+
+            const asar239 = await createAuditFixtureAsar(path.join(tmp, 'audit-239'), '2.39.0', { trayFormatHelper: true });
+            const run239 = spawnSync(process.execPath, [
+                path.join(repoRoot, 'tools', 'audit_harness_compat.mjs'),
+                '--asar', asar239, '--compat-file', tmpCompat, '--json'
+            ], { encoding: 'utf8' });
+            assert.equal(run239.status, 0, run239.stderr || run239.stdout);
+            const parsed239 = JSON.parse(run239.stdout);
+            assert.equal(parsed239.verdict, 'COMPATIBLE');
+            assert.equal(parsed239.sandboxModes.length, 3);
+            assert.ok(parsed239.sandboxModes.every(m => m.ok === true));
         }
 
         // 5. audit_harness_compat.mjs broken anchors & missing ASAR

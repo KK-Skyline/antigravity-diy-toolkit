@@ -421,6 +421,10 @@ module.exports = {
                 ? "countItem.label = count > 0 ? `${count} 個代理執行中` : '無執行中的代理';"
                 : "countItem.label = count > 0 ? `${count} 个智能体运行中` : '无运行中的智能体';";
             trayPatched = trayPatched.replace(countRegex, replacementCount);
+            const formatFnRegex = /function formatRunningAgentsLabel\(([A-Za-z_$][\w$]*)\)\s*\{\s*return\s+(?:\([\s\S]*?' running'\)|[A-Za-z_$][\w$]* > 0 \? `\$\{[A-Za-z_$][\w$]*\} (?:个智能体运行中|個代理執行中)` : '(?:无运行中的智能体|無執行中的代理)');\s*\}/g;
+            trayPatched = trayPatched.replace(formatFnRegex, (m, p) => USE_TW
+                ? `function formatRunningAgentsLabel(${p}) {\n    return ${p} > 0 ? \`\${${p}} 個代理執行中\` : '無執行中的代理';\n}`
+                : `function formatRunningAgentsLabel(${p}) {\n    return ${p} > 0 ? \`\${${p}} 个智能体运行中\` : '无运行中的智能体';\n}`);
 
             fs.writeFileSync(trayPath, trayPatched, 'utf-8');
             console.log(`[修改] 任务栏菜单汉化注入成功！`);
