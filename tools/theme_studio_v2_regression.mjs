@@ -121,6 +121,23 @@ for (const [label, sheet] of [['theme-acrylic.css', acrylicCss], ['studio.css', 
     assert.match(sheet, /\[data-ob-layer-empty="1"\]::before[\s\S]*?content:\s*none\s*!important;/, `${label} must hide pseudo elements on whitespace-only layer anchors`);
 }
 
+// Regression: primary optical composer card must not inherit theme-acrylic.css white border or 1px focus ring
+assert.match(
+    acrylicCss,
+    /\.bg-card:not\(\[data-ob-primary\]\)[^\n]*[\s\S]*?border:\s*1px solid var\(--ag-glass-edge\)\s*!important;/,
+    'theme-acrylic.css composer white border rule must exclude [data-ob-primary]'
+);
+assert.match(
+    acrylicCss,
+    /:focus-within\s*>\s*\.bg-card:not\(\[data-ob-primary\]\)[^\n]*[\s\S]*?0 0 0 1px rgb\(var\(--ag-accent\) \/ \.28\)/,
+    'theme-acrylic.css composer 1px focus ring shadow must exclude [data-ob-primary]'
+);
+assert.match(
+    acrylicCss,
+    /\.bg-card\[data-ob-primary\][\s\S]*?\.surface-composer-card\[data-ob-primary\][\s\S]*?border:\s*1px solid transparent\s*!important;/,
+    'theme-acrylic.css must explicitly force transparent border on both .bg-card[data-ob-primary] and .surface-composer-card[data-ob-primary]'
+);
+
 // 3. Validate studio_runtime.js inside a minimal vm DOM stub
 const runtimePath = path.join(PLUGIN_DIR, 'studio_runtime.js');
 checkSyntax(runtimePath);

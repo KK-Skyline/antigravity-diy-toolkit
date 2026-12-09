@@ -278,7 +278,8 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
 /* ---------- 输入区（兼容 2.19 .bg-card 与 2.34 .surface-composer > .surface-composer-card） ---------- */
 [id="antigravity.agentSidePanelInputBox"],
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer,
-body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer {
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer,
+.surface-composer:has(> [data-ob-primary]) {
   background: transparent !important;
   background-color: transparent !important;
   -webkit-backdrop-filter: none !important;
@@ -297,9 +298,15 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
   background-color: var(--ag-glass-tint) !important;
   -webkit-backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
   backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
+  box-shadow: var(--ag-shadow) !important;
+}
+[id="antigravity.agentSidePanelInputBox"] > .bg-card:not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+[id="antigravity.agentSidePanelInputBox"] > .surface-composer-card:not([data-ob-primary]),
+body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card:not([data-ob-primary]),
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card:not([data-ob-primary]),
+[data-testid="running-items-panel"].grid-rows-\[1fr\] > div {
   border: 1px solid var(--ag-glass-edge) !important;
   border-top-color: var(--ag-glass-edge-top) !important;
-  box-shadow: var(--ag-shadow) !important;
 }
 [id="antigravity.agentSidePanelInputBox"] > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [id="antigravity.agentSidePanelInputBox"] > .surface-composer-card {
@@ -316,21 +323,40 @@ body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card {
   background: var(--ag-glass-tint-hi) !important;
   background-color: var(--ag-glass-tint-hi) !important;
+  box-shadow: var(--ag-shadow) !important;
+}
+[id="antigravity.agentSidePanelInputBox"]:focus-within > .bg-card:not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+[id="antigravity.agentSidePanelInputBox"]:focus-within > .surface-composer-card:not([data-ob-primary]),
+body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card:not([data-ob-primary]),
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card:not([data-ob-primary]) {
   border-top-color: rgb(255 255 255 / .34) !important;
   box-shadow: var(--ag-shadow), 0 0 0 1px rgb(var(--ag-accent) / .28), 0 14px 60px -12px rgb(var(--ag-accent) / .42) !important;
 }
-/* Keep the 1px layout box for the optical beam ::before (inset: -1px) while hiding the static white hairline. */
-/* 保留 1px 占位让光学边框 ::before（inset: -1px）精准对齐，同时隐藏静态白色细边框。 */
+/* Keep the 1px layout box for the optical beam ::before (inset: -1px) while hiding the static white hairline and focus ring. */
+/* 保留 1px 占位让光学边框 ::before（inset: -1px）精准对齐，同时隐藏静态白色细边框与聚焦环。 */
+[id="antigravity.agentSidePanelInputBox"] > .bg-card[data-ob-primary]:not([role="listbox"]):not([data-mention-menu]),
+[id="antigravity.agentSidePanelInputBox"]:focus-within > .bg-card[data-ob-primary]:not([role="listbox"]):not([data-mention-menu]),
+[id="antigravity.agentSidePanelInputBox"] > .surface-composer-card[data-ob-primary],
+[id="antigravity.agentSidePanelInputBox"]:focus-within > .surface-composer-card[data-ob-primary],
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary],
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary],
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary],
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary],
+.surface-composer > [data-ob-primary],
+.surface-composer:focus-within > [data-ob-primary],
+.bg-card[data-ob-primary],
+.bg-card[data-ob-primary]:focus-within,
 .surface-composer-card[data-ob-primary],
 .surface-composer-card[data-ob-primary]:focus-within,
 [data-ob-primary].ob-optical-vessel {
+  --card-border: transparent !important;
+  --card-edge: transparent !important;
+  --glass-border: transparent !important;
+  --glass-highlight: transparent !important;
   border: 1px solid transparent !important;
   border-color: transparent !important;
   border-top-color: transparent !important;
+  outline: 0 !important;
 }
 [id="antigravity.agentSidePanelInputBox"] [contenteditable="true"],
 [id="antigravity.agentSidePanelInputBox"] textarea { background: transparent !important; }
