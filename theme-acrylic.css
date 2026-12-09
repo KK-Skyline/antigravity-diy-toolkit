@@ -319,6 +319,19 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
   border-top-color: rgb(255 255 255 / .34) !important;
   box-shadow: var(--ag-shadow), 0 0 0 1px rgb(var(--ag-accent) / .28), 0 14px 60px -12px rgb(var(--ag-accent) / .42) !important;
 }
+/* Keep the 1px layout box for the optical beam ::before (inset: -1px) while hiding the static white hairline. */
+/* 保留 1px 占位让光学边框 ::before（inset: -1px）精准对齐，同时隐藏静态白色细边框。 */
+body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary],
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary],
+body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary],
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary],
+.surface-composer-card[data-ob-primary],
+.surface-composer-card[data-ob-primary]:focus-within,
+[data-ob-primary].ob-optical-vessel {
+  border: 1px solid transparent !important;
+  border-color: transparent !important;
+  border-top-color: transparent !important;
+}
 [id="antigravity.agentSidePanelInputBox"] [contenteditable="true"],
 [id="antigravity.agentSidePanelInputBox"] textarea { background: transparent !important; }
 /* 窗格失焦时 Antigravity 会把输入区降到 75% 不透明度 —— 这会让亚克力失效，覆盖掉 */

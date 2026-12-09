@@ -1054,7 +1054,8 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-winter-scope
 html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary], [data-ob-primary]) {
   background: var(--ob-composer-bg) !important;
   background-color: var(--ob-composer-bg) !important;
-  border: 1px solid var(--ob-hairline) !important;
+  border: 1px solid transparent !important;
+  border-top-color: transparent !important;
   border-radius: 16px !important;
   box-shadow: var(--ob-shadow-composer) !important;
   backdrop-filter: none !important;
@@ -1063,9 +1064,20 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigra
 html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary], [data-ob-primary]:focus-within) {
   background: var(--ob-composer-bg-focus) !important;
   background-color: var(--ob-composer-bg-focus) !important;
-  border-top-color: var(--ob-hairline) !important;
+  border-color: transparent !important;
+  border-top-color: transparent !important;
   box-shadow: var(--ob-shadow-composer) !important;
   transform: none !important;
+}
+@media (prefers-contrast: more) {
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) body [data-ob-primary] {
+    border-color: rgb(var(--ag-fg) / .38) !important;
+  }
+}
+@media (forced-colors: active) {
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) body [data-ob-primary] {
+    border-color: CanvasText !important;
+  }
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-composer-editor] {
   caret-color: var(--ob-caret) !important;
