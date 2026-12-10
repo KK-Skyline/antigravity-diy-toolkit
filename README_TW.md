@@ -135,7 +135,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 ```
 
 - **持久化外掛設定**：把 `plugins.config.example.json` 複製為 `plugins.config.json`（已被 `.gitignore` 排除），依需求修改各外掛開關與參數後，直接執行 `node localization_engine.js` 即可生效。命令列參數優先於設定檔：使用 `--wallpaper` 時會自動啟用 `wallpaper-hub-launcher`（如需關閉請加上 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 時，可在 `plugins.config.json` 中單獨設為 `true`。`theme-studio` 的前端切換面板預設隱藏（`showSwitcher: false`），完整欄位說明見 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
-- **桌布選擇庫入口**：`--wallpaper --only-skin`（`--no-i18n`）同樣會啟用入口，並在頂列 `Window` 右側顯示英文 `Wallpaper` 按鈕與 `File` 選單下的 `Wallpaper Hub...`；如需完全隱藏入口並讓 `dist/menu.js` 保持零改動，請加上 `--disable wallpaper-hub-launcher`。可在外掛設定中分別控制 `showTopLeftButton` 與 `showMenuItem`，或把 `openMode` 設為 `"window"` 在用戶端內開啟（若希望用戶端重新啟動後網頁仍保留，請維持預設的 `"browser"` 系統瀏覽器模式）。
+- **桌布選擇庫入口**：`--wallpaper --only-skin`（`--no-i18n`）同樣會啟用入口，並在左側邊欄「新建工作階段 / 自動化 / 外掛」下方顯示英文 `Wallpaper` 導覽項（無側欄舊版面回退至頂列右側）與 `File` 選單下的 `Wallpaper Hub...`；如需完全隱藏入口並讓 `dist/menu.js` 保持零改動，請加上 `--disable wallpaper-hub-launcher`。可在外掛設定中分別控制 `showTopLeftButton` 與 `showMenuItem`，或把 `openMode` 設為 `"window"` 在用戶端內開啟（若希望用戶端重新啟動後網頁仍保留，請維持預設的 `"browser"` 系統瀏覽器模式）。
 - **疑難排解回退**：遇到異常時，可設定環境變數 `AG_DISABLE_FAST_ASAR=1`，改用完整解包再打包的模式。
 - **版本更新自我檢查與相容性稽核**：執行 `npm run check:update` 偵測新版本，執行 `npm run audit:harness` 進行唯讀錨點與三模式沙箱稽核；代理自我迭代的維護流程見 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
 

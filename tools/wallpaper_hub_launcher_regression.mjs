@@ -155,6 +155,24 @@ function testInjection() {
 
 function testRendererPositioning() {
     const source = fs.readFileSync(path.join(rootDir, 'plugins', launcher, 'renderer.js'), 'utf8');
+    function matchesSimple(el, sel) {
+        sel = sel.trim();
+        if (!sel || !el) return false;
+        if (sel.includes(',')) return sel.split(',').some(s => matchesSimple(el, s));
+        if (sel.startsWith('#')) return el.id === sel.slice(1);
+        if (sel.startsWith('.')) return (el.className || '').split(/\s+/).includes(sel.slice(1));
+        const tid = sel.match(/^\[data-testid="([^"]+)"\]$/);
+        if (tid) return el.attrs['data-testid'] === tid[1];
+        const tidContains = sel.match(/^\[data-testid\*="([^"]+)"\]$/);
+        if (tidContains) return (el.attrs['data-testid'] || '').includes(tidContains[1]);
+        const role = sel.match(/^\[role="([^"]+)"\]$/);
+        if (role) return el.attrs.role === role[1];
+        const attr = sel.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+        if (attr) return Object.prototype.hasOwnProperty.call(el.attrs, attr[1]);
+        if (/^[a-z]+$/i.test(sel)) return el.tagName === sel.toUpperCase();
+        return false;
+    }
+
     function createDomEnv() {
         const makeEl = (tag, props = {}) => {
             const el = {
@@ -171,20 +189,60 @@ function testRendererPositioning() {
                 children: [],
                 attrs: {},
                 dataset: {},
-                style: { setProperty(k, v) { this[k] = v; } },
+                style: {
+                    setProperty(k, v) { this[k] = String(v); },
+                    removeProperty(k) { delete this[k]; }
+                },
                 listeners: {},
                 get textContent() {
                     if (this._textContent !== undefined) return this._textContent;
                     return this.children.map(c => c.textContent).join('');
                 },
                 set textContent(v) { this._textContent = v; },
+                get nextSibling() {
+                    if (!this.parentElement) return null;
+                    const idx = this.parentElement.children.indexOf(this);
+                    return idx >= 0 ? (this.parentElement.children[idx + 1] || null) : null;
+                },
+                get previousElementSibling() {
+                    if (!this.parentElement) return null;
+                    const idx = this.parentElement.children.indexOf(this);
+                    return idx > 0 ? this.parentElement.children[idx - 1] : null;
+                },
                 setAttribute(k, v) { this.attrs[k] = String(v); },
+                getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
                 removeAttribute(k) { delete this.attrs[k]; },
                 appendChild(child) {
+                    if (child.parentElement) child.parentElement.removeChild(child);
                     child.parentElement = this;
                     this.children.push(child);
-                    child.isConnected = true;
+                    const setConn = (n, val) => { n.isConnected = val; n.children.forEach(c => setConn(c, val)); };
+                    setConn(child, Boolean(this.isConnected));
                     return child;
+                },
+                insertBefore(child, ref) {
+                    if (!ref) return this.appendChild(child);
+                    if (child.parentElement) child.parentElement.removeChild(child);
+                    const idx = this.children.indexOf(ref);
+                    if (idx === -1) return this.appendChild(child);
+                    child.parentElement = this;
+                    this.children.splice(idx, 0, child);
+                    const setConn = (n, val) => { n.isConnected = val; n.children.forEach(c => setConn(c, val)); };
+                    setConn(child, Boolean(this.isConnected));
+                    return child;
+                },
+                removeChild(child) {
+                    const idx = this.children.indexOf(child);
+                    if (idx >= 0) {
+                        this.children.splice(idx, 1);
+                        child.parentElement = null;
+                        const setConn = (n) => { n.isConnected = false; n.children.forEach(setConn); };
+                        setConn(child);
+                    }
+                    return child;
+                },
+                remove() {
+                    if (this.parentElement) this.parentElement.removeChild(this);
                 },
                 contains(target) {
                     let cur = target;
@@ -194,10 +252,34 @@ function testRendererPositioning() {
                     }
                     return false;
                 },
+                matches(sel) { return matchesSimple(this, sel); },
+                querySelector(sel) {
+                    for (const child of this.children) {
+                        if (matchesSimple(child, sel)) return child;
+                        const nested = child.querySelector(sel);
+                        if (nested) return nested;
+                    }
+                    return null;
+                },
+                querySelectorAll(sel) {
+                    const out = [];
+                    for (const child of this.children) {
+                        if (matchesSimple(child, sel)) out.push(child);
+                        out.push(...child.querySelectorAll(sel));
+                    }
+                    return out;
+                },
                 addEventListener(type, fn) { this.listeners[type] = fn; },
                 getBoundingClientRect() { return this._rect || { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; },
                 getRootNode() { return this._root || null; },
-                closest() { return null; },
+                closest(sel) {
+                    let cur = this;
+                    while (cur) {
+                        if (matchesSimple(cur, sel)) return cur;
+                        cur = cur.parentElement;
+                    }
+                    return null;
+                },
                 ...props
             };
             return el;
@@ -210,8 +292,7 @@ function testRendererPositioning() {
         const items = menuItems.map(item => makeEl('div', {
             textContent: item.text,
             _rect: item.rect,
-            _color: item.color || 'rgb(220, 226, 238)',
-            _fontSize: item.fontSize || '12px',
+            _computedStyle: { color: item.color || 'rgb(220, 226, 238)', fontSize: item.fontSize || '12px' },
             closest: sel => (sel.includes('title-menu-bar') ? menuBar : null)
         }));
         const menuBar = makeEl('div', { id: 'title-menu-bar', isConnected: true });
@@ -222,19 +303,27 @@ function testRendererPositioning() {
             body,
             createElement: tag => makeEl(tag),
             createElementNS: (_ns, tag) => makeEl(tag),
-            getElementById: id => body.children.find(c => c.id === id) || null,
+            getElementById: id => body.querySelector('#' + id),
             addEventListener() {},
-            querySelector: sel => (!buildCustomBody && sel.includes('title-menu-bar') ? menuBar : null),
-            querySelectorAll: sel => (!buildCustomBody && sel.includes('title-menu-bar-item') ? items : [])
+            querySelector: sel => {
+                const found = body.querySelector(sel);
+                if (found) return found;
+                return !buildCustomBody && sel.includes('title-menu-bar') ? menuBar : null;
+            },
+            querySelectorAll: sel => {
+                const found = body.querySelectorAll(sel);
+                if (found.length) return found;
+                return !buildCustomBody && sel.includes('title-menu-bar-item') ? items : [];
+            }
         };
         class MutationObserver { observe() {} disconnect() {} }
-        class ResizeObserver { observe() {} disconnect() {} }
+        class ResizeObserver { observe() {} disconnect() {} unobserve() {} }
         const intervals = new Map();
         let nextIntervalId = 1;
         const window = {
             innerWidth: 1280,
             addEventListener() {},
-            getComputedStyle: el => ({ color: el._color, fontSize: el._fontSize })
+            getComputedStyle: el => el._computedStyle || { color: el._color, fontSize: el._fontSize }
         };
         window.top = window;
         const sandbox = {
@@ -264,103 +353,133 @@ function testRendererPositioning() {
         vm.runInNewContext(source, sandbox);
         sandbox.module.exports(labels, true);
         if (buildCustomBody) {
-            return { button: document.getElementById('ag-hub-launcher-btn'), body, makeEl, intervals };
+            return { button: body.querySelector('#ag-hub-launcher-btn'), body, makeEl, intervals };
         }
-        return document.getElementById('ag-hub-launcher-btn');
+        return body.querySelector('#ag-hub-launcher-btn');
     }
 
-    const cnBtn = runInDom([
-        { text: '文件', rect: { left: 90, right: 126, top: 4, bottom: 28, width: 36, height: 24 } },
-        { text: '视图', rect: { left: 130, right: 166, top: 4, bottom: 28, width: 36, height: 24 } },
-        { text: '窗口', rect: { left: 170, right: 206, top: 4, bottom: 28, width: 36, height: 24 } }
-    ], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' });
-    assert.ok(cnBtn, 'launcher button must be mounted');
-    assert.ok(cnBtn.children.some(c => c.tagName === 'SVG'), 'button must contain svg');
-    const cnLabel = cnBtn.children.find(c => c.className === 'ag-hub-launcher-label');
-    assert.equal(cnLabel?.textContent, '壁纸');
-    assert.equal(cnBtn.style.left, '214px');
-    assert.equal(cnBtn.style.top, '4px');
-    assert.equal(cnBtn.style.height, '24px');
+    // 1. Native left-sidebar mount: placed right below 新建会话 / 自动化 / 插件 inside [data-testid="sidebar-navigation-items"]
+    for (const [short, open] of [['壁纸', '打开壁纸选择库'], ['桌布', '開啟桌布選擇庫'], ['Wallpaper', 'Open Wallpaper Hub']]) {
+        const navHolder = {};
+        const { button: sidebarBtn } = runInDom([], { short, open, failure: 'fail' }, (makeEl, body) => {
+            const shell = makeEl('div', { className: 'agy-inset-shell' });
+            const sidebar = makeEl('aside', { className: 'bg-sidebar' });
+            const nav = makeEl('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, _rect: { left: 12, right: 236, top: 64, bottom: 204, width: 224, height: 140 } });
+            const addNavBtn = (text, testid, style) => {
+                const btn = makeEl('button', {
+                    textContent: text,
+                    attrs: testid ? { 'data-testid': testid } : {},
+                    _rect: { left: 20, right: 228, top: 70, bottom: 102, width: 208, height: 32 },
+                    _computedStyle: style
+                });
+                const icon = makeEl('svg', { _rect: { left: 28, right: 44, top: 78, bottom: 94, width: 16, height: 16 } });
+                btn.appendChild(icon);
+                nav.appendChild(btn);
+                return btn;
+            };
+            addNavBtn('新建会话', 'new-conversation-button', {
+                color: 'rgb(255, 255, 255)', fontSize: '13px', fontWeight: '600',
+                paddingLeft: '10px', paddingRight: '10px', columnGap: '8px', borderRadius: '10px'
+            });
+            addNavBtn('自动化', 'automations-button', {
+                color: 'rgb(180, 188, 204)', fontSize: '13px', fontWeight: '500',
+                paddingLeft: '10px', paddingRight: '10px', columnGap: '8px', borderRadius: '8px'
+            });
+            const pluginsBtn = addNavBtn('插件', 'plugins-button', {
+                color: 'rgb(180, 188, 204)', fontSize: '13px', fontWeight: '500',
+                paddingLeft: '10px', paddingRight: '10px', columnGap: '8px', borderRadius: '8px'
+            });
+            navHolder.nav = nav;
+            navHolder.pluginsBtn = pluginsBtn;
+            sidebar.appendChild(nav);
+            shell.appendChild(sidebar);
+            body.appendChild(shell);
+        });
+        assert.ok(sidebarBtn, `sidebar launcher button must mount for ${short}`);
+        assert.equal(sidebarBtn.dataset.agLauncherMode, 'sidebar');
+        assert.equal(sidebarBtn.parentElement, navHolder.nav, 'launcher must mount inside sidebar-navigation-items');
+        assert.equal(sidebarBtn.previousElementSibling, navHolder.pluginsBtn, 'launcher must sit immediately after 插件');
+        assert.equal(sidebarBtn.style['--ag-hub-height'], '32px');
+        assert.equal(sidebarBtn.style['--ag-hub-fg'], 'rgb(180, 188, 204)', 'must clone neutral nav item color, not CTA color');
+        assert.equal(sidebarBtn.style['--ag-hub-radius'], '8px');
+        assert.equal(sidebarBtn.style['--ag-hub-icon-size'], '16px');
+        assert.equal(sidebarBtn.children.find(c => c.className === 'ag-hub-launcher-label')?.textContent, short);
+    }
 
-    const fallbackBtn = runInDom([
-        { text: 'File', rect: { left: 84, right: 120, top: 5, bottom: 27, width: 36, height: 22 } },
-        { text: 'View', rect: { left: 124, right: 160, top: 5, bottom: 27, width: 36, height: 22 } }
-    ], { short: 'Wallpaper', open: 'Open Wallpaper Hub', failure: 'Could not open Wallpaper Hub.' });
-    const fallbackLabel = fallbackBtn.children.find(c => c.className === 'ag-hub-launcher-label');
-    assert.equal(fallbackLabel?.textContent, 'Wallpaper');
-    assert.equal(fallbackBtn.style.left, '168px');
-    assert.equal(fallbackBtn.style.top, '5px');
-    assert.equal(fallbackBtn.style.height, '22px');
+    // 2. Sidebar fallback without data-testid="sidebar-navigation-items": still finds .bg-sidebar + 自动化/插件 stack
+    {
+        const navHolder = {};
+        const { button: noTestIdBtn } = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: 'fail' }, (makeEl, body) => {
+            const sidebar = makeEl('div', { className: 'bg-sidebar' });
+            const nav = makeEl('div', { _rect: { left: 12, right: 236, top: 64, bottom: 180, width: 224, height: 116 } });
+            const autoBtn = makeEl('button', {
+                textContent: '自动化',
+                _rect: { left: 20, right: 228, top: 70, bottom: 102, width: 208, height: 32 },
+                _computedStyle: { color: 'rgb(190, 196, 210)', fontSize: '13px', fontWeight: '500', paddingLeft: '12px', paddingRight: '12px', gap: '8px', borderRadius: '8px' }
+            });
+            const plugBtn = makeEl('button', {
+                textContent: '插件',
+                _rect: { left: 20, right: 228, top: 106, bottom: 138, width: 208, height: 32 },
+                _computedStyle: { color: 'rgb(190, 196, 210)', fontSize: '13px', fontWeight: '500', paddingLeft: '12px', paddingRight: '12px', gap: '8px', borderRadius: '8px' }
+            });
+            nav.appendChild(autoBtn);
+            nav.appendChild(plugBtn);
+            sidebar.appendChild(nav);
+            body.appendChild(sidebar);
+            navHolder.nav = nav;
+            navHolder.plugBtn = plugBtn;
+        });
+        assert.ok(noTestIdBtn);
+        assert.equal(noTestIdBtn.dataset.agLauncherMode, 'sidebar');
+        assert.equal(noTestIdBtn.parentElement, navHolder.nav);
+        assert.equal(noTestIdBtn.previousElementSibling, navHolder.plugBtn);
+    }
 
-    // Antigravity 2.36.0 nested div/span topbar without data-testid or .agy-titlebar
-    const { button: v236Btn } = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' }, (makeEl, body) => {
-        const topbar = makeEl('div', { _rect: { left: 0, right: 1280, top: 0, bottom: 34, width: 1280, height: 34 } });
-        const addItem = (text, boxRect, spanRect) => {
-            const box = makeEl('div', { _rect: boxRect, _color: 'rgb(204, 210, 224)', _fontSize: '12px' });
-            const span = makeEl('span', { textContent: text, _rect: spanRect, _color: 'rgb(204, 210, 224)', _fontSize: '12px' });
-            box.appendChild(span);
-            topbar.appendChild(box);
-        };
-        addItem('Antigravity', { left: 10, right: 98, top: 5, bottom: 29, width: 88, height: 24 }, { left: 18, right: 90, top: 8, bottom: 26, width: 72, height: 18 });
-        addItem('工作区', { left: 102, right: 154, top: 5, bottom: 29, width: 52, height: 24 }, { left: 110, right: 146, top: 8, bottom: 26, width: 36, height: 18 });
-        addItem('视图', { left: 158, right: 196, top: 5, bottom: 29, width: 38, height: 24 }, { left: 166, right: 188, top: 8, bottom: 26, width: 22, height: 18 });
-        addItem('窗口', { left: 200, right: 244, top: 5, bottom: 29, width: 44, height: 24 }, { left: 208, right: 236, top: 8, bottom: 26, width: 28, height: 18 });
-        body.appendChild(topbar);
-
-        // Decoy chat container below top > 56 containing "窗口" must be pruned
-        const chatArea = makeEl('div', { _rect: { left: 0, right: 1280, top: 60, bottom: 800, width: 1280, height: 740 } });
-        const chatDecoy = makeEl('span', { textContent: '窗口', _rect: { left: 400, right: 440, top: 100, bottom: 120, width: 40, height: 20 } });
-        chatArea.appendChild(chatDecoy);
-        body.appendChild(chatArea);
+    // 3. Collapsed / delayed sidebar hydration: must NOT pop a floating topbar button while sidebar shell exists
+    let delayedShell;
+    const delayed = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: 'fail' }, (makeEl, body) => {
+        delayedShell = makeEl('div', { className: 'agy-inset-shell', _rect: { left: 0, right: 1280, top: 0, bottom: 800, width: 1280, height: 800 } });
+        delayedShell.appendChild(makeEl('button', { attrs: { 'data-testid': 'sidebar-toggle' }, _rect: { left: 10, right: 34, top: 8, bottom: 32, width: 24, height: 24 } }));
+        body.appendChild(delayedShell);
     });
-    assert.equal(v236Btn.style.left, '252px');
-    assert.equal(v236Btn.style.top, '5px');
-    assert.equal(v236Btn.style.height, '24px');
-
-    // Delayed mount recovery (> 6.2s): #root starts empty, then React hydrates topbar inside #root
-    let delayedRoot;
-    const delayed = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' }, (makeEl, body) => {
-        delayedRoot = makeEl('div', { id: 'root', _rect: { left: 0, right: 1280, top: 0, bottom: 800, width: 1280, height: 800 } });
-        body.appendChild(delayedRoot);
-    });
-    assert.equal(delayed.button.style.left, '10px');
+    assert.equal(delayed.button, null, 'must wait for sidebar nav rather than flashing topbar button when sidebar is collapsed');
     assert.equal(Array.from(delayed.intervals.values())[0]?.ms, 500);
     {
-        const topbar = delayed.makeEl('div', { _rect: { left: 0, right: 1280, top: 0, bottom: 34, width: 1280, height: 34 } });
-        const winBox = delayed.makeEl('div', { _rect: { left: 200, right: 244, top: 5, bottom: 29, width: 44, height: 24 } });
-        const winSpan = delayed.makeEl('span', { textContent: '窗口', _rect: { left: 208, right: 236, top: 8, bottom: 26, width: 28, height: 18 } });
-        winBox.appendChild(winSpan);
-        topbar.appendChild(winBox);
-        delayedRoot.appendChild(topbar);
+        const sidebar = delayed.makeEl('aside', { className: 'bg-sidebar' });
+        const nav = delayed.makeEl('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, _rect: { left: 12, right: 236, top: 64, bottom: 180, width: 224, height: 116 } });
+        const plugBtn = delayed.makeEl('button', {
+            textContent: '插件',
+            _rect: { left: 20, right: 228, top: 106, bottom: 138, width: 208, height: 32 },
+            _computedStyle: { color: 'rgb(180, 188, 204)', fontSize: '13px', fontWeight: '500', paddingLeft: '10px', paddingRight: '10px', gap: '8px', borderRadius: '8px' }
+        });
+        nav.appendChild(plugBtn);
+        sidebar.appendChild(nav);
+        delayedShell.appendChild(sidebar);
         Array.from(delayed.intervals.values())[0].fn();
+        const mounted = delayed.body.querySelector('#ag-hub-launcher-btn');
+        assert.ok(mounted, 'must mount once sidebar-navigation-items appears');
+        assert.equal(mounted.dataset.agLauncherMode, 'sidebar');
+        assert.equal(mounted.parentElement, nav);
+        assert.equal(Array.from(delayed.intervals.values())[0]?.ms, 2500);
+
+        // 4. Remount recovery: removing button must recover cleanly on next poll without duplicates
+        mounted.remove();
+        assert.equal(delayed.body.querySelector('#ag-hub-launcher-btn'), null);
+        Array.from(delayed.intervals.values())[0].fn();
+        assert.equal(delayed.body.querySelectorAll('#ag-hub-launcher-btn').length, 1);
     }
-    assert.equal(delayed.button.style.left, '252px');
-    assert.equal(delayed.button.style.top, '5px');
-    assert.equal(delayed.button.style.height, '24px');
-    assert.equal(Array.from(delayed.intervals.values())[0]?.ms, 2500);
 
-    // 350-node sidebar before topbar + -0.5px DPI subpixel negative top + Open Shadow DOM
-    const { button: shadowBtn } = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' }, (makeEl, body) => {
-        const sidebar = makeEl('div', { _rect: { left: 0, right: 260, top: 32, bottom: 800, width: 260, height: 768 } });
-        for (let i = 0; i < 350; i++) {
-            sidebar.appendChild(makeEl('div', { textContent: '会话 ' + i, _rect: { left: 10, right: 240, top: 40 + (i % 10) * 30, bottom: 64 + (i % 10) * 30, width: 230, height: 24 } }));
-        }
-        body.appendChild(sidebar);
-
-        const shadowHost = makeEl('div', { _rect: { left: 0, right: 1280, top: 0, bottom: 34, width: 1280, height: 34 } });
-        const shadowRoot = { host: shadowHost, children: [] };
-        const topbar = makeEl('div', { _rect: { left: 0, right: 1280, top: 0, bottom: 34, width: 1280, height: 34 }, _root: shadowRoot });
-        const winBox = makeEl('div', { _rect: { left: 200, right: 244, top: -0.5, bottom: 23.5, width: 44, height: 24 }, _root: shadowRoot });
-        const winSpan = makeEl('span', { textContent: '窗口', _rect: { left: 208, right: 236, top: 2.5, bottom: 20.5, width: 28, height: 18 }, _root: shadowRoot });
-        winBox.appendChild(winSpan);
-        topbar.appendChild(winBox);
-        shadowRoot.children.push(topbar);
-        shadowHost.shadowRoot = shadowRoot;
-        body.appendChild(shadowHost);
-    });
-    assert.equal(shadowBtn.style.left, '252px');
-    assert.equal(shadowBtn.style.top, '2px');
-    assert.equal(shadowBtn.style.height, '24px');
+    // 5. Legacy non-sidebar topbar fallback: only when NO sidebar shell is present
+    const topbarBtn = runInDom([
+        { text: '文件', rect: { left: 90, right: 126, top: 4, bottom: 28, width: 36, height: 24 } },
+        { text: '窗口', rect: { left: 170, right: 206, top: 4, bottom: 28, width: 36, height: 24 } },
+        { text: '帮助', rect: { left: 210, right: 246, top: 4, bottom: 28, width: 36, height: 24 } }
+    ], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' });
+    assert.ok(topbarBtn, 'legacy topbar launcher button must still mount when no sidebar shell exists');
+    assert.equal(topbarBtn.dataset.agLauncherMode, 'topbar');
+    assert.equal(topbarBtn.style.left, '254px', 'legacy topbar fallback must anchor after 帮助 so it never covers 帮助');
+    assert.equal(topbarBtn.style.top, '4px');
+    assert.equal(topbarBtn.style.height, '24px');
 }
 
 async function testMainProcess() {
