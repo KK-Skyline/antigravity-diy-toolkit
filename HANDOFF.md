@@ -1,6 +1,6 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> 当前已验证基线：**Antigravity 2.36.0**（更新于 2026-12-07）。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+> 当前已验证基线：**Antigravity 2.39.0**（更新于 2026-12-09）。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
 
 ---
 
@@ -15,11 +15,11 @@
 | `plugins/i18n-zh` | 简繁 UI 翻译运行时（`dicts/` 与 `dicts_tw/` 100% 键对齐）及主进程菜单、托盘、更新弹窗补丁 |
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
 | `plugins/wallpaper-engine` | 从本地 Steam 创意工坊选择视频或封面，按用户保留上次可用选择，由注入的 `agWallpaperVideo.js` 在受信任窗口加载 |
-| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.38+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞；历史 `> .bg-card` 规则已排除 `[role="listbox"]` / `[data-mention-menu]` / `[data-chat-mention-menu]` 并重置空 `#typeahead-menu:empty` |
+| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.39+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞；历史 `> .bg-card` 规则已排除 `[role="listbox"]` / `[data-mention-menu]` / `[data-chat-mention-menu]` 并重置空 `#typeahead-menu:empty`，主输入舱 `[data-ob-primary]` 已排除静态白边与 `:focus-within` 1px 描边环 |
 | `plugins/theme-studio` | 现代界面引擎：`showSwitcher: false` 默认隐藏前端切换器，常驻 8 秒光学输入舱边框、输入舱上方冬季飘雪（`holiday-snow-overlay`）、`Start Voice mode` 官配黑标保护、实色 `#11131A` 附属浮层与空 `#typeahead-menu` 排除；配置与契约见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 与 [输入舱设计规范](design/design.md) |
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
-| `plugins/wallpaper-hub-launcher` | 顶栏「窗口」（`Window` / `視窗`）右侧同高「壁纸 / 桌布 / Wallpaper」胶囊按钮 + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
+| `plugins/wallpaper-hub-launcher` | 左侧边栏导航（「新建会话 / 自动化 / 插件」下方）原生同款「壁纸 / 桌布 / Wallpaper」按钮（无侧栏旧版面回退顶栏） + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
 | `wallpaper_hub_server.js` | 本地选壁纸服务（`127.0.0.1:3210`）：以用户私有身份密钥验证启动，并校验 Host、Origin 与 CSP。通过私有请求委托安装器在锁内更新用户状态 |
 | `hub_i18n.js` / `hub_i18n.css` | 壁纸选择库三语词典（`zh-CN` / `zh-TW` / `en`）、语言推导（手动选择 > 安装记录 `uiLocale` > 浏览器 > 英文）与顶栏 `简 / 繁 / EN` 切换器；`npm run test:hub-i18n` 拦截未登记的中文字面量 |
 | `plugins/wallpaper-hub-launcher/labels.js` | 客户端入口按钮、菜单与错误提示的三语文案表 |
@@ -68,6 +68,7 @@ npm run audit:harness
 npm run test:dicts
 npm run test:hub-i18n
 npm run test:plugin
+npm run test:pre-commit
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
 npm run test:fast-asar
@@ -91,7 +92,7 @@ node tools/agcdp.js shot now.png
 1. **Preload 沙箱限制**：渲染层 `preload.js` 只能 `require('electron')`，不可直接用 `fs` / `http` / `child_process`；任何本地文件、端口探测与子进程拉起必须放在主进程模块并通过无参或白名单 IPC 调用。
 2. **亚克力祖先禁区**：毛玻璃元素的祖先节点不能带 `mask`、`filter`、`opacity < 1` 或 `clip-path`，否则会变成 Chromium backdrop root 导致 `backdrop-filter` 失效透字（如分屏失焦 `opacity-75` 已在 CSS 覆写）。
 3. **禁止用单次初始化布尔锁死 DOM 挂载**：Antigravity 启动阶段可能发生端口切换重载或路由重绘，挂载节点必须检查 `isConnected`。
-4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的顶栏容器做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
+4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的侧栏导航容器（无侧栏旧版面为顶栏容器）做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
 5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播与失焦暂停逻辑。
 6. **壁纸画质与多层合成**：视频壁纸使用原生 `<video>`。按 `scene.json` 的 `origin / size / scale`（Y 轴向上）合成场景或提取嵌入视频。只有低清缩略图时，尝试沿用用户私有状态中记录的上次可用壁纸。空白图检测按像素方差判定，避免误伤暗色壁纸。
 7. **Windows 进程树误杀防护**：安装器关闭客户端会执行 `taskkill /f /im Antigravity.exe /t`；从客户端内部拉起需要跨重启存活的后台服务（如 `start-hub.js`）或外部自动重装脚本时，必须脱离客户端进程树，否则会被 `/t` 一并杀死。Agent 在用户明确授权后执行运行中重注时，需通过 `Win32_Process.Create` 脱离客户端进程树拉起 `node localization_engine.js --wallpaper --close-app`，并在重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
