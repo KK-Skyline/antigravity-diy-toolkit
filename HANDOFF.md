@@ -48,11 +48,12 @@ body
 ├── canvas#ag-rain-canvas       实时雨滴粒子层（仅检测到雨效或 mode=always 时挂载）
 ├── (body::after)               边缘暗角遮罩（深度跟随 --ag-scrim）
 ├── #root                       React 主界面（z-index: 1，亚克力毛玻璃作用层）
-└── button#ag-hub-launcher-btn  fixed 顶栏胶囊入口（挂在 body 外层，几何锚定「窗口」右侧 +8px）
+│   └── [data-testid="sidebar-navigation-items"]
+│       └── button#ag-hub-launcher-btn  原生侧栏导航入口（插在「新建会话 / 自动化 / 插件」下方，克隆相邻导航项尺寸与配色）
 ```
 
 - **自动取色与亮度平滑**：静态壁纸采样一次，视频每 2.5 秒采样一帧。强调色在前 6 次采样锁定，亮度经 EMA 平滑与 CSS `@property` 过渡。可在用户私有配置对应安装的 `settings` 中设置 `"accent": "#7dd4cb"` 固定强调色。
-- **2.36+ 无 `testid` 顶栏锚定**：`plugins/wallpaper-hub-launcher/renderer.js` 组合选择器、`elementsFromPoint`（含 Open Shadow DOM 穿透）与有界顶栏剪枝遍历（`r.top > 48 || (r.top >= 26 && r.height > 60)` 一步剪除侧栏和聊天区），配合未锁定时 `500ms`、锁定后 `2500ms` 纯布尔健康检查应对冷启动延迟挂载。
+- **原生侧栏导航挂载与无 `testid` 回退**：`plugins/wallpaper-hub-launcher/renderer.js` 优先挂载到 `[data-testid="sidebar-navigation-items"]` 内的「插件 / 自动化」下方，并通过 `getComputedStyle` 同步相邻中性导航项的行高、内边距、圆角、字号与前景色；若侧栏处于折叠或冷启动延迟阶段则静默等待 `500ms` 轮询到位，仅在无侧栏的旧版面回退至顶栏右侧锚定。
 
 ---
 
