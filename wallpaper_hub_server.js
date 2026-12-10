@@ -8,7 +8,7 @@ const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES 
 const { probeInstallationDir, resolveResourcesDir } = require('./core/host_env');
 
 const { IMAGE_EXTENSIONS, localEntry, localFile, openLocalFile, readLocalFile, relativeMediaPath,
-    prepareLocalLookup } = require('./core/wallpaper_paths');
+    prepareLocalLookup, hasDriveProbeFailed } = require('./core/wallpaper_paths');
 
 const PORT = 3210;
 const HOST = '127.0.0.1';
@@ -164,9 +164,12 @@ function scanWallpapers(force = false, directories = new Map()) {
         }
     }
 
-    cachedWallpapers = Array.from(map.values()).sort((a, b) => b.mtime - a.mtime);
-    lastScanTime = now;
-    return cachedWallpapers;
+    const result = Array.from(map.values()).sort((a, b) => b.mtime - a.mtime);
+    if (!hasDriveProbeFailed(directories)) {
+        cachedWallpapers = result;
+        lastScanTime = now;
+    }
+    return result;
 }
 
 // 寻找壁纸目录下的最佳预览图

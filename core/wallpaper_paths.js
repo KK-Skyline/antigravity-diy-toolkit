@@ -28,9 +28,10 @@ function localAbsolutePath(value) {
 }
 
 const DRIVE_TYPES = Symbol('drive types');
+const DRIVE_PROBE_FAILED = Symbol('drive probe failed');
 const DRIVE_PROBE_ARGS = ['-NoProfile', '-NonInteractive', '-Command',
     "[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Fixed','Removable','Ram','CDRom' } | ForEach-Object { $_.Name }"];
-const DRIVE_PROBE_OPTIONS = { encoding: 'utf8', windowsHide: true, timeout: 5000 };
+const DRIVE_PROBE_OPTIONS = { encoding: 'utf8', windowsHide: true, timeout: 15000 };
 let pendingDrives;
 
 function powershellPath() {
@@ -39,10 +40,16 @@ function powershellPath() {
 
 function driveTypes(output, error) {
     if (error) {
-        console.warn('[Wallpaper] Could not identify local Windows drives.');
-        return new Set();
+        const detail = error.code || error.signal;
+        console.warn(detail
+            ? `[Wallpaper] Could not identify local Windows drives (${detail}).`
+            : '[Wallpaper] Could not identify local Windows drives.');
+        return { drives: new Set(), failed: true };
     }
-    return new Set(output.trim().split(/\r?\n/).map(drive => drive.toUpperCase()));
+    return {
+        drives: new Set(output.trim().split(/\r?\n/).map(drive => drive.toUpperCase())),
+        failed: false
+    };
 }
 
 async function prepareLocalLookup() {
@@ -53,7 +60,14 @@ async function prepareLocalLookup() {
                 (error, stdout) => resolve(driveTypes(stdout, error)));
         }).finally(() => { pendingDrives = undefined; });
     }
-    return new Map([[DRIVE_TYPES, await pendingDrives]]);
+    const result = await pendingDrives;
+    const directories = new Map([[DRIVE_TYPES, result.drives]]);
+    if (result.failed) directories.set(DRIVE_PROBE_FAILED, true);
+    return directories;
+}
+
+function hasDriveProbeFailed(directories) {
+    return Boolean(directories && directories.get(DRIVE_PROBE_FAILED));
 }
 
 function isLocalDrive(root, directories) {
@@ -61,9 +75,12 @@ function isLocalDrive(root, directories) {
         try {
             const output = childProcess.execFileSync(powershellPath(), DRIVE_PROBE_ARGS,
                 { ...DRIVE_PROBE_OPTIONS, stdio: ['ignore', 'pipe', 'ignore'] });
-            directories.set(DRIVE_TYPES, driveTypes(output));
+            const result = driveTypes(output);
+            directories.set(DRIVE_TYPES, result.drives);
         } catch (error) {
-            directories.set(DRIVE_TYPES, driveTypes(null, error));
+            const result = driveTypes(null, error);
+            directories.set(DRIVE_TYPES, result.drives);
+            directories.set(DRIVE_PROBE_FAILED, true);
         }
     }
     return directories.get(DRIVE_TYPES).has(root.toUpperCase());
@@ -136,5 +153,5 @@ function readLocalFile(entry, encoding) {
 
 module.exports = {
     IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localAbsolutePath, localEntry, localFile,
-    openLocalFile, readLocalFile, relativeMediaPath, prepareLocalLookup
+    openLocalFile, readLocalFile, relativeMediaPath, prepareLocalLookup, hasDriveProbeFailed
 };

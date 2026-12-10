@@ -35,6 +35,47 @@ test('each Windows lookup reclassifies a drive after its local mapping changes',
     } finally { t.mock.restoreAll(); }
 });
 
+test('Windows drive probe uses extended timeout and marks failures without leaking details', { skip: process.platform !== 'win32' }, async t => {
+    const root = fixture(t);
+    const drive = path.parse(root).root;
+    fs.writeFileSync(path.join(root, 'cover.jpg'), 'synthetic');
+    const imported = require.resolve('../core/wallpaper_paths');
+    delete require.cache[imported];
+    const checked = require(imported);
+    const warnings = [];
+    let asyncTimeout = 0;
+    let syncTimeout = 0;
+    let shouldFailSync = true;
+    t.mock.method(console, 'warn', message => warnings.push(String(message)));
+    t.mock.method(childProcess, 'execFile', (_file, _args, options, callback) => {
+        asyncTimeout = options?.timeout || 0;
+        callback(Object.assign(new Error('sensitive detail'), { code: 'ETIMEDOUT' }), '');
+    });
+    t.mock.method(childProcess, 'execFileSync', (_file, _args, options) => {
+        syncTimeout = options?.timeout || 0;
+        if (shouldFailSync) throw Object.assign(new Error('sensitive sync detail'), { code: 'ETIMEDOUT' });
+        return drive;
+    });
+    try {
+        const dirs = await checked.prepareLocalLookup();
+        assert.ok(asyncTimeout >= 15000);
+        assert.equal(checked.hasDriveProbeFailed(dirs), true);
+        assert.equal(checked.localFile(root, 'cover.jpg', undefined, dirs), null);
+        assert.ok(warnings.some(msg => msg.includes('(ETIMEDOUT)')));
+        assert.ok(warnings.every(msg => !msg.includes('sensitive detail')));
+
+        const syncDirs = new Map();
+        assert.equal(checked.localFile(root, 'cover.jpg', undefined, syncDirs), null);
+        assert.ok(syncTimeout >= 15000);
+        assert.equal(checked.hasDriveProbeFailed(syncDirs), true);
+
+        shouldFailSync = false;
+        const okDirs = new Map();
+        assert.ok(checked.localFile(root, 'cover.jpg', undefined, okDirs));
+        assert.equal(checked.hasDriveProbeFailed(okDirs), false);
+    } finally { t.mock.restoreAll(); }
+});
+
 test('metadata paths are relative, portable file names before filesystem access', t => {
     const root = fixture(t);
     const probes = [
@@ -135,6 +176,7 @@ test('Hub lists and serves only regular previews from the synthetic Workshop', a
     fs.writeFileSync(path.join(fallbackId, 'project.json'), JSON.stringify({ preview: 'directory.jpg' }));
     const probeLog = path.join(root, 'drive-probes');
     const releaseProbe = path.join(root, 'drive-probe-continue');
+    const failProbe = path.join(root, 'drive-probe-fail');
     const remapped = path.join(root, 'drive-remapped');
     const preload = [];
     const previewIds = Array.from({ length: 12 }, (_, i) => 201 + i);
@@ -164,6 +206,10 @@ cp.execFile = (file, args, options, callback) => {
     const ready = setInterval(() => {
         if (!fs.existsSync(${JSON.stringify(releaseProbe)})) return;
         clearInterval(ready);
+        if (fs.existsSync(${JSON.stringify(failProbe)})) {
+            callback(Object.assign(new Error('probe timeout'), { code: 'ETIMEDOUT' }), '');
+            return;
+        }
         callback(null, classify());
     }, 15);
 };
@@ -231,6 +277,11 @@ http.createServer = (...args) => {
     assert.equal(sessionResponse.status, 200);
     const { session } = await sessionResponse.json();
     const headers = { Authorization: 'Bearer ' + session };
+    if (process.platform === 'win32') {
+        fs.writeFileSync(failProbe, '');
+        assert.equal((await fetch(base + '/api/preview/101', { headers })).status, 404);
+        fs.unlinkSync(failProbe);
+    }
     const response = await fetch(base + '/api/wallpapers', { headers });
     assert.equal(response.status, 200);
     const { wallpapers } = await response.json();
