@@ -214,9 +214,19 @@ async function checkStandaloneHub({ temp, toolkit, shim, env, state, resources, 
     const { installationKey } = require('../core/wallpaper_state');
     const scopeA = installationKey(resources);
     const scopeB = installationKey(second);
-    const workshop = path.join(temp, 'standalone-workshop');
-    fs.mkdirSync(path.join(workshop, '303'), { recursive: true });
-    fs.writeFileSync(path.join(workshop, '303', 'preview.jpg'), 'synthetic wallpaper');
+    const library = path.join(temp, 'standalone-workshop');
+    const workshopItem = path.join(library, 'steamapps', 'workshop', 'content', '431960', '303');
+    fs.mkdirSync(workshopItem, { recursive: true });
+    fs.writeFileSync(path.join(workshopItem, 'project.json'), JSON.stringify({ type: 'image', file: 'poster.jpg' }));
+    fs.writeFileSync(path.join(workshopItem, 'poster.jpg'), 'synthetic wallpaper');
+    const reader = fs.readFileSync(path.join(repo, 'wallpaper_engine_reader.js'), 'utf8');
+    const roots = /function getSteamRoots\(directories = new Map\(\)\) \{[\s\S]*?\r?\n\}/;
+    assert.match(reader, roots);
+    fs.writeFileSync(path.join(toolkit, 'standalone_workshop_reader.cjs'),
+        reader.replace(roots, () => 'function getSteamRoots() { return [' + JSON.stringify(library) + ']; }'));
+    fs.appendFileSync(path.join(toolkit, 'wallpaper_engine_reader.js'), `
+Object.assign(exports, require('./standalone_workshop_reader.cjs'), { getActiveWallpaper: exports.getActiveWallpaper });
+`);
     const browserArgs = path.join(temp, 'standalone-browser-arguments');
     const browserShim = path.join(temp, 'open-browser.cjs');
     fs.writeFileSync(browserShim, `const fs = require('node:fs');
@@ -230,9 +240,9 @@ require('node:child_process').spawn = (_program, args) => {
 };\n`);
     const hubFile = path.join(toolkit, 'wallpaper_hub_server.js');
     const source = fs.readFileSync(path.join(repo, 'wallpaper_hub_server.js'), 'utf8');
+    assert.ok(source.includes('const PORT = 3210;') && source.includes('server.listen(PORT, HOST, () => {'));
     fs.writeFileSync(hubFile, source.replace('const PORT = 3210;', 'let PORT = Number(process.env.FIXTURE_HUB_PORT || 0);')
-        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;')
-        .replace(/const candidateDirs = \[[\s\S]*?\n    \];/, 'const candidateDirs = ' + JSON.stringify([workshop]) + ';'));
+        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
     const hubEnv = { ...env, NODE_OPTIONS: '--require="' + shim.replaceAll('\\', '/') + '"' };
     const hub = spawn(process.execPath, [hubFile], { cwd: toolkit, env: hubEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     try {

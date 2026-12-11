@@ -134,35 +134,51 @@ module.exports = {
         const safeMedia = (wallpaper, file, extensions) => wallpaper?.dir && file
             ? localFile(wallpaper.dir, path.relative(wallpaper.dir, file), extensions) : null;
         const prepScript = path.join(ctx.rootDir, 'prepare_hd_wallpaper.py');
-        let wp = weReader.getActiveWallpaper(userCfg.monitor, userCfg.workshopId);
+        const selected = ctx.shared.selectedResource;
+        const readWallpaper = () => {
+            if (!selected) return weReader.getActiveWallpaper(userCfg.monitor, userCfg.workshopId);
+            const exact = weReader.getWallpaperForSelection(selected);
+            if (!exact) throw new Error('RESOURCE_CHANGED');
+            return exact;
+        };
+        let wp = readWallpaper();
         if (ctx.hostHelpers?.runPrepareHdWallpaper && userCfg.workshopId && fs.existsSync(prepScript)) {
             try {
-                ctx.hostHelpers.runPrepareHdWallpaper(prepScript, userCfg);
-                wp = weReader.getActiveWallpaper(userCfg.monitor, userCfg.workshopId);
+                ctx.hostHelpers.runPrepareHdWallpaper(prepScript, userCfg, selected ? wp.dir : undefined);
             } catch (error) {
                 console.warn('[壁纸引擎] 高清封面处理失败:', error.code || error.name);
             }
+            wp = readWallpaper();
         }
         let poster = safeMedia(wp, wp?.mediaPath, IMAGE_EXTENSIONS);
         let video = safeMedia(wp, wp?.videoPath, VIDEO_EXTENSIONS);
         let lastGood = ctx.shared.wallpaperPrevious?.lastGood;
+        let lastGoodResource = ctx.shared.wallpaperPrevious?.lastGoodResource ?? null;
+        let mediaSelection = selected;
         if (wp && !video && isLowResThumbnail(poster)) {
             if (!lastGood && (ctx.shared.firstWallpaperInstall || !stored)) {
                 const previous = state.readLegacyLastGood(ctx.rootDir);
                 if (typeof previous?.workshopId === 'string' && /^\d{1,20}$/.test(previous.workshopId)) lastGood = previous.workshopId;
             }
             console.warn('[壁纸引擎] 所选壁纸暂无完整视频或高清原画，本次不使用低清素材。');
-            const fallback = lastGood && weReader.getWallpaperById(lastGood);
+            const fallback = lastGoodResource === null ? lastGood && weReader.getWallpaperById(lastGood)
+                : lastGoodResource.id === lastGood && weReader.getWallpaperForSelection(lastGoodResource);
             const fallbackPoster = safeMedia(fallback, fallback?.mediaPath, IMAGE_EXTENSIONS);
             const fallbackVideo = safeMedia(fallback, fallback?.videoPath, VIDEO_EXTENSIONS);
             if (fallbackPoster || fallbackVideo) {
                 console.warn('[壁纸引擎] 继续使用上一张正常的壁纸。');
                 wp = fallback;
+                mediaSelection = lastGoodResource;
                 poster = fallbackPoster;
                 video = fallbackVideo;
             }
         } else if (userCfg.workshopId && (poster || video)) {
             lastGood = userCfg.workshopId;
+            if (selected) {
+                lastGoodResource = { id: selected.id, dir: selected.dir, resourceId: selected.resourceId };
+            } else if (lastGoodResource?.id !== lastGood || lastGoodResource.dir !== wp.dir) {
+                lastGoodResource = null;
+            }
         }
         if (!poster && !video) return;
 
@@ -172,8 +188,11 @@ module.exports = {
                 dir: wp.dir,
                 poster: poster ? path.relative(wp.dir, poster.path) : null,
                 video: video ? path.relative(wp.dir, video.path) : null,
-                selectedId: userCfg.workshopId, effects, lastGood
+                selectedId: userCfg.workshopId,
+                ...(mediaSelection && wp.dir === mediaSelection.dir ? { resourceId: mediaSelection.resourceId } : {}),
+                effects, lastGood
             };
+            ctx.shared.wallpaperLastGoodResource = lastGoodResource;
             return;
         }
         const image = poster ? readLocalFile(poster) : null;

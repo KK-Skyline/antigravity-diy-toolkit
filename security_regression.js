@@ -23,6 +23,7 @@ if (process.platform === 'win32') {
     fixture = fs.realpathSync.native(alias);
 }
 const fixtureConfig = path.join(fixture, 'wallpaper_config.json');
+const workshopItem = path.join(fixture, 'steamapps', 'workshop', 'content', '431960', '123');
 const calls = path.join(fixture, 'localizer.calls');
 const appliedConfigs = path.join(fixture, 'localizer.applied');
 const failFlag = path.join(fixture, 'localizer.fail');
@@ -42,17 +43,22 @@ const fixtureKey = path.join(runtimeBase, 'antigravity2-cn', 'hub', 'identity.ke
 const privateConfig = path.join(runtimeBase, 'antigravity2-cn', 'wallpaper', 'wallpaper_config.json');
 
 function prepareFixture() {
-    const wallpaperRoot = path.join(fixture, 'workshop');
-    fs.mkdirSync(path.join(wallpaperRoot, '123'), { recursive: true });
-    fs.writeFileSync(path.join(wallpaperRoot, '123', 'preview.png'), 'synthetic thumbnail');
+    fs.mkdirSync(workshopItem, { recursive: true });
+    fs.writeFileSync(path.join(workshopItem, 'project.json'), JSON.stringify({ type: 'image', file: 'preview.png' }));
+    fs.writeFileSync(path.join(workshopItem, 'preview.png'), 'synthetic thumbnail');
+    const reader = fs.readFileSync(path.join(__dirname, 'wallpaper_engine_reader.js'), 'utf8');
+    const roots = /function getSteamRoots\(directories = new Map\(\)\) \{[\s\S]*?\r?\n\}/;
+    assert.match(reader, roots);
+    fs.writeFileSync(path.join(fixture, 'wallpaper_engine_reader.js'),
+        reader.replace(roots, () => 'function getSteamRoots() { return [' + JSON.stringify(fixture) + ']; }'));
     const source = fs.readFileSync(path.join(__dirname, 'wallpaper_hub_server.js'), 'utf8');
-    const roots = source.match(/const candidateDirs = \[[\s\S]*?\n    \];/g);
-    assert.strictEqual(roots?.length, 1, 'Wallpaper root insertion point changed');
+    assert.ok(source.includes('const PORT = 3210;') && source.includes('server.listen(PORT, HOST, () => {'));
     fs.writeFileSync(path.join(fixture, 'wallpaper_hub_server.js'),
-        source.replace(roots[0], 'const candidateDirs = [' + JSON.stringify(wallpaperRoot) + '];')
-            .replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
+        source.replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
             .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
-    for (const file of ['hub.css', 'hub.js']) fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
+    for (const file of ['hub.css', 'hub.js', 'hub_i18n.css', 'hub_i18n.js']) {
+        fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
+    }
     fs.mkdirSync(path.join(fixture, 'core'));
     for (const f of ['wallpaper_paths.js', 'hub_session.js', 'wallpaper_state.js', 'file_identity.js']) {
         fs.copyFileSync(path.join(__dirname, 'core', f), path.join(fixture, 'core', f));
@@ -218,10 +224,45 @@ async function main() {
 
     const list = await request('/api/wallpapers');
     assert.strictEqual(list.status, 200);
-    assert.ok(JSON.parse(list.text).wallpapers.some(item => item.id === '123'));
+    const wallpapers = JSON.parse(list.text).wallpapers;
+    const selected = wallpapers.find(item => item.id === '123');
+    assert.ok(selected);
     assert.strictEqual(list.headers['cache-control'], 'no-store');
-    for (const item of JSON.parse(list.text).wallpapers) {
-        assert.deepStrictEqual(Object.keys(item).sort(), ['hasAnimated', 'hasPreview', 'id', 'isActive', 'title', 'type']);
+    for (const item of wallpapers) {
+        assert.deepStrictEqual(Object.keys(item).sort(),
+            ['hasAnimated', 'hasPreview', 'id', 'isActive', 'previewRevision', 'resourceId', 'title', 'type']);
+        assert.match(item.resourceId, /^[0-9a-f]{64}$/);
+        assert.match(item.previewRevision, /^[0-9a-f]{64}$/);
+    }
+    const exactPreview = await request(`/api/preview/${selected.resourceId}?revision=${selected.previewRevision}`);
+    assert.strictEqual(exactPreview.status, 200);
+    assert.strictEqual(exactPreview.headers['cache-control'], 'no-store');
+    assert.strictEqual(exactPreview.text, previewResponse.text);
+    const resourceRoute = `/api/preview/${selected.resourceId}`;
+    const compatiblePreview = await request(resourceRoute);
+    assert.strictEqual(compatiblePreview.status, 200);
+    assert.strictEqual(compatiblePreview.text, exactPreview.text);
+    const previewFile = path.join(workshopItem, 'preview.png');
+    const expectedDigest = hash(previewFile);
+    for (const response of [previewResponse, compatiblePreview, exactPreview]) {
+        assert.strictEqual(response.headers['x-hub-preview-digest'], expectedDigest);
+    }
+
+    const originalPreview = fs.readFileSync(previewFile);
+    try {
+        fs.truncateSync(previewFile, 64 * 1024 * 1024 + 1);
+        const refreshed = await request('/api/wallpapers?refresh=1');
+        assert.strictEqual(refreshed.status, 200);
+        const large = JSON.parse(refreshed.text).wallpapers.find(item => item.id === '123');
+        assert.strictEqual(large?.largePreview, true);
+        for (const route of ['/api/preview/123', `/api/preview/${large.resourceId}`]) {
+            const oversized = await request(route);
+            assert.strictEqual(oversized.status, 413);
+            assert.strictEqual(JSON.parse(oversized.text).code, 'HUB_PREVIEW_TOO_LARGE');
+        }
+    } finally {
+        fs.writeFileSync(previewFile, originalPreview);
+        assert.strictEqual((await request('/api/wallpapers?refresh=1')).status, 200);
     }
     const badHost = await request('/', { headers: { Host: 'evil.example' } });
     assert.strictEqual(badHost.status, 403);
@@ -393,18 +434,47 @@ async function main() {
     assert.equal(scopedUpdate.installations[scopeA].settings.blur, 4);
     assert.equal(scopedUpdate.installations[scopeB].settings.blur, 9);
 
-    await request('/api/wallpapers?refresh=1');
-    fs.unlinkSync(path.join(fixture, 'workshop', '123', 'preview.png'));
-    fs.rmdirSync(path.join(fixture, 'workshop', '123'));
+    const ready = await request('/api/wallpapers?refresh=1');
+    assert.equal(ready.status, 200);
+    const effective = JSON.parse(ready.text).wallpapers.find(item => item.id === '123');
+    assert.ok(effective);
+    const installationB = scopedUpdate.installations[scopeB];
+    const withMedia = (workshopId, media) => ({ ...scopedUpdate, installations: { ...scopedUpdate.installations,
+        [scopeB]: { ...installationB, settings: { ...installationB.settings, enabled: true, workshopId }, media } } });
+    const getActive = async () => {
+        const response = await request('/api/wallpapers', { headers: { Authorization: bSession } });
+        assert.equal(response.status, 200);
+        const catalogue = JSON.parse(response.text);
+        return [catalogue.activeId, catalogue.activeResourceId, catalogue.wallpapers.filter(item => item.isActive).map(item => item.id)];
+    };
+    const currentMedia = { dir: workshopItem, resourceId: effective.resourceId, selectedId: '401' };
+    try {
+        fs.writeFileSync(privateConfig, JSON.stringify(withMedia('401', currentMedia)));
+        assert.deepEqual(await getActive(), ['401', effective.resourceId, ['123']]);
+        fs.writeFileSync(privateConfig, JSON.stringify(withMedia('402', currentMedia)));
+        assert.deepEqual(await getActive(), ['402', '', []]);
+        fs.writeFileSync(privateConfig, JSON.stringify(withMedia('123', {
+            ...currentMedia, selectedId: '123', resourceId: 'f'.repeat(64)
+        })));
+        assert.deepEqual(await getActive(), ['123', '', []]);
+        fs.writeFileSync(privateConfig, JSON.stringify(withMedia('123', { dir: workshopItem })));
+        assert.deepEqual(await getActive(), ['123', effective.resourceId, ['123']]);
+    } finally {
+        fs.writeFileSync(privateConfig, JSON.stringify(scopedUpdate));
+    }
+    fs.unlinkSync(path.join(workshopItem, 'preview.png'));
+    fs.unlinkSync(path.join(workshopItem, 'project.json'));
+    fs.rmdirSync(workshopItem);
     const vanishedFolder = await post('/api/open-folder', { id: '123' });
-    assert.strictEqual(vanishedFolder.status, 500);
+    assert.strictEqual(vanishedFolder.status, 409);
     assert.deepStrictEqual(JSON.parse(vanishedFolder.text),
-        { success: false, code: 'OPEN_FOLDER_FAILED', error: '无法打开壁纸目录。' });
+        { success: false, code: 'RESOURCE_CHANGED' });
     assert.ok(!vanishedFolder.text.includes(fixture));
     assert.doesNotMatch(vanishedFolder.text, /ENOENT|realpath|lstat/);
 
     const engine = fs.readFileSync(path.join(__dirname, 'localization_engine.js'), 'utf8');
-    assert.match(engine, /execFileSync\('python', \[prepScript, String\(userCfg\.workshopId\)\]/);
+    assert.match(engine, /const target = selectedDirectory \|\| String\(userCfg\.workshopId\);/);
+    assert.match(engine, /execFileSync\('python', \[prepScript, target\], \{[^}]*shell: false/);
     assert.doesNotMatch(engine, /execSync\(`python/);
     const output = server.output.stdout + server.output.stderr;
     assert.ok(!output.includes(grant.ticket) && !output.includes(fixtureSession) && !output.includes(key.toString('hex')));

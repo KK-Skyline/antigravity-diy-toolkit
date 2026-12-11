@@ -195,8 +195,9 @@ function getActivePlugins() {
 }
 
 const hostHelpers = {
-    runPrepareHdWallpaper(prepScript, userCfg) {
-        child_process.execFileSync('python', [prepScript, String(userCfg.workshopId)], { stdio: 'ignore', windowsHide: true, shell: false });
+    runPrepareHdWallpaper(prepScript, userCfg, selectedDirectory) {
+        const target = selectedDirectory || String(userCfg.workshopId);
+        child_process.execFileSync('python', [prepScript, target], { stdio: 'ignore', windowsHide: true, shell: false });
     }
 };
 
@@ -261,7 +262,7 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
     }
 
     const { active, allConfigs } = options.plugins;
-    const { state, owner, hubConfig, manageState } = options;
+    const { state, owner, hubConfig, selectedResource, manageState } = options;
     const key = manageState ? installationKey(resourcesDir) : null;
     const stored = manageState ? owner.run(state.read) : null;
     const saved = stored || (manageState ? owner.run(() => state.readLegacy(__dirname)) : null) || {};
@@ -274,7 +275,7 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
         isV2: true,
         cliFlags: { USE_TW, USE_DARK_BLUE, USE_WALLPAPER, BRAND_TITLE_MODE, NO_I18N },
         allConfigs,
-        shared: { wallpaperState: settings, wallpaperPrevious: previous, firstWallpaperInstall: !stored },
+        shared: { wallpaperState: settings, wallpaperPrevious: previous, firstWallpaperInstall: !stored, selectedResource },
         hostHelpers: owner.uid ? {} : hostHelpers
     });
     owner.run(() => injector.runPrepare(active, ctx));
@@ -284,6 +285,8 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
             settings, updated: Date.now(), installDir: options.installDir, resourcesDir,
             media: ctx.shared.wallpaperMedia || null,
             lastGood: ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            lastGoodResource: ctx.shared.wallpaperLastGoodResource === undefined
+                ? previous.lastGoodResource ?? null : ctx.shared.wallpaperLastGoodResource,
             uiLocale: !active.some(plugin => plugin.manifest.id === 'i18n-zh') ? 'en'
                 : allConfigs['i18n-zh']?.locale === 'zh-TW' ? 'zh-TW' : 'zh-CN',
             launcher: active.some(plugin => plugin.manifest.id === 'wallpaper-hub-launcher')
@@ -489,6 +492,7 @@ async function main() {
     const owner = hostEnv.wallpaperStateOwner();
     const state = createWallpaperState(getPrivateRuntimeDir(owner.home));
     let scopedInstall;
+    let selectedResource;
     if (hubConfig || hubRequest) {
         let candidate;
         try { candidate = hubRequest ? owner.run(() => state.readRequest(hubRequest)) : JSON.parse(hubConfig); }
@@ -505,6 +509,7 @@ async function main() {
                 throw new Error('Hub installation is no longer registered');
             }
             manualDir = resolved;
+            selectedResource = candidate.selectedResource;
             candidate = candidate.config;
         }
         if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
@@ -514,6 +519,12 @@ async function main() {
                 (typeof candidate[key] !== 'number' || !Number.isFinite(candidate[key]) || candidate[key] < min || candidate[key] > max)) ||
             (candidate.flipHorizontal !== undefined && typeof candidate.flipHorizontal !== 'boolean')) {
             throw new Error('Invalid Hub config');
+        }
+        if (selectedResource !== undefined && (!selectedResource ||
+            selectedResource.id !== candidate.workshopId ||
+            typeof selectedResource.dir !== 'string' || !path.isAbsolute(selectedResource.dir) ||
+            typeof selectedResource.resourceId !== 'string' || !/^[a-f0-9]{64}$/.test(selectedResource.resourceId))) {
+            throw new Error('Invalid Workshop selection');
         }
         hubConfig = candidate;
     }
@@ -604,7 +615,7 @@ async function main() {
         console.log("====== 正在安装 Antigravity 中文汉化 ======");
         if (isV2) {
             success = await install20(resourcesDir, transaction, confirmUnverified,
-                { plugins, state, owner, hubConfig, manageState, installDir }, txCtx);
+                { plugins, state, owner, hubConfig, selectedResource, manageState, installDir }, txCtx);
         } else {
             success = install10(installDir);
         }

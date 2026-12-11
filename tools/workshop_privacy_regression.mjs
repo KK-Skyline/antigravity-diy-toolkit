@@ -47,6 +47,10 @@ test('Windows drive probe uses extended timeout and marks failures without leaki
     let syncTimeout = 0;
     let shouldFailSync = true;
     t.mock.method(console, 'warn', message => warnings.push(String(message)));
+    t.mock.method(process.hrtime, 'bigint', () => 0n);
+    t.mock.method(childProcess, 'spawn', () => {
+        throw new Error('resident classification fixture detail');
+    });
     t.mock.method(childProcess, 'execFile', (_file, _args, options, callback) => {
         asyncTimeout = options?.timeout || 0;
         callback(Object.assign(new Error('sensitive detail'), { code: 'ETIMEDOUT' }), '');
@@ -158,7 +162,7 @@ test('Workshop reader preserves nested video, safe preview and configured local 
     const runRequire = createRequire(reader);
     runRequire.main = module;
     let report;
-    vm.runInNewContext(fs.readFileSync(reader, 'utf8'), { require: runRequire, module,
+    vm.runInNewContext(fs.readFileSync(reader, 'utf8'), { require: runRequire, module, process: { platform: process.platform }, Buffer,
         console: { log: value => { report = value; } } });
     assert.equal(JSON.parse(report).hasVideo, true);
     assert.doesNotMatch(report, /movie\.mp4|fixture-private-title|preview\.jpg|config\.json/);
@@ -166,7 +170,7 @@ test('Workshop reader preserves nested video, safe preview and configured local 
 
 test('Hub lists and serves only regular previews from the synthetic Workshop', async t => {
     const root = fixture(t);
-    const workshop = path.join(root, 'workshop');
+    const workshop = path.join(root, 'steamapps', 'workshop', 'content', '431960');
     const regularId = path.join(workshop, '101');
     const fallbackId = path.join(workshop, '102');
     fs.mkdirSync(path.join(regularId, 'images'), { recursive: true });
@@ -176,8 +180,9 @@ test('Hub lists and serves only regular previews from the synthetic Workshop', a
     fs.writeFileSync(path.join(fallbackId, 'project.json'), JSON.stringify({ preview: 'directory.jpg' }));
     const probeLog = path.join(root, 'drive-probes');
     const releaseProbe = path.join(root, 'drive-probe-continue');
-    const failProbe = path.join(root, 'drive-probe-fail');
     const remapped = path.join(root, 'drive-remapped');
+    const failedProbe = path.join(root, 'drive-probe-failed');
+    const failedFallback = path.join(root, 'drive-probe-fallback-failed');
     const preload = [];
     const previewIds = Array.from({ length: 12 }, (_, i) => 201 + i);
     if (process.platform === 'win32') {
@@ -190,6 +195,8 @@ test('Hub lists and serves only regular previews from the synthetic Workshop', a
         fs.writeFileSync(shim, `const fs = require('node:fs');
 const cp = require('node:child_process');
 const http = require('node:http');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
 const log = value => fs.appendFileSync(${JSON.stringify(probeLog)}, value + '\\n');
 const classify = () => fs.existsSync(${JSON.stringify(remapped)}) ? '' : ${JSON.stringify(path.parse(root).root)};
 const isProbe = args => args.some(arg => arg.includes('[IO.DriveInfo]::GetDrives()'));
@@ -202,41 +209,72 @@ cp.execFileSync = (file, args, options) => {
 const exec = cp.execFile;
 cp.execFile = (file, args, options, callback) => {
     if (!isProbe(args)) return exec(file, args, options, callback);
-    log('async');
-    const ready = setInterval(() => {
-        if (!fs.existsSync(${JSON.stringify(releaseProbe)})) return;
+    log('fallback');
+    fs.writeFileSync(${JSON.stringify(releaseProbe)}, '');
+    setImmediate(() => {
+        const error = fs.existsSync(${JSON.stringify(failedFallback)})
+            ? Object.assign(new Error('fixture detail'), { code: 'ETIMEDOUT' }) : null;
+        callback(error, error ? '' : classify());
+    });
+};
+const spawn = cp.spawn;
+cp.spawn = (file, args, options) => {
+    if (!isProbe(args)) return spawn(file, args, options);
+    log('spawn');
+    const worker = new EventEmitter();
+    worker.stdin = new PassThrough();
+    worker.stdout = new PassThrough();
+    worker.unref = () => {};
+    let ready;
+    worker.kill = () => {
         clearInterval(ready);
-        if (fs.existsSync(${JSON.stringify(failProbe)})) {
-            callback(Object.assign(new Error('probe timeout'), { code: 'ETIMEDOUT' }), '');
-            return;
-        }
-        callback(null, classify());
-    }, 15);
+        worker.stdin.destroy();
+        worker.stdout.destroy();
+    };
+    worker.stdin.on('data', chunk => {
+        if (String(chunk) !== 'classify\\n') throw new Error('Unexpected classification command');
+        log('async');
+        ready = setInterval(() => {
+            if (!fs.existsSync(${JSON.stringify(releaseProbe)})) return;
+            clearInterval(ready);
+            if (fs.existsSync(${JSON.stringify(failedProbe)})) {
+                fs.unlinkSync(${JSON.stringify(failedProbe)});
+                worker.emit('exit', 1);
+            } else {
+                worker.stdout.write(classify().slice(0, 1) + '\\n');
+            }
+        }, 15);
+    });
+    return worker;
 };
 const create = http.createServer;
 http.createServer = (...args) => {
     const server = create(...args);
-    server.on('request', req => { if (/^\\/api\\/preview\\/2\\d\\d$/.test(req.url)) log('preview'); });
+    server.on('request', req => { if (/^\\/api\\/preview\\/[0-9a-f]{64}$/.test(req.url)) log('preview'); });
     return server;
 };\n`);
         preload.push('--require', shim);
     }
-    fs.writeFileSync(path.join(root, 'wallpaper_engine_reader.js'), 'module.exports = {};');
+    const productionReader = fs.readFileSync(new URL('../wallpaper_engine_reader.js', import.meta.url), 'utf8');
+    const roots = /function getSteamRoots\(directories = new Map\(\)\) \{[\s\S]*?\r?\n\}/;
+    assert.match(productionReader, roots);
+    fs.writeFileSync(path.join(root, 'wallpaper_engine_reader.js'),
+        productionReader.replace(roots, () => 'function getSteamRoots() { return [' + JSON.stringify(root) + ']; }'));
     fs.mkdirSync(path.join(root, 'core'));
-    for (const file of ['wallpaper_paths.js', 'hub_session.js', 'wallpaper_state.js', 'file_identity.js']) {
-        fs.copyFileSync(new URL('../core/' + file, import.meta.url), path.join(root, 'core', file));
+    for (const file of ['wallpaper_paths.js', 'hub_session.js', 'wallpaper_state.js', 'file_identity.js',
+        'install_lock.js', 'wallpaper_host.js', 'wallpaper_deployment.js']) {
+        const sourceFile = new URL('../core/' + file, import.meta.url);
+        if (fs.existsSync(sourceFile)) fs.copyFileSync(sourceFile, path.join(root, 'core', file));
     }
     fs.writeFileSync(path.join(root, 'core', 'host_env.js'),
         'exports.probeInstallationDir = () => null; exports.resolveResourcesDir = () => null;\n');
 
     const source = fs.readFileSync(new URL('../wallpaper_hub_server.js', import.meta.url), 'utf8');
     assert.match(source, /const PORT = 3210;/);
-    assert.match(source, /const candidateDirs = \[[\s\S]*?\n    \];/);
     const serverPath = path.join(root, 'wallpaper_hub_server.js');
     fs.writeFileSync(serverPath, source
         .replace('const PORT = 3210;', 'let PORT = 0;')
-        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;')
-        .replace(/const candidateDirs = \[[\s\S]*?\n    \];/, 'const candidateDirs = ' + JSON.stringify([workshop]) + ';'));
+        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
     const server = childProcess.spawn(process.execPath, [...preload, serverPath], {
         stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: root, LOCALAPPDATA: root, USERPROFILE: root }
     });
@@ -277,33 +315,30 @@ http.createServer = (...args) => {
     assert.equal(sessionResponse.status, 200);
     const { session } = await sessionResponse.json();
     const headers = { Authorization: 'Bearer ' + session };
-    if (process.platform === 'win32') {
-        fs.writeFileSync(failProbe, '');
-        assert.equal((await fetch(base + '/api/preview/101', { headers })).status, 404);
-        fs.unlinkSync(failProbe);
-    }
     const response = await fetch(base + '/api/wallpapers', { headers });
     assert.equal(response.status, 200);
     const { wallpapers } = await response.json();
+    const previewRoute = id => base + '/api/preview/' + wallpapers.find(item => item.id === String(id)).resourceId;
     const invalidPreview = wallpapers.find(item => item.id === '102');
     assert.equal(invalidPreview.hasPreview, false);
-    const preview = await fetch(base + '/api/preview/101', { headers });
+    const preview = await fetch(previewRoute(101), { headers });
     assert.equal(preview.status, 200);
     assert.equal(await preview.text(), 'synthetic PNG');
-    assert.equal((await fetch(base + '/api/preview/102', { headers })).status, 404);
+    assert.equal((await fetch(previewRoute(102), { headers })).status, 404);
     if (process.platform === 'win32') {
         const count = key => fs.readFileSync(probeLog, 'utf8').split('\n').filter(line => line === key).length;
-        const baseline = { sync: count('sync'), async: count('async') };
+        const baseline = { sync: count('sync'), async: count('async'), previews: count('preview'), spawn: count('spawn') };
+        assert.equal(baseline.spawn, 1);
         fs.unlinkSync(releaseProbe);
         const burst = Promise.all(previewIds.map(async id => {
-            const result = await fetch(base + '/api/preview/' + id, { headers, signal: AbortSignal.timeout(8000) });
+            const result = await fetch(previewRoute(id), { headers, signal: AbortSignal.timeout(8000) });
             return [result.status, await result.text()];
         }));
         burst.catch(() => {});
         try {
             const deadline = Date.now() + 5000;
-            while (count('preview') < previewIds.length && Date.now() < deadline) await delay(15);
-            assert.equal(count('preview'), previewIds.length);
+            while (count('preview') < baseline.previews + previewIds.length && Date.now() < deadline) await delay(15);
+            assert.equal(count('preview'), baseline.previews + previewIds.length);
             assert.equal(count('sync'), baseline.sync, 'authenticated previews must not launch a synchronous drive probe');
             assert.equal(count('async'), baseline.async + 1, 'concurrent lookups share only their in-flight probe');
             const page = await fetch(base + '/', { signal: AbortSignal.timeout(5000) });
@@ -313,9 +348,30 @@ http.createServer = (...args) => {
             fs.writeFileSync(releaseProbe, '');
         }
         assert.deepEqual(await burst, previewIds.map(id => [200, 'synthetic JPEG ' + id]));
+        const afterBurst = count('async');
         fs.writeFileSync(remapped, '');
-        assert.equal((await fetch(base + '/api/preview/201', { headers })).status, 404);
+        assert.equal((await fetch(previewRoute(201), { headers })).status, 404);
         assert.equal(count('sync'), baseline.sync);
-        assert.equal(count('async'), baseline.async + 2, 'a later request rechecks a remapped drive');
+        assert.equal(count('async'), afterBurst + 1, 'a later request rechecks a remapped drive');
+        assert.equal(count('spawn'), baseline.spawn, 'the fresh classifications used the same worker');
+        fs.unlinkSync(remapped);
+        fs.writeFileSync(failedProbe, '');
+        assert.equal((await fetch(previewRoute(201), { headers })).status, 200);
+        assert.equal(count('fallback'), 1, 'a crashed worker triggers one fresh classification');
+        assert.equal(count('spawn'), baseline.spawn + 1, 'the publish-time check starts a new worker');
+        fs.writeFileSync(failedProbe, '');
+        fs.writeFileSync(failedFallback, '');
+        const failedCatalogue = await fetch(base + '/api/wallpapers?refresh=1', { headers });
+        assert.equal(failedCatalogue.status, 500);
+        assert.equal((await failedCatalogue.json()).code, 'WORKSHOP_SCAN_FAILED');
+        assert.equal(count('fallback'), 2);
+
+        fs.unlinkSync(failedFallback);
+        const probes = count('async');
+        const retry = await fetch(base + '/api/wallpapers', { headers });
+        assert.equal(retry.status, 200);
+        const recovered = (await retry.json()).wallpapers;
+        assert.ok(recovered.some(item => item.id === '101'));
+        assert.equal(count('async'), probes + 1, 'a failed scan must not retain or cache an empty catalogue');
     }
 });
