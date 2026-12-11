@@ -1,6 +1,7 @@
 #include <Windows.h>
 #include <Windows.Graphics.Capture.Interop.h>
 #include <d3d11_1.h>
+#include <dwmapi.h>
 #include <dxgi1_2.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.h>
@@ -58,6 +59,11 @@ struct Stats {
     unsigned painted{}, frames{}, fresh{}, matched{}, returned{};
     bool distinct_devices{}, same_adapter{}, import_verified{}, adapter_software{};
     D3D_FEATURE_LEVEL producer_level{}, receiver_level{};
+    HRESULT bind_initial{E_PENDING}, bind_after_present{E_PENDING}, present_flush{E_PENDING};
+    HRESULT cloak_query{E_PENDING}, bounds_query{E_PENDING};
+    DWORD cloak_flags{};
+    bool nonempty_bounds{};
+    bool painted_before_bind{}, compositor_frame_ready{}, rebind_attempted{};
 };
 
 struct Source {
@@ -126,6 +132,13 @@ struct Source {
                 std::wcscmp(type.data(), window_class) == 0 &&
                 GetWindowRect(window, &actual) && EqualRect(&bounds, &actual) &&
                 IsWindowVisible(window) && GetForegroundWindow() != window, "source_identity");
+    }
+
+    void paint(unsigned next, const char* stage) {
+        verify();
+        pattern = next;
+        painted = false;
+        require(RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW) && painted, stage);
     }
 
     bool close() {
@@ -307,7 +320,7 @@ struct Capture {
     Direct3D11CaptureFramePool pool{nullptr};
     GraphicsCaptureSession session{nullptr};
 
-    void open(const Source& source, ID3D11Device& producer, const char*& stage) {
+    void open(Source& source, ID3D11Device& producer, Stats& stats, const char*& stage) {
         stage = "wgc_support";
         if (!GraphicsCaptureSession::IsSupported()) {
             throw Failure{"runner_unsupported", stage, HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)};
@@ -320,7 +333,37 @@ struct Capture {
         device_check(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), inspectable.put()), stage);
         stage = "wgc_create_for_window";
         auto interop = get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-        device_check(interop->CreateForWindow(source.window, guid_of<GraphicsCaptureItem>(), put_abi(item)), stage);
+        const auto bind = [&] {
+            source.verify();
+            return interop->CreateForWindow(source.window, guid_of<GraphicsCaptureItem>(), put_abi(item));
+        };
+        stats.painted_before_bind = source.painted;
+        stats.bind_initial = bind();
+        if (stats.bind_initial == E_INVALIDARG) {
+            // Retry the same HWND after a known paint and compositor barrier.
+            // 同一 HWND 经过已知绘制和合成同步后重试。
+            stage = "wgc_source_prime";
+            source.paint(generations, stage);
+            stats.present_flush = DwmFlush();
+            RECT bounds{};
+            stats.cloak_query = DwmGetWindowAttribute(source.window, DWMWA_CLOAKED,
+                                                      &stats.cloak_flags, sizeof(stats.cloak_flags));
+            stats.bounds_query = DwmGetWindowAttribute(source.window, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                                       &bounds, sizeof(bounds));
+            stats.nonempty_bounds = stats.bounds_query == S_OK && !IsRectEmpty(&bounds);
+            stats.compositor_frame_ready = stats.present_flush == S_OK && stats.cloak_query == S_OK &&
+                !stats.cloak_flags && !IsIconic(source.window) && stats.nonempty_bounds;
+            if (stats.compositor_frame_ready) {
+                stage = "wgc_rebind_after_present";
+                item = nullptr;
+                stats.rebind_attempted = true;
+                stats.bind_after_present = bind();
+            }
+            const HRESULT outcome = stats.rebind_attempted ? stats.bind_after_present : stats.bind_initial;
+            if (outcome != S_OK) throw Failure{"probe_error", stage, outcome};
+        } else {
+            device_check(stats.bind_initial, stage);
+        }
         const auto size = item.Size();
         require(size.Width == width && size.Height == height, "capture_item_extent");
         stage = "wgc_frame_pool";
@@ -340,12 +383,8 @@ struct Capture {
         std::int64_t last{};
         for (unsigned pattern = 0; pattern < generations; ++pattern) {
             stage = "source_paint";
-            source.verify();
-            source.pattern = pattern;
-            source.painted = false;
             const auto since = qpc_100ns();
-            require(RedrawWindow(source.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW) &&
-                    source.painted, stage);
+            source.paint(pattern, stage);
             ++stats.painted;
             stage = "wgc_next_frame";
             const auto deadline = GetTickCount64() + 1800;
@@ -422,7 +461,7 @@ int main() {
                 shared.init(stats);
                 stage = "fixture_window";
                 source.open();
-                capture.open(source, *shared.producer.object, stage);
+                capture.open(source, *shared.producer.object, stats, stage);
                 capture.collect(source, shared, stats, stage);
                 require(stats.matched == generations && stats.returned >= stats.matched, "completion_counts");
                 result = {"capability_pass", "complete", S_OK};
@@ -446,11 +485,20 @@ int main() {
         "\"producerLevel\":%u,\"receiverLevel\":%u,\"distinctDevices\":%s,\"sameAdapter\":%s,"
         "\"importVerified\":%s,\"adapterSoftwareFlag\":%s,\"painted\":%u,\"wgcFrames\":%u,"
         "\"freshFrames\":%u,\"matched\":%u,\"returned\":%u,\"captureClosed\":%s,"
-        "\"sourceClosed\":%s,\"resourcesReleased\":%s}\n",
+        "\"sourceClosed\":%s,\"resourcesReleased\":%s,\"paintedBeforeBind\":%s,"
+        "\"initialBindHresult\":\"0x%08lX\",\"presentFlushHresult\":\"0x%08lX\","
+        "\"cloakQueryHresult\":\"0x%08lX\",\"boundsQueryHresult\":\"0x%08lX\","
+        "\"cloakFlags\":%lu,\"nonemptyFrameBounds\":%s,"
+        "\"compositorFrameReady\":%s,\"rebindAttempted\":%s,\"rebindHresult\":\"0x%08lX\"}\n",
         result.status, result.stage, static_cast<unsigned long>(result.code),
         static_cast<unsigned>(stats.producer_level), static_cast<unsigned>(stats.receiver_level),
         flag(stats.distinct_devices), flag(stats.same_adapter), flag(stats.import_verified),
         flag(stats.adapter_software), stats.painted, stats.frames, stats.fresh, stats.matched, stats.returned,
-        flag(capture_closed), flag(source_closed), flag(resources_released));
+        flag(capture_closed), flag(source_closed), flag(resources_released), flag(stats.painted_before_bind),
+        static_cast<unsigned long>(stats.bind_initial), static_cast<unsigned long>(stats.present_flush),
+        static_cast<unsigned long>(stats.cloak_query), static_cast<unsigned long>(stats.bounds_query),
+        stats.cloak_flags, flag(stats.nonempty_bounds),
+        flag(stats.compositor_frame_ready), flag(stats.rebind_attempted),
+        static_cast<unsigned long>(stats.bind_after_present));
     return std::strcmp(result.status, "capability_pass") == 0 ? 0 : 1;
 }

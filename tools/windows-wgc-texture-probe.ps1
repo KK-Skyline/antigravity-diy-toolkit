@@ -12,10 +12,11 @@ $work = if ($CompileOnly) { Join-Path $PSScriptRoot 'build-local' } else {
 $null = New-Item -ItemType Directory -Path $work -Force
 $reportPath = if (-not $CompileOnly) { Join-Path $env:RUNNER_TEMP 'windows-wgc-texture-probe.json' }
 $report = [ordered]@{
-    schemaVersion = 1
+    schemaVersion = 2
     commit = $env:GITHUB_SHA
     runnerImage = $env:ImageOS
     runnerImageVersion = $env:ImageVersion
+    osVersion = [Environment]::OSVersion.Version.ToString()
     status = 'probe_error'
     stage = 'build'
     exitCode = $null
@@ -34,7 +35,7 @@ try {
 setlocal EnableExtensions DisableDelayedExpansion
 call "%CI_WGC_DEV_CMD%" -arch=amd64 -host_arch=amd64 -winsdk=10.0.26100.0
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++20 /permissive- /EHsc /utf-8 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 "%CI_WGC_SOURCE%" /link /Brepro /INCREMENTAL:NO User32.lib Gdi32.lib D3D11.lib Dxgi.lib WindowsApp.lib
+cl /nologo /std:c++20 /permissive- /EHsc /utf-8 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 "%CI_WGC_SOURCE%" /link /Brepro /INCREMENTAL:NO User32.lib Gdi32.lib D3D11.lib Dxgi.lib Dwmapi.lib WindowsApp.lib
 exit /b %errorlevel%
 '@
     [IO.File]::WriteAllText((Join-Path $work 'build.cmd'), $cmd, [Text.Encoding]::ASCII)
@@ -82,20 +83,33 @@ exit /b %errorlevel%
         throw 'Unexpected native probe result.'
     }
     $report.probe = [ordered]@{ status = $native.status; stage = $native.stage; hresult = $native.hresult }
-    foreach ($name in @('producerLevel','receiverLevel','painted','wgcFrames','freshFrames','matched','returned')) {
+    foreach ($name in @('producerLevel','receiverLevel','painted','wgcFrames','freshFrames','matched','returned','cloakFlags')) {
         if (($native[$name] -isnot [int] -and $native[$name] -isnot [long]) -or $native[$name] -lt 0) {
             throw 'Unexpected native counter.'
         }
         $report.probe[$name] = $native[$name]
     }
     foreach ($name in @('distinctDevices','sameAdapter','importVerified','adapterSoftwareFlag',
-                        'captureClosed','sourceClosed','resourcesReleased')) {
+                        'captureClosed','sourceClosed','resourcesReleased',
+                        'paintedBeforeBind','compositorFrameReady','rebindAttempted','nonemptyFrameBounds')) {
         if ($native[$name] -isnot [bool]) { throw 'Unexpected native flag.' }
         $report.probe[$name] = $native[$name]
     }
+    foreach ($name in @('initialBindHresult','presentFlushHresult','cloakQueryHresult','boundsQueryHresult','rebindHresult')) {
+        if ($native[$name] -cnotmatch '^0x[0-9A-F]{8}$') { throw 'Unexpected bind HRESULT.' }
+        $report.probe[$name] = $native[$name]
+    }
+    if ($native.rebindAttempted -and ($native.initialBindHresult -cne '0x80070057' -or
+        $native.presentFlushHresult -cne '0x00000000' -or $native.cloakQueryHresult -cne '0x00000000' -or
+        $native.boundsQueryHresult -cne '0x00000000' -or $native.cloakFlags -ne 0 -or
+        -not ($native.compositorFrameReady -and $native.nonemptyFrameBounds))) {
+        throw 'Unexpected window rebind preconditions.'
+    }
     if ($native.status -ceq 'capability_pass') {
+        $bindPassed = if ($native.rebindAttempted) { $native.rebindHresult -ceq '0x00000000' }
+            else { $native.initialBindHresult -ceq '0x00000000' }
         if ($report.exitCode -ne 0 -or $native.stage -cne 'complete' -or
-            $native.hresult -cne '0x00000000' -or $native.painted -ne 6 -or $native.matched -ne 6 -or
+            -not $bindPassed -or $native.hresult -cne '0x00000000' -or $native.painted -ne 6 -or $native.matched -ne 6 -or
             $native.returned -lt $native.matched -or $native.freshFrames -lt $native.returned -or
             $native.wgcFrames -lt $native.freshFrames -or -not ($native.distinctDevices -and
             $native.sameAdapter -and $native.importVerified -and $native.captureClosed -and
