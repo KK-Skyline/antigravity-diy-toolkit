@@ -1,0 +1,32 @@
+name: Windows desktop capability preflight
+
+on:
+  push:
+    branches:
+      - codex/ci-desktop-preflight
+    paths:
+      - .github/workflows/windows-desktop-preflight.yml
+      - tools/windows-desktop-preflight.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  capability:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure desktop and graphics prerequisites
+        shell: pwsh
+        run: ./tools/windows-desktop-preflight.ps1
+      - name: Retain capability report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-preflight
+          path: ${{ runner.temp }}/windows-desktop-preflight.json
+          if-no-files-found: warn
+          retention-days: 7
