@@ -1,11 +1,19 @@
 let allWallpapers = [];
+    let catalogLoaded = false;
     let currentFilter = 'all';
     let selectedWp = null;
-    let activeWorkshopId = '';
+    let activeResourceId = '';
+    let watchedApplication = null;
+    let statusTimer;
     const sessionStorageKey = 'wallpaper-hub-session';
     const t = (key, vars) => window.HubI18n.t(key, vars);
     const tokenPattern = /^[0-9a-f]{64}$/;
     let authSession = null;
+    let sessionLoad = 0;
+    let listLoad = 0;
+    let applicationRevision = 0;
+    let loadingCatalogTail = false;
+    let renderedSearchGrid = null;
     try {
       const stored = sessionStorage.getItem(sessionStorageKey);
       if (tokenPattern.test(stored)) authSession = stored;
@@ -26,13 +34,26 @@ let allWallpapers = [];
     }
 
     function showLocked() {
+      sessionLoad++;
+      listLoad++;
+      applicationRevision++;
+      loadingCatalogTail = false;
       saveSession(null);
+      changedSources.clear();
+      previewContent.clear();
+      clearPreviewCache();
       allWallpapers = [];
-      activeWorkshopId = '';
+      catalogLoaded = false;
+      document.getElementById('emptyTip').classList.add('hidden');
+      activeResourceId = '';
+      watchedApplication = null;
+      clearTimeout(statusTimer);
+      showApplicationStatus();
       selectedWp = null;
       const grid = document.getElementById('grid');
       clearGridPreviews(grid);
       grid.replaceChildren();
+      renderedSearchGrid = null;
       for (const id of ['countAll', 'countScene', 'countVideo', 'countWeb']) document.getElementById(id).textContent = '0';
       closeDrawer();
       document.getElementById('drawerTitle').textContent = '';
@@ -67,19 +88,23 @@ let allWallpapers = [];
       }
       const ticket = params.get('launch');
       history.replaceState(null, '', location.pathname + location.search);
-      if (!tokenPattern.test(ticket)) return showLocked();
+      showLocked();
+      if (!tokenPattern.test(ticket)) return;
+      const load = sessionLoad;
       try {
         const response = await fetch('/_hub/session', {
           method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
           headers: { Authorization: 'Bearer ' + ticket }
         });
+        if (load !== sessionLoad) return;
         if (!response.ok) return showLocked();
         const { session } = await response.json();
+        if (load !== sessionLoad) return;
         if (!tokenPattern.test(session)) return showLocked();
         saveSession(session);
         await fetchWallpapers();
       } catch {
-        showLocked();
+        if (load === sessionLoad) showLocked();
       }
     }
 
@@ -97,51 +122,512 @@ let allWallpapers = [];
       return response;
     }
 
-    const previewLoads = new WeakMap();
+    const maxPreviewRequests = 6;
+    const maxWarmPreviewRequests = 18;
+    const maxBatchPreviews = 30;
+    const maxAnimationHeavyWarmBatch = 24;
+    const previewCacheBytes = 80 * 1024 * 1024;
+    const previewCacheEntries = 128;
+    const previewBatchTypes = ['', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    const previewIdleMs = 60_000;
+    const previewMaxAgeMs = 300_000;
+    const previewLoads = new Map();
+    const visiblePreviews = new Set();
+    const changedSources = new Set();
+    const previewContent = new Map();
+    const previewCache = new Map();
+    let cachedPreviewBytes = 0;
+    let previewExpiryTimer = 0;
+    let drawerPreview = null;
+    let previewFrame = 0;
+
     const previewObserver = new IntersectionObserver(entries => {
+      let changed = false;
       for (const { target, isIntersecting } of entries) {
-        if (!isIntersecting) continue;
-        previewObserver.unobserve(target);
-        loadPreview(target, target.dataset.preview);
+        if (setPreviewVisibility(target, isIntersecting)) changed = true;
       }
-    }, { rootMargin: '200px' });
+      if (changed) dispatchVisiblePreviews();
+    });
+
+    function setPreviewVisibility(img, visible) {
+      if (!img.isConnected || visible === visiblePreviews.has(img)) return false;
+      if (visible) {
+        visiblePreviews.add(img);
+        if (changedSources.has(img.dataset.preview)) showPreviewError(img, true, 'preview.sourceChanged');
+      } else {
+        visiblePreviews.delete(img);
+        clearPreview(img);
+      }
+      return true;
+    }
 
     function clearPreview(img) {
-      previewObserver.unobserve(img);
       const current = previewLoads.get(img);
       if (current) {
         current.controller.abort();
-        if (current.url) URL.revokeObjectURL(current.url);
         previewLoads.delete(img);
       }
       img.removeAttribute('src');
+      if (current?.url) URL.revokeObjectURL(current.url);
+      showPreviewError(img, false);
     }
 
     function clearGridPreviews(grid) {
+      previewObserver.disconnect();
+      previewObserver.takeRecords();
       for (const img of grid.querySelectorAll('img[data-preview]')) clearPreview(img);
+      visiblePreviews.clear();
     }
 
-    async function loadPreview(img, id) {
-      clearPreview(img);
-      const current = { controller: new AbortController(), url: null };
+    function showPreviewError(img, failed, key = 'preview.failed') {
+      img.style.visibility = failed ? 'hidden' : '';
+      const status = img.parentElement?.querySelector('[data-preview-error]');
+      if (status) {
+        status.hidden = !failed;
+        if (failed) {
+          status.dataset.i18n = key;
+          status.textContent = t(key);
+        }
+      }
+    }
+
+    function dropCachedPreview(id) {
+      const entry = previewCache.get(id);
+      if (entry) cachedPreviewBytes -= entry.blob.size;
+      previewCache.delete(id);
+    }
+
+    function clearPreviewCache() {
+      clearTimeout(previewExpiryTimer);
+      previewExpiryTimer = 0;
+      previewCache.clear();
+      cachedPreviewBytes = 0;
+    }
+
+    function expirePreviewCache() {
+      clearTimeout(previewExpiryTimer);
+      previewExpiryTimer = 0;
+      const now = performance.now();
+      let nextExpiry = Infinity;
+      for (const [id, entry] of previewCache) {
+        if (entry.expiresAt <= now) dropCachedPreview(id);
+        else nextExpiry = Math.min(nextExpiry, entry.expiresAt);
+      }
+      if (Number.isFinite(nextExpiry)) previewExpiryTimer = setTimeout(expirePreviewCache, nextExpiry - now);
+    }
+
+    function matchingPreviewBacking(digest, type, now) {
+      for (const entry of previewCache.values()) {
+        if (entry.digest === digest && entry.blob.type === type && entry.expiresAt > now) return entry;
+      }
+    }
+
+    function cachePreview(id, blob, digest, createdAt = performance.now()) {
+      dropCachedPreview(id);
+      const now = performance.now();
+      // Keep independent resource leases and charge each entry the full encoded size.
+      // 资源租约各自独立，每条缓存仍按完整编码体积计费。
+      const backing = matchingPreviewBacking(digest, blob.type, now);
+      if (backing) {
+        blob = backing.blob;
+        createdAt = Math.min(createdAt, backing.createdAt);
+      }
+      const expiresAt = Math.min(createdAt + previewMaxAgeMs, now + previewIdleMs);
+      if (blob.size > previewCacheBytes || expiresAt <= now) return blob;
+      while (previewCache.size >= previewCacheEntries || cachedPreviewBytes + blob.size > previewCacheBytes) {
+        dropCachedPreview(previewCache.keys().next().value);
+      }
+      previewCache.set(id, { blob, digest, createdAt, expiresAt });
+      cachedPreviewBytes += blob.size;
+      expirePreviewCache();
+      return blob;
+    }
+
+    function invalidatePreviewSource(id) {
+      changedSources.add(id);
+      previewContent.delete(id);
+      dropCachedPreview(id);
+      for (const [img, current] of previewLoads) {
+        if (current.id !== id) continue;
+        clearPreview(img);
+        showPreviewError(img, true, 'preview.sourceChanged');
+      }
+    }
+
+    let activePreviewBatch = null;
+
+    function collectBatchCandidates() {
+      const top = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom || 0);
+      const bottom = window.innerHeight;
+      const candidates = [];
+      for (const img of visiblePreviews) {
+        if (!img.isConnected || needsSinglePreview(img) ||
+            changedSources.has(img.dataset.preview) || previewLoads.has(img)) continue;
+        const rect = img.getBoundingClientRect();
+        const height = Math.max(0, Math.min(rect.bottom, bottom) - Math.max(rect.top, top));
+        candidates.push({ img, coverage: height / Math.max(1, rect.height) });
+      }
+      const ordered = candidates.sort((a, b) => b.coverage - a.coverage);
+      const full = ordered.filter(item => item.coverage >= .995);
+      const now = performance.now();
+      const isWarm = ({ img }) => {
+        const id = img.dataset.preview;
+        const cached = previewCache.get(id);
+        return cached && cached.expiresAt > now && previewContent.has(id);
+      };
+      const warmFull = full.length > 0 && full.every(isWarm);
+      if (!warmFull) return ordered.slice(0, maxBatchPreviews).map(item => item.img);
+      const expanded = ordered.filter(isWarm).slice(0, maxBatchPreviews);
+      // Pace cached animations independently of cold file reads.
+      // 已缓存的动图按独立额度安排，冷封面读取不受影响。
+      const animations = expanded.filter(({ img }) => img.dataset.animatedPreview === '1').length;
+      const batch = animations * 2 > expanded.length ? full.slice(0, maxAnimationHeavyWarmBatch) : expanded;
+      return batch.map(item => item.img);
+    }
+
+
+    const directPreviewFallback = new WeakSet();
+    const directPreviewJobs = new Set();
+    const batchDecodeJobs = new Set();
+
+    function needsSinglePreview(img) {
+      return img.dataset.largePreview === '1' || directPreviewFallback.has(img) || !img.dataset.previewRevision;
+    }
+
+    function hasPreviewSlot(reused = false) {
+      const limit = reused ? maxWarmPreviewRequests : maxPreviewRequests;
+      return directPreviewJobs.size + batchDecodeJobs.size < limit;
+    }
+
+    function startSinglePreview(img, id, revision) {
+      const job = loadPreview(img, id, revision).finally(() => {
+        directPreviewJobs.delete(job);
+        schedulePreviews();
+      });
+      directPreviewJobs.add(job);
+    }
+
+    function makeFrameReader(reader) {
+      let pending = new Uint8Array(0);
+      return async function read(length, allowEof = false) {
+        const parts = [];
+        while (length > 0) {
+          if (pending.length === 0) {
+            const item = await reader.read();
+            if (item.done) {
+              if (allowEof && parts.length === 0) return null;
+              throw new Error('Truncated preview batch');
+            }
+            pending = item.value;
+          }
+          const size = Math.min(length, pending.length);
+          parts.push(pending.subarray(0, size));
+          pending = pending.subarray(size);
+          length -= size;
+        }
+        return parts;
+      };
+    }
+
+    function coalesceFrame(parts) {
+      const joined = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+      let offset = 0;
+      for (const part of parts) {
+        joined.set(part, offset);
+        offset += part.length;
+      }
+      return joined;
+    }
+
+    function selectBatchItem(img) {
+      const id = img.dataset.preview;
+      const controller = new AbortController();
+      const lease = previewCache.get(id);
+      const content = previewContent.get(id) || null;
+      const current = { id, controller, url: null };
+      previewLoads.set(img, current);
+      return { img, id, current, lease, content, revision: img.dataset.previewRevision,
+        reuse: Boolean(lease && lease.expiresAt > performance.now() && content) };
+    }
+
+    function canReuseBatchPreview(item) {
+      return item.reuse && previewCache.get(item.id) === item.lease && item.lease.expiresAt > performance.now();
+    }
+
+    function decodePreview(img, signal) {
+      return new Promise((resolve, reject) => {
+        const expected = img.getAttribute('src');
+          const cleanup = () => {
+          img.removeEventListener('load', loaded);
+          img.removeEventListener('error', failed);
+          signal.removeEventListener('abort', canceled);
+        };
+        const canceled = () => { cleanup(); resolve(); };
+        const failed = () => {
+          if (img.getAttribute('src') !== expected) return;
+          cleanup();
+          reject(new Error('Preview image failed to load'));
+        };
+        const loaded = () => {
+          if (img.currentSrc !== expected) return;
+          if (!img.naturalWidth) { failed(); return; }
+          canceled();
+        };
+        img.addEventListener('load', loaded);
+        img.addEventListener('error', failed);
+        signal.addEventListener('abort', canceled, { once: true });
+        if (signal.aborted) canceled();
+        else if (img.complete && img.currentSrc === expected) loaded();
+      });
+    }
+
+    async function mountPreparedPreview(img, current, digest, blob, backingCreatedAt = Infinity) {
+      const id = current.id;
+      if (previewLoads.get(img) !== current || current.controller.signal.aborted || !img.isConnected) return;
+      const pinned = previewContent.get(id);
+      if (pinned && digest !== pinned) return invalidatePreviewSource(id);
+      if (digest) {
+        previewContent.set(id, digest);
+        const createdAt = Math.min(previewCache.get(id)?.createdAt ?? performance.now(), backingCreatedAt);
+        blob = cachePreview(id, blob, digest, createdAt);
+      }
+      current.url = URL.createObjectURL(blob);
+      img.decoding = 'async';
+      img.src = current.url;
+      await decodePreview(img, current.controller.signal);
+    }
+
+    function failPreview(img, current) {
+      if (current.controller.signal.aborted) return;
+      dropCachedPreview(current.id);
+      img.removeAttribute('src');
+      if (current.url) URL.revokeObjectURL(current.url);
+      current.url = null;
+      showPreviewError(img, true);
+    }
+
+    async function loadPreviewBatch(images) {
+      const items = images.map(selectBatchItem);
+      const pending = new Map(items.map((item, index) => [index, item]));
+      const controller = new AbortController();
+      const session = authSession;
+      activePreviewBatch = controller;
+      let reader;
+      const stopWhenUnused = () => {
+        if (Array.from(pending.values()).every(item => item.current.controller.signal.aborted)) controller.abort();
+      };
+      for (const item of items) item.current.controller.signal.addEventListener('abort', stopWhenUnused);
+      try {
+        const response = await authenticatedFetch('/api/preview-batch', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+          body: JSON.stringify({ items: items.map(({ id, revision, content, reuse }) => ({ resourceId: id, revision, content, reuse })) })
+        });
+        if (!response.ok || !response.body) throw new Error('Preview batch unavailable');
+        reader = response.body.getReader();
+        const read = makeFrameReader(reader);
+        while (pending.size) {
+          const header = new DataView(coalesceFrame(await read(8)).buffer);
+          const index = header.getUint8(0);
+          const status = header.getUint16(1);
+          const length = header.getUint32(3);
+          const type = previewBatchTypes[header.getUint8(7)];
+          const item = pending.get(index);
+          if (!item || length > 16 * 1024 * 1024 || (status !== 200 && length !== 0) ||
+              (status === 200 && !type)) {
+            throw new Error('Invalid preview batch frame');
+          }
+          const digest = status === 200 || status === 204
+            ? Array.from(coalesceFrame(await read(32)), byte => byte.toString(16).padStart(2, '0')).join('') : null;
+          const parts = await read(length);
+          pending.delete(index);
+          if (controller.signal.aborted || session !== authSession) return;
+          if (status === 401) {
+            showLocked();
+            return;
+          }
+          if (item.current.controller.signal.aborted || !item.img.isConnected) continue;
+          if (status === 409) {
+            invalidatePreviewSource(item.id);
+            continue;
+          }
+          const reused = status === 204;
+          if (status === 413 || status === 503 || (reused && !canReuseBatchPreview(item))) {
+            directPreviewFallback.add(item.img);
+            clearPreview(item.img);
+            continue;
+          }
+          if (!digest) {
+            showPreviewError(item.img, true);
+            continue;
+          }
+          while (!hasPreviewSlot(reused)) await Promise.race([...directPreviewJobs, ...batchDecodeJobs]);
+          if (item.current.controller.signal.aborted || !item.img.isConnected) continue;
+          if (reused && !canReuseBatchPreview(item)) {
+            directPreviewFallback.add(item.img);
+            clearPreview(item.img);
+            continue;
+          }
+          const backing = reused ? item.lease : matchingPreviewBacking(digest, type, performance.now());
+          const blob = backing?.blob ?? new Blob(parts, { type });
+          const decode = mountPreparedPreview(item.img, item.current, digest, blob, backing?.createdAt)
+            .catch(() => failPreview(item.img, item.current)).finally(() => {
+              batchDecodeJobs.delete(decode);
+              schedulePreviews();
+            });
+          batchDecodeJobs.add(decode);
+        }
+        if (await read(1, true)) throw new Error('Unexpected preview batch trailer');
+      } catch {
+        if (!controller.signal.aborted) {
+          for (const { img, current } of pending.values()) {
+            if (current.controller.signal.aborted) continue;
+            directPreviewFallback.add(img);
+            clearPreview(img);
+          }
+        }
+      } finally {
+        if (reader) await reader.cancel().catch(() => {});
+        for (const item of items) item.current.controller.signal.removeEventListener('abort', stopWhenUnused);
+        if (activePreviewBatch === controller) activePreviewBatch = null;
+        schedulePreviews();
+      }
+    }
+
+    function schedulePreviews() {
+      if (previewFrame || !authSession || document.hidden) return;
+      previewFrame = requestAnimationFrame(runPreviewQueue);
+    }
+
+    function dispatchVisiblePreviews() {
+      if (previewFrame) cancelAnimationFrame(previewFrame);
+      runPreviewQueue();
+    }
+
+    function updateVisiblePreviews() {
+      if (!authSession || document.hidden) return;
+      const cards = document.getElementById('grid').children;
+      let first = 0;
+      let end = cards.length;
+      // Grid cards follow row order, so a jump need not measure every offscreen card.
+      // 网格卡片按行排列，跳屏时无需测量所有屏外卡片。
+      while (first < end) {
+        const middle = Math.floor((first + end) / 2);
+        if (cards[middle].getBoundingClientRect().bottom > 0) end = middle;
+        else first = middle + 1;
+      }
+      const newlyVisible = new Set();
+      for (let index = first; index < cards.length; index++) {
+        const img = cards[index].querySelector('img[data-preview]');
+        if (!img) continue;
+        const rect = img.getBoundingClientRect();
+        if (rect.top >= window.innerHeight) break;
+        if (img.dataset.preview && rect.bottom > 0) newlyVisible.add(img);
+      }
+      previewObserver.takeRecords();
+      let changed = false;
+      for (const img of visiblePreviews) {
+        if (!newlyVisible.has(img) && setPreviewVisibility(img, false)) changed = true;
+      }
+      for (const img of newlyVisible) {
+        if (setPreviewVisibility(img, true)) changed = true;
+      }
+      if (changed) dispatchVisiblePreviews();
+    }
+
+    function runPreviewQueue() {
+      previewFrame = 0;
+      if (!authSession || document.hidden) return;
+      if (drawerPreview && !changedSources.has(drawerPreview.id) &&
+          hasPreviewSlot() && !previewLoads.has(drawerPreview.img)) {
+        startSinglePreview(drawerPreview.img, drawerPreview.id, drawerPreview.revision);
+      }
+      for (const img of visiblePreviews) {
+        if (!hasPreviewSlot()) break;
+        if (img.isConnected && needsSinglePreview(img) &&
+            !changedSources.has(img.dataset.preview) && !previewLoads.has(img)) {
+          startSinglePreview(img, img.dataset.preview, img.dataset.previewRevision);
+        }
+      }
+      if (!activePreviewBatch) {
+        const candidates = collectBatchCandidates();
+        if (candidates.length > 1) void loadPreviewBatch(candidates);
+        else if (candidates.length && hasPreviewSlot()) {
+          const img = candidates[0];
+          startSinglePreview(img, img.dataset.preview, img.dataset.previewRevision);
+        }
+      }
+    }
+
+    async function fetchPreview(id, query, signal) {
+      let busyRetries = 0;
+      while (true) {
+        const response = await authenticatedFetch('/api/preview/' + id + (query.size ? '?' + query : ''), { signal });
+        if (signal.aborted) return response;
+        if (response.status === 413 && query.has('revision') && !query.has('original') && !query.has('reuse')) {
+          await response.body?.cancel();
+          query.set('original', '1');
+        } else if (response.status === 503 && busyRetries < 2) {
+          await response.body?.cancel();
+          busyRetries++;
+          await new Promise(resolve => setTimeout(resolve, 150 * busyRetries));
+        } else {
+          return response;
+        }
+      }
+    }
+
+    async function loadPreview(img, id, revision) {
+      const current = { id, controller: new AbortController(), url: null };
       previewLoads.set(img, current);
       try {
-        const response = await authenticatedFetch('/api/preview/' + id, { signal: current.controller.signal });
-        if (!response.ok) return;
-        const blob = await response.blob();
+        const query = new URLSearchParams();
+        if (revision) query.set('revision', revision);
+        const expectedDigest = previewContent.get(id);
+        if (expectedDigest && revision) query.set('content', expectedDigest);
+        const lease = previewCache.get(id);
+        const reuse = Boolean(expectedDigest && revision && lease && lease.expiresAt > performance.now());
+        if (reuse) query.set('reuse', '1');
+        else if (revision && img.dataset.largePreview === '1') query.set('original', '1');
+        const response = await fetchPreview(id, query, current.controller.signal);
+        if (current.controller.signal.aborted) return;
+        if (response.status === 409) return invalidatePreviewSource(id);
+        if (response.status === 413) return showPreviewError(img, true, 'preview.tooLarge');
+        if (response.status === 503) return showPreviewError(img, true, 'preview.busy');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const digest = response.headers.get('X-Hub-Preview-Digest');
+        if (revision && !tokenPattern.test(digest)) throw new Error('Invalid preview digest');
+        if (response.status === 204 && (!reuse || previewCache.get(id) !== lease ||
+            lease.expiresAt <= performance.now())) {
+          if (previewCache.get(id) === lease) dropCachedPreview(id);
+          previewLoads.delete(img);
+          return;
+        }
+        const blob = response.status === 204 ? lease.blob : await response.blob();
         if (current.controller.signal.aborted || !img.isConnected) return;
-        current.url = URL.createObjectURL(blob);
-        img.style.visibility = '';
-        img.src = current.url;
+        await mountPreparedPreview(img, current, digest, blob);
       } catch {
-        if (!current.controller.signal.aborted) img.style.visibility = 'hidden';
+        failPreview(img, current);
       }
+    }
+
+    function suspendPreviews() {
+      for (const img of previewLoads.keys()) clearPreview(img);
+      clearPreviewCache();
     }
 
     // 初始化加载
     window.addEventListener('DOMContentLoaded', () => {
       loadSession();
       window.addEventListener('hashchange', loadSession);
+      window.HubI18n.onChange(updateApplicationStatus);
+      window.addEventListener('offline', showLocked);
+      window.addEventListener('pagehide', suspendPreviews);
+      window.addEventListener('pageshow', schedulePreviews);
+      window.addEventListener('scroll', updateVisiblePreviews, { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) suspendPreviews();
+        else schedulePreviews();
+      });
       initSearch();
       initSliders();
       document.addEventListener('click', event => {
@@ -160,19 +646,70 @@ let allWallpapers = [];
         if (event.target.matches('input.hub-slider')) updatePreview();
       });
       document.addEventListener('error', event => {
-        if (event.target.matches('img[data-preview]')) event.target.style.visibility = 'hidden';
+        if (previewLoads.has(event.target)) showPreviewError(event.target, true);
       }, true);
     });
 
     async function fetchWallpapers(force = false) {
       if (!authSession) return showLocked();
+      const load = ++listLoad;
+      let application = applicationRevision;
+      const initial = !force && allWallpapers.length === 0;
+      loadingCatalogTail = false;
+      let early = null;
+      let earlyNodes = [];
+      const grid = document.getElementById('grid');
       setStatus('status.scanning');
       try {
-        const res = await authenticatedFetch('/api/wallpapers' + (force ? '?refresh=1' : ''));
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        let data;
+        if (initial) {
+          const prefixResponse = await authenticatedFetch('/api/wallpapers?initial=1');
+          if (!prefixResponse.ok) throw new Error(serverMessage(await prefixResponse.json().catch(() => null), 'error.WORKSHOP_SCAN_FAILED'));
+          const prefix = await prefixResponse.json();
+          if (load !== listLoad) return;
+          if (!prefix.partial) {
+            data = prefix;
+          } else if (currentFilter === 'all' && !document.getElementById('searchInput').value.trim() &&
+                     window.scrollY === 0) {
+            early = prefix;
+            allWallpapers = early.wallpapers;
+            if (application === applicationRevision) {
+              activeResourceId = early.activeResourceId || '';
+              application = ++applicationRevision;
+            }
+            loadingCatalogTail = true;
+            renderGrid(0, true);
+            earlyNodes = Array.from(grid.children);
+            updateVisiblePreviews();
+          }
+        }
+        if (!data) {
+          const res = await authenticatedFetch('/api/wallpapers' + (force ? '?refresh=1' : ''));
+          if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => null), 'error.WORKSHOP_SCAN_FAILED'));
+          data = await res.json();
+        }
+        if (load !== listLoad) return;
+        const appendAfter = early && grid.childElementCount === earlyNodes.length &&
+          earlyNodes.every((node, index) => grid.children[index] === node) &&
+          (data.activeResourceId || '') === activeResourceId && currentFilter === 'all' &&
+          !document.getElementById('searchInput').value.trim() &&
+          JSON.stringify(data.wallpapers.slice(0, early.wallpapers.length)) === JSON.stringify(early.wallpapers)
+          ? early.wallpapers.length : 0;
+        loadingCatalogTail = false;
         allWallpapers = data.wallpapers || [];
-        activeWorkshopId = data.activeId || '';
+        catalogLoaded = true;
+        if (!appendAfter) {
+          changedSources.clear();
+          previewContent.clear();
+          clearPreviewCache();
+        }
+        // The application may finish while the remainder of the catalog arrives.
+        // 壁纸库剩余列表返回时，壁纸应用可能已经完成。
+        const hasCurrentApplication = application === applicationRevision;
+        if (hasCurrentApplication) {
+          activeResourceId = data.activeResourceId || '';
+          applicationRevision++;
+        }
 
         // 更新统计计数
         document.getElementById('countAll').textContent = allWallpapers.length;
@@ -181,17 +718,29 @@ let allWallpapers = [];
         document.getElementById('countWeb').textContent = allWallpapers.filter(w => w.type === 'web').length;
         setStatus('status.ready', { count: allWallpapers.length });
 
-        renderGrid();
+        renderGrid(appendAfter);
+        if (selectedWp) {
+          const refreshed = allWallpapers.find(item => item.resourceId === selectedWp.resourceId);
+          if (refreshed) updateInspectorMedia(refreshed);
+          else closeDrawer();
+        }
+        if (hasCurrentApplication && !watchedApplication) restoreApplicationStatus();
       } catch(e) {
-        if (authSession) setStatus('status.scanFailed', { detail: e.message });
+        if (load === listLoad && authSession) {
+          if (loadingCatalogTail) {
+            loadingCatalogTail = false;
+            allWallpapers = [];
+            catalogLoaded = false;
+            renderGrid();
+          }
+          setStatus('status.scanFailed', { detail: e.message });
+        }
       }
     }
 
     function initSearch() {
       const input = document.getElementById('searchInput');
-      input.addEventListener('input', () => {
-        renderGrid();
-      });
+      input.addEventListener('input', () => renderGrid(0, false, true));
     }
 
     function setFilter(type) {
@@ -208,18 +757,24 @@ let allWallpapers = [];
       renderGrid();
     }
 
-    function renderGrid() {
+    function renderGrid(appendAfter = 0, showPrefix = false, skipUnchangedSearch = false) {
       const query = document.getElementById('searchInput').value.trim().toLowerCase();
       const grid = document.getElementById('grid');
-      clearGridPreviews(grid);
       const emptyTip = document.getElementById('emptyTip');
+      if (loadingCatalogTail && !showPrefix) {
+        clearGridPreviews(grid);
+        renderedSearchGrid = null;
+        grid.replaceChildren();
+        emptyTip.classList.add('hidden');
+        return;
+      }
 
       let list = allWallpapers.filter(item => {
         // 类型过滤
         if (currentFilter === 'scene' && item.type !== 'scene') return false;
         if (currentFilter === 'video' && item.type !== 'video') return false;
         if (currentFilter === 'web' && item.type !== 'web') return false;
-        if (currentFilter === 'active' && item.id !== activeWorkshopId) return false;
+        if (currentFilter === 'active' && item.resourceId !== activeResourceId) return false;
 
         // 搜索关键词
         if (query) {
@@ -228,25 +783,43 @@ let allWallpapers = [];
         return true;
       });
 
+      if (skipUnchangedSearch && renderedSearchGrid?.session === authSession &&
+          renderedSearchGrid.activeResourceId === activeResourceId &&
+          renderedSearchGrid.catalogLoaded === catalogLoaded &&
+          renderedSearchGrid.items.length === list.length &&
+          list.every((item, index) => item === renderedSearchGrid.items[index])) {
+        return;
+      }
+      if (!appendAfter) clearGridPreviews(grid);
+      renderedSearchGrid = { items: list, session: authSession, activeResourceId, catalogLoaded };
+
       if (list.length === 0) {
         grid.innerHTML = '';
-        emptyTip.classList.remove('hidden');
+        emptyTip.classList.toggle('hidden', !catalogLoaded);
+        if (catalogLoaded) {
+          const key = allWallpapers.length ? 'empty.noMatch' : 'empty.noDownloads';
+          emptyTip.firstElementChild.dataset.i18n = key;
+          emptyTip.firstElementChild.textContent = t(key);
+        }
         return;
       }
 
       emptyTip.classList.add('hidden');
-      grid.innerHTML = list.map(item => {
-        const isActive = item.id === activeWorkshopId;
+      const renderCard = item => {
+        const isActive = item.resourceId === activeResourceId;
         const typeColor = item.type === 'video' ? 'bg-purple-500/20 text-purple-300 border-purple-500/30' :
                          item.type === 'web' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
                          'bg-blue-500/20 text-blue-300 border-blue-500/30';
-        const typeKey = item.type === 'video' ? 'type.video' : item.type === 'web' ? 'type.web' : 'type.scene';
+        const typeKey = wallpaperTypeKey(item.type);
 
         return `
-          <div data-wallpaper-id="${item.id}" class="group relative rounded-2xl bg-card border ${isActive ? 'border-emerald-500 ring-2 ring-emerald-500/30' : 'border-cardBorder hover:border-blue-500/60'} overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/50 flex flex-col">
+          <div data-wallpaper-id="${item.resourceId}" class="group relative rounded-2xl bg-card border ${isActive ? 'border-emerald-500 ring-2 ring-emerald-500/30' : 'border-cardBorder hover:border-blue-500/60'} overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/50 flex flex-col">
             <!-- 缩略图容器 -->
             <div class="relative aspect-video w-full overflow-hidden bg-black/30 card-zoom">
-              <img data-preview="${item.hasPreview ? item.id : ''}" class="w-full h-full object-cover transition-transform duration-300" />
+              <img data-preview="${item.hasPreview ? item.resourceId : ''}" data-preview-revision="${tokenPattern.test(item.previewRevision) ? item.previewRevision : ''}"
+                  data-large-preview="${item.largePreview === true ? '1' : ''}"
+                  data-animated-preview="${item.hasAnimated ? '1' : ''}" class="w-full h-full object-cover transition-transform duration-300" />
+              <span data-preview-error hidden data-i18n="preview.failed" class="absolute bottom-2 left-2 text-xs text-slate-300">${t('preview.failed')}</span>
 
               <!-- 标签徽章 -->
               <div class="absolute top-2 right-2 flex items-center gap-1">
@@ -267,9 +840,22 @@ let allWallpapers = [];
             </div>
           </div>
         `;
-      }).join('');
-      for (const img of grid.querySelectorAll('img[data-preview]')) {
-        if (img.dataset.preview) previewObserver.observe(img);
+      };
+      const initialCardCount = 48;
+      if (appendAfter) {
+        grid.insertAdjacentHTML('beforeend', list.slice(appendAfter).map(renderCard).join(''));
+      } else if (!grid.childElementCount && window.scrollY === 0 && list.length > initialCardCount) {
+        // Start authorized previews while the rest of the first grid is being built.
+        // 在继续构建首次网格的其余部分时，发出已授权的预览请求。
+        grid.innerHTML = list.slice(0, initialCardCount).map(renderCard).join('');
+        updateVisiblePreviews();
+        grid.insertAdjacentHTML('beforeend', list.slice(initialCardCount).map(renderCard).join(''));
+      } else {
+        grid.innerHTML = list.map(renderCard).join('');
+      }
+      for (const card of Array.from(grid.children).slice(appendAfter)) {
+        const img = card.querySelector('img[data-preview]');
+        if (img?.dataset.preview) previewObserver.observe(img);
       }
     }
 
@@ -278,27 +864,42 @@ let allWallpapers = [];
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    // 打开参数调参抽屉
-    async function openInspector(id) {
-      selectedWp = allWallpapers.find(w => w.id === id);
-      if (!selectedWp) return;
+    const typeKeys = new Map([
+      ['video', 'type.video'], ['web', 'type.web'], ['scene', 'type.scene'], ['image', 'type.image']
+    ]);
 
-      document.getElementById('drawerTitle').textContent = selectedWp.title;
+    function wallpaperTypeKey(type) {
+      return typeKeys.get(type) || 'type.other';
+    }
+
+    function updateInspectorMedia(wallpaper) {
+      selectedWp = wallpaper;
+      document.getElementById('drawerTitle').textContent = wallpaper.title;
       const typeBadge = document.getElementById('drawerTypeBadge');
-      typeBadge.dataset.i18n = selectedWp.type === 'video' ? 'type.video' : selectedWp.type === 'web' ? 'type.web' : 'type.scene';
+      typeBadge.dataset.i18n = wallpaperTypeKey(wallpaper.type);
       window.HubI18n.apply(typeBadge);
       const preview = document.getElementById('drawerPreviewImg');
-      if (selectedWp.hasPreview) loadPreview(preview, selectedWp.id);
-      else clearPreview(preview);
-      document.getElementById('steamLink').href = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + selectedWp.id;
+      clearPreview(preview);
+      preview.dataset.largePreview = wallpaper.largePreview === true ? '1' : '';
+      drawerPreview = wallpaper.hasPreview ? { img: preview, id: wallpaper.resourceId, revision: wallpaper.previewRevision } : null;
+      if (changedSources.has(wallpaper.resourceId)) showPreviewError(preview, true, 'preview.sourceChanged');
+      schedulePreviews();
+      document.getElementById('steamLink').href = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + wallpaper.id;
+    }
+
+    // 打开参数调参抽屉
+    async function openInspector(id) {
+      const wallpaper = allWallpapers.find(item => item.resourceId === id);
+      if (!wallpaper) return;
+      updateInspectorMedia(wallpaper);
 
       // 读取并还原当前配置
       try {
         const res = await authenticatedFetch('/api/config');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const cfg = await res.json();
-        if (selectedWp?.id !== id) return;
-        if (selectedWp.id === cfg.workshopId) {
+        if (selectedWp?.resourceId !== id) return;
+        if (id === (cfg.activeResourceId || activeResourceId)) {
           document.getElementById('sliderOpacity').value = Math.round((cfg.opacity ?? 0.68) * 100);
           document.getElementById('sliderBlur').value = cfg.blur ?? 0;
           document.getElementById('sliderBrightness').value = cfg.brightness ?? 105;
@@ -309,7 +910,7 @@ let allWallpapers = [];
           resetSliders();
         }
       } catch(e) {
-        if (selectedWp?.id !== id) return;
+        if (selectedWp?.resourceId !== id) return;
         resetSliders();
       }
 
@@ -318,6 +919,8 @@ let allWallpapers = [];
     }
 
     function closeDrawer() {
+      selectedWp = null;
+      drawerPreview = null;
       clearPreview(document.getElementById('drawerPreviewImg'));
       document.getElementById('drawer').classList.add('translate-x-full');
     }
@@ -422,7 +1025,156 @@ let allWallpapers = [];
       updatePreview();
     }
 
-    // 一键应用壁纸
+    let applicationMessages = [];
+
+    function updateApplicationStatus() {
+      document.getElementById('applyStatus').textContent = applicationMessages.map(key => t(key)).join(' ');
+    }
+
+    function showApplicationStatus(...keys) {
+      applicationMessages = keys.filter(Boolean);
+      updateApplicationStatus();
+    }
+
+    function applicationError(data, fallback) {
+      const key = 'error.' + data?.code;
+      return data?.code && window.HubI18n.has(key) ? key : fallback;
+    }
+
+    function showWatchedStatus(watch, key, warnings) {
+      showApplicationStatus(watch.priorFailure, key, warnings?.length ? 'apply.coverWarning' : null);
+    }
+
+    function watchOperation(operation, priorFailure, followLatest = false) {
+      return { operationId: operation.operationId, resourceId: operation.resourceId,
+        lookupUntil: Date.now() + 15000, priorFailure, followLatest };
+    }
+
+    function syncActiveWallpaper(data) {
+      if (!Object.hasOwn(data, 'activeResourceId')) return;
+      const resourceId = data.activeResourceId || '';
+      if (activeResourceId === resourceId) return;
+      activeResourceId = resourceId;
+      const showPrefix = loadingCatalogTail && currentFilter === 'all' &&
+        !document.getElementById('searchInput').value.trim();
+      renderGrid(0, showPrefix);
+    }
+
+    function consumeApplication(watch, data) {
+      if (watchedApplication !== watch) return;
+      applicationRevision++;
+      syncActiveWallpaper(data);
+      const operation = data.operation;
+      const latest = watch.followLatest && data.latestRequest;
+      if (!watch.priorFailure && latest?.status === 'failed' && latest.operationId !== watch.operationId) {
+        watch.priorFailure = applicationError(latest, 'apply.recentFailed');
+      }
+      if (!operation || operation.operationId !== watch.operationId || operation.resourceId !== watch.resourceId) {
+        if (Date.now() < watch.lookupUntil) pollApplication(watch);
+        else {
+          watchedApplication = null;
+          const failure = 'apply.unconfirmed';
+          showWatchedStatus(watch, failure);
+          continuePending(data, watch, watch.priorFailure || failure);
+        }
+        return;
+      }
+      if (operation.status === 'visible') {
+        if (data.activeResourceId === watch.resourceId) {
+          showWatchedStatus(watch, watch.priorFailure ? 'apply.previousVisible' : 'apply.visible', operation.warnings);
+          if (!watch.priorFailure && latest?.status !== 'requested') showToast(t('apply.visible'), 'success');
+        } else {
+          showWatchedStatus(watch, 'apply.historicalVisible');
+        }
+        watchedApplication = null;
+        continuePending(data, watch, watch.priorFailure);
+      } else if (['failed', 'unavailable'].includes(operation.status)) {
+        const retained = data.enabled === true && data.activeResourceId;
+        const failure = applicationError(operation, retained ? 'apply.retained' : 'apply.failed');
+        showWatchedStatus(watch, failure);
+        watchedApplication = null;
+        continuePending(data, watch, watch.priorFailure || failure);
+      } else {
+        const text = operation.phase === 'attempt-open' ? 'apply.attempt' :
+          operation.manualStartRequired ? 'apply.manualStart' :
+          operation.status === 'prepared' ? 'apply.prepared' : 'apply.preparing';
+        showWatchedStatus(watch, watch.priorFailure && !operation.manualStartRequired ? 'apply.previousPending' : text,
+          operation.warnings);
+        watch.lookupUntil = Date.now() + 15000;
+        pollApplication(watch);
+      }
+    }
+
+    function continuePending(data, previous, priorFailure) {
+      const latest = previous?.followLatest && data.latestRequest;
+      const next = latest?.status === 'requested' ? latest : data.pendingOperation;
+      if (!next || !['requested', 'prepared'].includes(next.status) || next.operationId === previous?.operationId) return;
+      watchedApplication = watchOperation(next, priorFailure, true);
+      consumeApplication(watchedApplication, { ...data, operation: next });
+    }
+
+    function acceptApplicationSnapshot(watch, revision) {
+      if (watchedApplication !== watch) return false;
+      if (revision === applicationRevision) return true;
+      // A newer catalog snapshot may describe a different effective wallpaper.
+      // 更新的壁纸库快照可能已记录不同的生效壁纸。
+      if (Date.now() < watch.lookupUntil) pollApplication(watch);
+      else {
+        watchedApplication = null;
+        restoreApplicationStatus(watch.priorFailure);
+      }
+      return false;
+    }
+
+    function pollApplication(watch) {
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(async () => {
+        if (watchedApplication !== watch || !authSession) return;
+        const revision = applicationRevision;
+        try {
+          const response = await authenticatedFetch('/api/application?operationId=' + watch.operationId);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const data = await response.json();
+          if (acceptApplicationSnapshot(watch, revision)) consumeApplication(watch, data);
+        } catch (error) {
+          if (!acceptApplicationSnapshot(watch, revision)) return;
+          showWatchedStatus(watch, 'apply.reconnecting');
+          if (Date.now() < watch.lookupUntil) pollApplication(watch);
+          else {
+            watchedApplication = null;
+            showWatchedStatus(watch, 'apply.disconnected');
+            restoreApplicationStatus(watch.priorFailure);
+          }
+        }
+      }, 1500);
+    }
+
+    async function restoreApplicationStatus(priorFailure) {
+      const application = ++applicationRevision;
+      try {
+        const response = await authenticatedFetch('/api/application');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        if (application !== applicationRevision || watchedApplication) return;
+        const operation = data.pendingOperation || data.operation;
+        if (!operation) {
+          applicationRevision++;
+          syncActiveWallpaper(data);
+          showApplicationStatus(priorFailure);
+          return;
+        }
+        const latest = data.latestRequest?.status === 'failed' ? data.latestRequest :
+          data.operation?.status === 'failed' && operation !== data.operation ? data.operation : null;
+        const watch = watchOperation(operation, priorFailure || (latest ? applicationError(latest, 'apply.recentFailed') : null), true);
+        watchedApplication = watch;
+        consumeApplication(watch, { ...data, operation });
+      } catch (error) {
+        if (application === applicationRevision && authSession && !watchedApplication) {
+          showWatchedStatus({ priorFailure }, 'apply.statusError');
+        }
+      }
+    }
+
     async function applyWallpaper() {
       if (!selectedWp) return;
       const btn = document.getElementById('btnApply');
@@ -433,6 +1185,8 @@ let allWallpapers = [];
 
       const payload = {
         workshopId: selectedWp.id,
+        resourceId: selectedWp.resourceId,
+        operationId: crypto.randomUUID().replaceAll('-', ''),
         opacity: parseInt(document.getElementById('sliderOpacity').value) / 100,
         blur: parseInt(document.getElementById('sliderBlur').value),
         brightness: parseInt(document.getElementById('sliderBrightness').value),
@@ -442,32 +1196,33 @@ let allWallpapers = [];
         autoRestart: true
       };
 
+      clearTimeout(statusTimer);
+      const revision = ++applicationRevision;
+      const watch = watchOperation(payload);
+      watchedApplication = watch;
+      showApplicationStatus('apply.submitting');
       try {
         const res = await authenticatedFetch('/api/apply', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json().catch(() => null);
-        if (data?.success && data.substituted) {
-          // 引擎拒绝了所选壁纸（低清预览/视频未下载完），实际生效的是上一张
-          showToast(t('toast.substituted'), 'error', 12000);
-        } else if (data?.success) {
-          activeWorkshopId = selectedWp.id;
-          renderGrid();
-          showToast(t(payload.autoRestart ? 'toast.applied.restart' : 'toast.applied.manual'), 'success');
+        const data = await res.json();
+        if (watchedApplication !== watch) return;
+        if (res.ok || data.operation?.operationId === watch.operationId) {
+          watch.lookupUntil = Date.now() + 15000;
+          if (acceptApplicationSnapshot(watch, revision)) consumeApplication(watch, data);
         } else {
-          showToast(t('toast.applyFailed', { detail: serverMessage(data, 'error.unknown') }), 'error');
+          watchedApplication = null;
+          const failure = applicationError(data, 'apply.failed');
+          showApplicationStatus(failure);
+          restoreApplicationStatus(failure);
         }
-      } catch(e) {
-        if (payload.autoRestart && e instanceof TypeError) {
-          // 自动重启时，连接被客户端重载瞬间掐断属于预期情况
-          activeWorkshopId = selectedWp.id;
-          renderGrid();
-          showToast(t('toast.restarting'), 'success');
-        } else {
-          showToast(t('toast.requestFailed', { detail: e.message }), 'error');
-        }
+      } catch (error) {
+        if (watchedApplication !== watch) return;
+        watch.lookupUntil = Date.now() + 15000;
+        showApplicationStatus('apply.checking');
+        pollApplication(watch);
       } finally {
         btn.disabled = false;
         btn.innerHTML = oldHtml;
@@ -476,12 +1231,12 @@ let allWallpapers = [];
     }
 
     async function openCurrentDir() {
-      if (!selectedWp?.id) return;
+      if (!selectedWp?.resourceId) return;
       try {
         const response = await authenticatedFetch('/api/open-folder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: selectedWp.id })
+          body: JSON.stringify({ resourceId: selectedWp.resourceId })
         });
         if (!response.ok) showToast(serverMessage(await response.json().catch(() => null), 'error.OPEN_FOLDER_FAILED'), 'error');
       } catch (error) {

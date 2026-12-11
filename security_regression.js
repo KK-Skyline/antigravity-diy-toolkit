@@ -23,6 +23,7 @@ if (process.platform === 'win32') {
     fixture = fs.realpathSync.native(alias);
 }
 const fixtureConfig = path.join(fixture, 'wallpaper_config.json');
+const workshopItem = path.join(fixture, 'steamapps', 'workshop', 'content', '431960', '123');
 const calls = path.join(fixture, 'localizer.calls');
 const appliedConfigs = path.join(fixture, 'localizer.applied');
 const failFlag = path.join(fixture, 'localizer.fail');
@@ -42,21 +43,26 @@ const fixtureKey = path.join(runtimeBase, 'antigravity2-cn', 'hub', 'identity.ke
 const privateConfig = path.join(runtimeBase, 'antigravity2-cn', 'wallpaper', 'wallpaper_config.json');
 
 function prepareFixture() {
-    const wallpaperRoot = path.join(fixture, 'workshop');
-    fs.mkdirSync(path.join(wallpaperRoot, '123'), { recursive: true });
-    fs.writeFileSync(path.join(wallpaperRoot, '123', 'preview.png'), 'synthetic thumbnail');
+    fs.mkdirSync(workshopItem, { recursive: true });
+    fs.writeFileSync(path.join(workshopItem, 'project.json'), JSON.stringify({ type: 'image', file: 'preview.png' }));
+    fs.writeFileSync(path.join(workshopItem, 'preview.png'), 'synthetic thumbnail');
     const source = fs.readFileSync(path.join(__dirname, 'wallpaper_hub_server.js'), 'utf8');
-    const roots = source.match(/const candidateDirs = \[[\s\S]*?\n    \];/g);
-    assert.strictEqual(roots?.length, 1, 'Wallpaper root insertion point changed');
     fs.writeFileSync(path.join(fixture, 'wallpaper_hub_server.js'),
-        source.replace(roots[0], 'const candidateDirs = [' + JSON.stringify(wallpaperRoot) + '];')
-            .replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
+        source.replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
             .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
-    for (const file of ['hub.css', 'hub.js']) fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
-    fs.mkdirSync(path.join(fixture, 'core'));
-    for (const f of ['wallpaper_paths.js', 'hub_session.js', 'wallpaper_state.js', 'file_identity.js']) {
-        fs.copyFileSync(path.join(__dirname, 'core', f), path.join(fixture, 'core', f));
+    for (const file of ['hub.css', 'hub.js', 'hub_i18n.css', 'hub_i18n.js', 'wallpaper_engine_reader.js']) {
+        fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
     }
+    fs.cpSync(path.join(__dirname, 'core'), path.join(fixture, 'core'), { recursive: true });
+    // Use the real catalogue and resolver against only the temporary Steam library.
+    // 真实目录和资源解析器只读取临时 Steam 库。
+    fs.appendFileSync(path.join(fixture, 'core', 'wallpaper_paths.js'),
+        '\nmodule.exports.steamPathFromLookup = () => null;\nmodule.exports.steamInstallations = () => ['
+        + JSON.stringify(fixture) + '];\n');
+    // The localizer stub prepares state without installing a graphical client.
+    // 安装器桩只准备状态，无需安装图形客户端。
+    fs.appendFileSync(path.join(fixture, 'core', 'wallpaper_deployment.js'),
+        '\nmodule.exports.readWallpaperDeployment = resources => ({ id: "a".repeat(32), runtimeKey: "b".repeat(64) });\n');
     const bootstrapResources = path.join(fixture, 'automatically-detected', 'resources');
     fs.mkdirSync(bootstrapResources, { recursive: true });
     fs.writeFileSync(path.join(bootstrapResources, 'app.asar'), 'synthetic installation');
@@ -80,13 +86,20 @@ function prepareFixture() {
         "const state = createWallpaperState(require('./core/hub_session').getPrivateRuntimeDir());",
         "const previous = state.read() || state.readLegacy(__dirname);",
         "const requested = state.readRequest(args[configArg + 1]);",
-        "const target = previous.installations?.[requested.scope];",
+        "const scope = requested.scope;",
+        "const installations = { ...previous.installations };",
+        "let target = installations[scope];",
         "if (!target && !requested.bootstrap) throw new Error('Unexpected unbound fixture request');",
-        "const next = target ? previous : { ...previous, ...requested.config };",
-        "if (target) Object.assign(target.settings, requested.config);",
+        "target ||= { resourcesDir: " + JSON.stringify(bootstrapResources) + ", settings: { ...previous } };",
+        "const { operationId, config, resource } = requested;",
+        "if (!operationId || !resource || resource.id !== config.workshopId) throw new Error('Invalid fixture preparation identity');",
+        "const candidate = { operationId, resourceId: resource.resourceId, settings: { ...target.settings, ...config },",
+        "    media: { selectedId: resource.id, dir: resource.dir, resourceId: resource.resourceId } };",
+        "installations[scope] = { ...target, candidate, deploymentId: 'a'.repeat(32), runtimeKey: 'b'.repeat(64) };",
+        "const next = { ...previous, installations };",
         "fs.writeFileSync(state.file, JSON.stringify(next, null, 2), { mode: 0o600 });",
         "fs.appendFileSync(process.env.HUB_STUB_CALLS, invocation);",
-        "fs.appendFileSync(process.env.HUB_STUB_APPLIED, JSON.stringify(next) + '\\n');",
+        "fs.appendFileSync(process.env.HUB_STUB_APPLIED, JSON.stringify(candidate.settings) + '\\n');",
         "if (fs.existsSync(process.env.HUB_STUB_WAIT)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);"
     ].join('\n'));
     fs.writeFileSync(path.join(fixture, 'stub-browser.cjs'), [
@@ -198,12 +211,6 @@ async function main() {
     assert.strictEqual(configResponse.status, 200);
     assert.strictEqual(configResponse.headers['cache-control'], 'no-store');
     assert.doesNotMatch(configResponse.text, /privateMarker|FIXTURE_CONFIG_PRIVATE|caretColor|monitor/);
-    const previewResponse = await request('/api/preview/123');
-    assert.strictEqual(previewResponse.status, 200, previewResponse.text);
-    assert.strictEqual(previewResponse.headers['cache-control'], 'no-store');
-    assert.strictEqual(previewResponse.headers['content-type'], 'image/png');
-    assert.strictEqual(previewResponse.text, 'synthetic thumbnail');
-
     const page = await request('/');
     assert.strictEqual(page.status, 200);
     assert.match(page.headers['content-security-policy'], /script-src 'self'/);
@@ -218,11 +225,27 @@ async function main() {
 
     const list = await request('/api/wallpapers');
     assert.strictEqual(list.status, 200);
-    assert.ok(JSON.parse(list.text).wallpapers.some(item => item.id === '123'));
+    const wallpapers = JSON.parse(list.text).wallpapers;
+    assert.strictEqual(wallpapers.length, 1);
+    const [item] = wallpapers;
+    assert.strictEqual(item.id, '123');
+    assert.match(item.resourceId, /^[a-f0-9]{64}$/);
+    assert.match(item.previewRevision, /^[a-f0-9]{64}$/);
     assert.strictEqual(list.headers['cache-control'], 'no-store');
-    for (const item of JSON.parse(list.text).wallpapers) {
-        assert.deepStrictEqual(Object.keys(item).sort(), ['hasAnimated', 'hasPreview', 'id', 'isActive', 'title', 'type']);
-    }
+    assert.deepStrictEqual(Object.keys(item).sort(), ['hasAnimated', 'hasPreview', 'id', 'isActive',
+        'previewRevision', 'resourceId', 'title', 'type']);
+    const previewPath = '/api/preview/' + item.resourceId + '?revision=' + item.previewRevision;
+    assert.strictEqual((await request(previewPath, { headers: { Authorization: 'Bearer invalid' } })).status, 401);
+    const numericPreview = await request('/api/preview/123');
+    assert.strictEqual(numericPreview.status, 200, numericPreview.text);
+    assert.strictEqual(numericPreview.text, 'synthetic thumbnail');
+    assert.match(numericPreview.headers['x-hub-preview-digest'], /^[a-f0-9]{64}$/);
+    assert.strictEqual((await request('/api/preview/999')).status, 404);
+    const previewResponse = await request(previewPath);
+    assert.strictEqual(previewResponse.status, 200, previewResponse.text);
+    assert.strictEqual(previewResponse.headers['cache-control'], 'no-store');
+    assert.strictEqual(previewResponse.headers['content-type'], 'image/png');
+    assert.strictEqual(previewResponse.text, 'synthetic thumbnail');
     const badHost = await request('/', { headers: { Host: 'evil.example' } });
     assert.strictEqual(badHost.status, 403);
     assert.match(badHost.headers['content-security-policy'], /frame-ancestors 'none'/);
@@ -238,34 +261,45 @@ async function main() {
     const post = (pathname, data, headers = {}) => request(pathname, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data)
     });
+    const apply = (patch, headers) => post('/api/apply', {
+        workshopId: item.id, resourceId: item.resourceId, operationId: crypto.randomBytes(16).toString('hex'), ...patch
+    }, headers);
+    const candidateSettings = account => Object.values(account.installations)[0].candidate.settings;
+    const failureFields = response => {
+        const { success, code, error } = JSON.parse(response.text);
+        return { success, code, error };
+    };
     const fixtureConfigBefore = hash(fixtureConfig);
-    assert.strictEqual((await post('/api/apply', { workshopId: '1 & whoami' })).status, 400);
-    assert.strictEqual((await post('/api/apply', { workshopId: '../x' })).status, 400);
-    assert.strictEqual((await post('/api/apply', { workshopId: '1'.repeat(21) })).status, 400);
-    assert.deepStrictEqual(JSON.parse((await post('/api/apply', { workshopId: '123', opacity: -1 })).text),
+    assert.strictEqual((await apply({ workshopId: '1 & whoami' })).status, 400);
+    assert.strictEqual((await apply({ workshopId: '../x' })).status, 400);
+    assert.strictEqual((await apply({ workshopId: '1'.repeat(21) })).status, 400);
+    assert.deepStrictEqual(JSON.parse((await apply({ workshopId: '123', opacity: -1 })).text),
         { success: false, code: 'INVALID_REQUEST', error: '请求参数无效。' });
     assert.strictEqual((await request('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: '{"workshopId":"123","opacity":1e999}' })).status, 400);
-    assert.strictEqual((await post('/api/apply', { workshopId: '123', padding: 'x'.repeat(65536) })).status, 413);
+        body: JSON.stringify({ workshopId: item.id, resourceId: item.resourceId,
+            operationId: crypto.randomBytes(16).toString('hex') }).replace(/}$/, ',"opacity":1e999}') })).status, 400);
+    assert.strictEqual((await apply({ workshopId: '123', padding: 'x'.repeat(65536) })).status, 413);
     assert.strictEqual((await request('/api/apply', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' })).status, 415);
     assert.strictEqual((await post('/api/open-folder', { dir: '\\\\attacker\\share' })).status, 400);
     assert.strictEqual((await post('/api/open-folder', { id: '../x' })).status, 400);
     assert.strictEqual(hash(fixtureConfig), fixtureConfigBefore);
     assert.strictEqual(fs.existsSync(calls), false, 'Invalid requests must not invoke the localizer');
 
-    assert.strictEqual((await post('/api/apply', { workshopId: '123', opacity: 0.4, autoRestart: false })).status, 200);
+    const result = await apply({ opacity: 0.4, autoRestart: false });
+    assert.strictEqual(result.status, 202, result.text);
+    assert.strictEqual(JSON.parse(result.text).operation?.status, 'prepared');
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim()), ['--wallpaper', '--no-kill']);
-    assert.strictEqual(JSON.parse(fs.readFileSync(privateConfig, 'utf8')).workshopId, '123');
-    assert.strictEqual(JSON.parse(fs.readFileSync(privateConfig, 'utf8')).opacity, 0.4);
+    assert.strictEqual(candidateSettings(JSON.parse(fs.readFileSync(privateConfig, 'utf8'))).workshopId, '123');
+    assert.strictEqual(candidateSettings(JSON.parse(fs.readFileSync(privateConfig, 'utf8'))).opacity, 0.4);
     assert.strictEqual(hash(fixtureConfig), fixtureConfigBefore, 'Hub applies never write the checkout configuration');
     assert.ok(!fs.readdirSync(path.dirname(privateConfig)).some(name => name.startsWith('request-')));
     assert.strictEqual(JSON.parse(fs.readFileSync(appliedConfigs, 'utf8').trim()).opacity, 0.4);
 
     fs.writeFileSync(failFlag, '');
     const configBeforeFailure = fs.readFileSync(privateConfig);
-    const failedApply = await post('/api/apply', { workshopId: '123', opacity: 0.3, autoRestart: false });
+    const failedApply = await apply({ workshopId: '123', opacity: 0.3, autoRestart: false });
     assert.strictEqual(failedApply.status, 500);
-    assert.deepStrictEqual(JSON.parse(failedApply.text),
+    assert.deepStrictEqual(failureFields(failedApply),
         { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
     assert.doesNotMatch(failedApply.text, /PRIVATE_LOCALIZER_DETAILS|details|stderr|localization_engine/);
     assert.doesNotMatch(server.output.stderr, /PRIVATE_LOCALIZER_DETAILS/);
@@ -275,9 +309,9 @@ async function main() {
     fs.unlinkSync(failFlag);
     fs.renameSync(privateConfig, privateConfig + '.saved');
     fs.mkdirSync(privateConfig);
-    const failedWrite = await post('/api/apply', { workshopId: '123', autoRestart: false });
+    const failedWrite = await apply({ workshopId: '123', autoRestart: false });
     assert.strictEqual(failedWrite.status, 500);
-    assert.deepStrictEqual(JSON.parse(failedWrite.text),
+    assert.deepStrictEqual(failureFields(failedWrite),
         { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
     assert.doesNotMatch(failedWrite.text, /wallpaper_config|EISDIR|details/);
     assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 2);
@@ -286,34 +320,34 @@ async function main() {
 
     fs.writeFileSync(busyFlag, '');
     const configBeforeBusy = fs.readFileSync(privateConfig);
-    const crossProcessBusy = await post('/api/apply', { workshopId: '123', opacity: 0.2, autoRestart: false });
+    const crossProcessBusy = await apply({ workshopId: '123', opacity: 0.2, autoRestart: false });
     assert.strictEqual(crossProcessBusy.status, 409);
-    assert.deepStrictEqual(JSON.parse(crossProcessBusy.text),
+    assert.deepStrictEqual(failureFields(crossProcessBusy),
         { success: false, code: 'APPLY_BUSY', error: '已有应用任务正在执行。' });
     assert.deepStrictEqual(fs.readFileSync(privateConfig), configBeforeBusy, 'Busy apply mutated config');
     assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 2);
     fs.unlinkSync(busyFlag);
     fs.writeFileSync(exit75Flag, '');
-    assert.strictEqual((await post('/api/apply', { workshopId: '123', autoRestart: false })).status, 500);
+    assert.strictEqual((await apply({ workshopId: '123', autoRestart: false })).status, 500);
     fs.unlinkSync(exit75Flag);
     fs.writeFileSync(waitFlag, '');
-    const firstApply = post('/api/apply', { workshopId: '123', autoRestart: true });
+    const firstApply = apply({ workshopId: '123', autoRestart: true });
     for (let attempt = 0; attempt < 100; attempt++) {
         if (fs.readFileSync(calls, 'utf8').trim().split('\n').length === 3) break;
         await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.strictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 3);
-    const busyApply = await post('/api/apply', { workshopId: '123', autoRestart: true });
+    const busyApply = await apply({ workshopId: '123', autoRestart: true });
     assert.strictEqual(busyApply.status, 409);
     assert.strictEqual(JSON.parse(busyApply.text).code, 'APPLY_BUSY');
-    assert.strictEqual((await firstApply).status, 200);
+    assert.strictEqual((await firstApply).status, 202);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)),
         ['--wallpaper', '--close-app']);
     fs.unlinkSync(waitFlag);
 
-    const defaultRestartApply = await post('/api/apply', { workshopId: '123' });
-    assert.strictEqual(defaultRestartApply.status, 200);
-    assert.strictEqual(JSON.parse(defaultRestartApply.text).restarting, true);
+    const defaultRestartApply = await apply({ workshopId: '123' });
+    assert.strictEqual(defaultRestartApply.status, 202, defaultRestartApply.text);
+    assert.strictEqual(JSON.parse(defaultRestartApply.text).operation?.status, 'prepared');
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)),
         ['--wallpaper', '--close-app']);
 
@@ -387,24 +421,27 @@ async function main() {
     const bSession = await launchScope(scopeB);
     assert.equal(JSON.parse((await request('/api/config', { headers: { Authorization: aSession } })).text).blur, 4);
     assert.equal(JSON.parse((await request('/api/config', { headers: { Authorization: bSession } })).text).blur, 8);
-    assert.equal((await post('/api/apply', { workshopId: '123', blur: 9 },
-        { Authorization: bSession, 'X-Hub-Installation': scopeA })).status, 200);
+    const scopedApply = await apply({ blur: 9 }, { Authorization: bSession, 'X-Hub-Installation': scopeA });
+    assert.equal(scopedApply.status, 202, scopedApply.text);
     const scopedUpdate = JSON.parse(fs.readFileSync(privateConfig, 'utf8'));
     assert.equal(scopedUpdate.installations[scopeA].settings.blur, 4);
-    assert.equal(scopedUpdate.installations[scopeB].settings.blur, 9);
+    assert.equal(scopedUpdate.installations[scopeA].candidate, undefined);
+    assert.equal(scopedUpdate.installations[scopeB].settings.blur, 8);
+    assert.equal(scopedUpdate.installations[scopeB].candidate.settings.blur, 9);
 
     await request('/api/wallpapers?refresh=1');
-    fs.unlinkSync(path.join(fixture, 'workshop', '123', 'preview.png'));
-    fs.rmdirSync(path.join(fixture, 'workshop', '123'));
-    const vanishedFolder = await post('/api/open-folder', { id: '123' });
-    assert.strictEqual(vanishedFolder.status, 500);
-    assert.deepStrictEqual(JSON.parse(vanishedFolder.text),
-        { success: false, code: 'OPEN_FOLDER_FAILED', error: '无法打开壁纸目录。' });
+    fs.unlinkSync(path.join(workshopItem, 'project.json'));
+    fs.unlinkSync(path.join(workshopItem, 'preview.png'));
+    fs.rmdirSync(workshopItem);
+    const vanishedFolder = await post('/api/open-folder', { resourceId: item.resourceId });
+    assert.strictEqual(vanishedFolder.status, 400);
+    assert.deepStrictEqual(failureFields(vanishedFolder),
+        { success: false, code: 'INVALID_REQUEST', error: '未找到壁纸。' });
     assert.ok(!vanishedFolder.text.includes(fixture));
     assert.doesNotMatch(vanishedFolder.text, /ENOENT|realpath|lstat/);
 
     const engine = fs.readFileSync(path.join(__dirname, 'localization_engine.js'), 'utf8');
-    assert.match(engine, /execFileSync\('python', \[prepScript, String\(userCfg\.workshopId\)\]/);
+    assert.match(engine, /execFileSync\('python', args, \{[^}]*shell: false/);
     assert.doesNotMatch(engine, /execSync\(`python/);
     const output = server.output.stdout + server.output.stderr;
     assert.ok(!output.includes(grant.ticket) && !output.includes(fixtureSession) && !output.includes(key.toString('hex')));

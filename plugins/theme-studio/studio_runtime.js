@@ -1065,7 +1065,7 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         let state = loadState();
-        let wallpaperDetected = Boolean(opts.initialWallpaper);
+        let wallpaperDetected = opts.initialWallpaper ? true : null;
         let agentState = 'idle';
         let completeResetTimer = null;
         let audioCtx = null;
@@ -1206,7 +1206,9 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         function detectWallpaperActive() {
-            if (wallpaperDetected) return true;
+            // After a lifecycle frame, old wallpaper DOM can outlive the source.
+            // 收到生命周期事件后，旧壁纸 DOM 可能比壁纸源保留得更久。
+            if (wallpaperDetected !== null) return wallpaperDetected;
             if (document.getElementById('ag-wallpaper-video')) return true;
             if (document.body && document.body.dataset && document.body.dataset.agWallpaperActive === 'true') return true;
             try {
@@ -1594,9 +1596,11 @@ function createObsidianOptics(win, doc, configuration) {
         if (stateTimer && typeof stateTimer.unref === 'function') stateTimer.unref();
 
         if (opts.bus && typeof opts.bus.on === 'function') {
-            opts.bus.on('wallpaper:frame', () => {
-                wallpaperDetected = true;
-                applyStateToDom();
+            opts.bus.on('wallpaper:frame', (frame) => {
+                if (frame?.reset) wallpaperDetected = false;
+                else if (Array.isArray(frame?.bins)) wallpaperDetected = true;
+                else return;
+                if (state.material === 'auto') applyStateToDom();
             });
         }
 

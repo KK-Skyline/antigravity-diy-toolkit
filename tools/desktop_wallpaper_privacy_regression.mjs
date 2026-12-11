@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -101,6 +102,7 @@ async function checkPackagedProtocol({ output, runtimeDir, enabled, extraction }
     const windows = [{ hub: host }];
     const app = Object.assign(new EventEmitter(), { getAppPath: () => output });
     let handle;
+    const handlers = new Map();
     const modules = {
         'node:fs': { ...fs,
             closeSync(fd) { fs.closeSync(fd); closedVideo++; },
@@ -120,8 +122,8 @@ async function checkPackagedProtocol({ output, runtimeDir, enabled, extraction }
         },
         electron: { app, BaseWindow: { getAllWindows: () => windows },
             ipcMain: { handle(channel, callback) {
-                assert.equal(channel, 'antigravity:wallpaper-state');
-                handle = callback;
+                handlers.set(channel, callback);
+                if (channel === 'antigravity:wallpaper-state') handle = callback;
             } } },
         './agWallpaperHubSession': { getPrivateRuntimeDir: () => runtimeDir }
     };
@@ -214,9 +216,10 @@ async function checkStandaloneHub({ temp, toolkit, shim, env, state, resources, 
     const { installationKey } = require('../core/wallpaper_state');
     const scopeA = installationKey(resources);
     const scopeB = installationKey(second);
-    const workshop = path.join(temp, 'standalone-workshop');
-    fs.mkdirSync(path.join(workshop, '303'), { recursive: true });
-    fs.writeFileSync(path.join(workshop, '303', 'preview.jpg'), 'synthetic wallpaper');
+    const item = path.join(temp, 'standalone-steam', 'steamapps', 'workshop', 'content', '431960', '303');
+    fs.mkdirSync(item, { recursive: true });
+    fs.copyFileSync(path.join(repo, 'tools', 'fixtures', 'first-apply', 'orange.png'), path.join(item, 'preview.png'));
+    fs.writeFileSync(path.join(item, 'project.json'), JSON.stringify({ type: 'image', file: 'preview.png' }));
     const browserArgs = path.join(temp, 'standalone-browser-arguments');
     const browserShim = path.join(temp, 'open-browser.cjs');
     fs.writeFileSync(browserShim, `const fs = require('node:fs');
@@ -231,8 +234,7 @@ require('node:child_process').spawn = (_program, args) => {
     const hubFile = path.join(toolkit, 'wallpaper_hub_server.js');
     const source = fs.readFileSync(path.join(repo, 'wallpaper_hub_server.js'), 'utf8');
     fs.writeFileSync(hubFile, source.replace('const PORT = 3210;', 'let PORT = Number(process.env.FIXTURE_HUB_PORT || 0);')
-        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;')
-        .replace(/const candidateDirs = \[[\s\S]*?\n    \];/, 'const candidateDirs = ' + JSON.stringify([workshop]) + ';'));
+        .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
     const hubEnv = { ...env, NODE_OPTIONS: '--require="' + shim.replaceAll('\\', '/') + '"' };
     const hub = spawn(process.execPath, [hubFile], { cwd: toolkit, env: hubEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
@@ -260,8 +262,22 @@ require('node:child_process').spawn = (_program, args) => {
             assert.equal(fs.existsSync(launchFile), false);
             return { Origin: origin, Authorization: 'Bearer ' + (await response.json()).session };
         };
-        const apply = headers => fetch(origin + '/api/apply', { method: 'POST',
-            headers: { ...headers, 'Content-Type': 'application/json' }, body: '{"workshopId":"303"}' });
+        const apply = async headers => {
+            const catalogue = await fetch(origin + '/api/wallpapers', { headers });
+            assert.equal(catalogue.status, 200);
+            const { wallpapers } = await catalogue.json();
+            const item = wallpapers.find(wallpaper => wallpaper.id === '303');
+            assert.match(item?.resourceId || '', /^[a-f0-9]{64}$/);
+            const operationId = randomBytes(16).toString('hex');
+            const response = await fetch(origin + '/api/apply', { method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ workshopId: item.id, resourceId: item.resourceId, operationId }) });
+            const data = await response.json();
+            assert.equal(response.status, 202, JSON.stringify(data));
+            assert.equal(data.operation?.status, 'prepared');
+            assert.equal(data.operation?.operationId, operationId);
+            assert.equal(data.operation?.resourceId, item.resourceId);
+        };
         const localize = args => execFileSync(process.execPath,
             [path.join(toolkit, 'localization_engine.js'), '--wallpaper', ...args], { cwd: toolkit, env: hubEnv });
 
@@ -270,8 +286,7 @@ require('node:child_process').spawn = (_program, args) => {
         assert.equal(initial.workshopId, '8877665544332211');
         localize(['--install-dir', resources]);
         const afterOtherInstall = await (await fetch(origin + '/api/config', { headers: standalone })).json();
-        const applied = await apply(standalone);
-        assert.equal(applied.status, 200, await applied.text());
+        await apply(standalone);
         const appliedAccount = state.read();
 
         localize(['--install-dir', resources, '--hub-config', '{"workshopId":"112233445566778899","blur":3}']);
@@ -297,9 +312,12 @@ fs.renameSync = (from, to) => { rename(from, to); if (to === ${JSON.stringify(st
             sameSession: afterOtherInstall.workshopId,
             installationA: appliedAccount.installations[scopeA].settings.workshopId,
             installationB: appliedAccount.installations[scopeB].settings.workshopId,
+            preparedA: appliedAccount.installations[scopeA].candidate ?? null,
+            preparedB: appliedAccount.installations[scopeB].candidate?.settings.workshopId,
             afterRollback: recovered.workshopId, recoveredBlur: recovered.blur
         }, {
-            sameSession: initial.workshopId, installationA: '112233445566778899', installationB: '303',
+            sameSession: initial.workshopId, installationA: '112233445566778899', installationB: initial.workshopId,
+            preparedA: null, preparedB: '303',
             afterRollback: '112233445566778899', recoveredBlur: 3
         });
     } finally {
@@ -319,7 +337,7 @@ test('synthetic installation keeps personal media, configuration and launcher pa
         fs.mkdirSync(toolkit);
         fs.mkdirSync(userHome);
         for (const file of ['core', 'plugins', 'dicts', 'dicts_tw', 'localization_engine.js', 'asar_transaction.mjs',
-            'theme-acrylic.css', 'plugins.config.example.json']) {
+            'theme-acrylic.css', 'plugins.config.example.json', 'wallpaper_engine_reader.js']) {
             fs.cpSync(path.join(repo, file), path.join(toolkit, file), { recursive: true });
         }
         fs.symlinkSync(path.join(repo, 'node_modules'), path.join(toolkit, 'node_modules'),
@@ -330,7 +348,7 @@ test('synthetic installation keeps personal media, configuration and launcher pa
         const video = path.join(temp, 'private-video-canary.mp4');
         fs.writeFileSync(poster, bytes);
         fs.writeFileSync(video, 'private-video-bytes-canary');
-        fs.writeFileSync(path.join(toolkit, 'wallpaper_engine_reader.js'), `exports.getActiveWallpaper = () => {
+        fs.appendFileSync(path.join(toolkit, 'wallpaper_engine_reader.js'), `\nmodule.exports.getActiveWallpaper = () => {
     require('node:fs').appendFileSync(${JSON.stringify(path.join(temp, 'media-read-log'))}, 'resolved\u005cn');
     return { title: ${JSON.stringify(title)}, dir: ${JSON.stringify(temp)}, type: 'video', mediaType: 'image/png', mediaPath: ${JSON.stringify(poster)},
         videoPath: ${JSON.stringify(video)}, videoMime: 'video/mp4' };
@@ -339,6 +357,9 @@ test('synthetic installation keeps personal media, configuration and launcher pa
         const shim = path.join(temp, 'host.cjs');
         fs.writeFileSync(shim, `const host = require(${JSON.stringify(path.join(toolkit, 'core/host_env.js'))});
 const detect = host.detectInstallationDir;
+const paths = require(${JSON.stringify(path.join(toolkit, 'core/wallpaper_paths.js'))});
+paths.steamPathFromLookup = () => null;
+paths.steamInstallations = () => [${JSON.stringify(path.join(temp, 'standalone-steam'))}];
 Object.assign(host, {
     detectInstallationDir: value => detect(value || ${JSON.stringify(path.join(temp, 'true'))}),
     probeInstallationDir: () => ${JSON.stringify(path.join(temp, 'true'))},
@@ -346,9 +367,11 @@ Object.assign(host, {
 });\n`);
         const input = path.join(temp, 'original');
         fs.mkdirSync(path.join(input, 'dist'), { recursive: true });
-        fs.writeFileSync(path.join(input, 'package.json'), '{"name":"antigravity","version":"2.36.0"}');
+        fs.writeFileSync(path.join(input, 'package.json'), '{"name":"antigravity","version":"2.36.0","main":"dist/main.js"}');
         for (const name of ['main.js', 'preload.js', 'menu.js']) fs.writeFileSync(path.join(input, 'dist', name), '"use strict";\n');
-        fs.writeFileSync(path.join(input, 'dist', 'utils.js'), 'exports.getHubWebContents = win => win.hub;\n');
+        fs.writeFileSync(path.join(input, 'dist', 'utils.js'),
+            'exports.getHubWebContents = win => win.hub;\nexports.getLastFocusedLocalHubWindow = () => null;\n');
+        fs.writeFileSync(path.join(input, 'dist', 'authBootstrap.js'), 'exports.getActiveLsBaseUrl = () => null;\n');
 
         for (const enabled of [false, true]) {
             const profile = path.join(userHome, String(enabled));
@@ -385,7 +408,7 @@ Object.assign(host, {
             assert.equal(fs.readFileSync(config, 'utf8'), prior, 'legacy checkout configuration stays unchanged');
             if (!enabled) assert.equal(fs.existsSync(path.join(temp, 'media-read-log')), false, 'disabled wallpaper did not resolve media');
             assert.ok(entry.includes('antigravity-we-style'), 'wallpaper runtime support remains available');
-            assert.ok(entry.includes("videoEl.crossOrigin = 'anonymous'"), 'video can be sampled on the canvas');
+            assert.ok(entry.includes("player.crossOrigin = 'anonymous'"), 'video can be sampled on the canvas');
             if (enabled) {
                 const second = path.join(temp, 'second-install', 'resources');
                 fs.mkdirSync(second, { recursive: true });

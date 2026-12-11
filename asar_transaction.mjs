@@ -6,6 +6,10 @@ import * as asar from '@electron/asar';
 import { escape as escapeGlob } from 'minimatch';
 import { extractSubtree as fastExtractSubtree, buildPatchedAsar } from './core/asar_fast_patch.mjs';
 import wallpaperState from './core/wallpaper_state.js';
+import installLock from './core/install_lock.js';
+import wallpaperDeployment from './core/wallpaper_deployment.js';
+export const { acquireLock } = installLock;
+const { processAlive } = installLock;
 const { installationKey, scopedJournalPath, abortedConfigPath, reconcileInstallation, TRANSACTION_ID } = wallpaperState;
 const literalGlob = name => escapeGlob(name).replaceAll(',', '\\,');
 
@@ -20,17 +24,6 @@ export const baselinePointerPath = dir => pointerPath(dir);
 export const baselineBackupPath = (dir, sha) => backupPath(dir, sha);
 const hashFile = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const unique = () => `${process.pid}-${crypto.randomUUID()}`;
-const busyError = message => Object.assign(new Error(message), { code: 'ASAR_BUSY' });
-
-function processAlive(pid) {
-    try { process.kill(pid, 0); return true; }
-    catch (error) {
-        if (error.code === 'ESRCH') return false;
-        if (error.code === 'EPERM') return true;
-        throw error;
-    }
-}
-
 // ---------- 官方原版备份（baseline）放在安装目录之外 ----------
 // Antigravity 官方更新时，旧版卸载程序会先把 resources\ 下的所有文件挪进 %TEMP%\nsiXXXX.tmp\old-install。
 // 备份的 app.asar.baseline-<64位哈希>.bak.unpacked 目录名很长，挪过去后大量路径超过 260 字符，
@@ -49,6 +42,8 @@ function baselineRoot() {
 
 const LEGACY_BASELINE_ENTRY = /^app\.asar\.baseline(\.json|-[a-f0-9]{64}\.bak(\.json|\.unpacked)?)$/;
 const migratedStores = new Set();
+const SIDECAR_CHANGED = 'ASAR_SIDECAR_STAGE_CHANGED';
+const RESTORE_CHANGED = 'ASAR_RESTORE_STAGE_CHANGED';
 
 export function peekBaselineStoreDir(dir) {
     const resolved = fs.existsSync(dir) ? fs.realpathSync.native(dir) : path.resolve(dir);
@@ -67,16 +62,28 @@ export function baselineStoreDir(dir) {
 }
 
 function moveEntry(from, to) {
+    const isDirectory = fs.lstatSync(from).isDirectory();
     try {
-        fs.renameSync(from, to);
+        if (isDirectory) moveSidecar(from, to);
+        else fs.renameSync(from, to);
     } catch (error) {
         if (error.code !== 'EXDEV') throw error;
         const temp = `${to}.new-${unique()}`;
+        let failure;
         try {
+            const original = isDirectory ? sidecarIdentity(from) : null;
             fs.cpSync(from, temp, { recursive: true, errorOnExist: true, force: false });
-            fs.renameSync(temp, to);
+            if (isDirectory) {
+                const unchanged = () => sidecarIdentity(from) === original;
+                moveSidecar(temp, to, [], SIDECAR_CHANGED, unchanged);
+                if (!unchanged()) throw sidecarChanged(SIDECAR_CHANGED);
+            } else fs.renameSync(temp, to);
+        } catch (copyError) {
+            failure = copyError;
+            throw copyError;
         } finally {
-            if (fs.existsSync(temp)) fs.rmSync(temp, { recursive: true });
+            if (isDirectory) cleanupSidecarStage([temp], failure);
+            else if (fs.existsSync(temp)) fs.rmSync(temp, { recursive: true });
         }
         fs.rmSync(from, { recursive: true });
     }
@@ -94,7 +101,17 @@ function migrateLegacyBaseline(dir, store) {
     for (const name of legacy) {
         const from = path.join(dir, name);
         const to = path.join(store, name);
-        if (fs.existsSync(to)) fs.rmSync(from, { recursive: true });
+        if (fs.existsSync(to)) {
+            if (name.endsWith('.unpacked')) {
+                const storedArchive = to.slice(0, -'.unpacked'.length);
+                const legacyArchive = from.slice(0, -'.unpacked'.length);
+                const archive = fs.existsSync(storedArchive) ? storedArchive : legacyArchive;
+                if (inspectArchive(archive, from).unpackedSha256 !== inspectArchive(archive, to).unpackedSha256) {
+                    throw sidecarChanged(SIDECAR_CHANGED);
+                }
+            }
+            fs.rmSync(from, { recursive: true });
+        }
         else moveEntry(from, to);
     }
     syncDir(store);
@@ -255,90 +272,6 @@ export function inspectArchive(file, sidecar = `${file}.unpacked`) {
     };
 }
 
-export function acquireLock(dir) {
-    const lock = path.join(dir, 'app.asar.install.lock');
-    const token = crypto.randomUUID();
-    for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-            fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token }), { flag: 'wx' });
-            syncFile(lock);
-            return () => {
-                if (JSON.parse(fs.readFileSync(lock, 'utf8')).token !== token) throw new Error('ASAR lock ownership changed');
-                fs.unlinkSync(lock);
-            };
-        } catch (error) {
-            if (error.code !== 'EEXIST') throw error;
-            const raw = fs.readFileSync(lock, 'utf8');
-            let owner;
-            try { owner = JSON.parse(raw); } catch (readError) {}
-            if (Number.isInteger(owner?.pid) && owner.pid > 0) {
-                if (processAlive(owner.pid)) throw busyError(`ASAR install already running: ${owner.pid}`);
-            } else if (Date.now() - fs.statSync(lock).mtimeMs < 30000) {
-                throw busyError('ASAR lock is incomplete; retry after 30 seconds');
-            }
-            const recoveryGuard = `${lock}.recovery`;
-            const releaseGuard = acquireRecoveryGuard(recoveryGuard);
-            try {
-                if (fs.readFileSync(lock, 'utf8') !== raw) throw new Error('ASAR lock changed during stale recovery');
-                fs.unlinkSync(lock);
-            } finally {
-                releaseGuard();
-            }
-        }
-    }
-    throw new Error('Could not acquire ASAR install lock');
-}
-
-function acquireRecoveryGuard(guard) {
-    const ownerFile = path.join(guard, 'owner.json');
-    const token = crypto.randomUUID();
-    for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-            fs.mkdirSync(guard);
-            try {
-                fs.writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, token }), { flag: 'wx' });
-                syncFile(ownerFile);
-            } catch (error) {
-                if (fs.existsSync(ownerFile)) fs.unlinkSync(ownerFile);
-                fs.rmdirSync(guard);
-                throw error;
-            }
-            return () => {
-                if (JSON.parse(fs.readFileSync(ownerFile, 'utf8')).token !== token) throw new Error('ASAR recovery guard ownership changed');
-                fs.unlinkSync(ownerFile);
-                fs.rmdirSync(guard);
-            };
-        } catch (error) {
-            if (error.code !== 'EEXIST') throw error;
-            let rawOwner = null;
-            try { rawOwner = fs.readFileSync(ownerFile, 'utf8'); }
-            catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
-            let owner;
-            try { owner = JSON.parse(rawOwner); } catch (readError) {}
-            let observedMtime;
-            try { observedMtime = fs.statSync(guard).mtimeMs; }
-            catch (statError) { if (statError.code === 'ENOENT') continue; throw statError; }
-            if (Number.isInteger(owner?.pid) && owner.pid > 0) {
-                if (processAlive(owner.pid)) throw busyError('ASAR stale lock recovery is in progress');
-            } else if (Date.now() - observedMtime < 30000) {
-                throw busyError('ASAR stale lock recovery is in progress');
-            }
-            const abandoned = `${guard}.stale-${unique()}`;
-            try { fs.renameSync(guard, abandoned); }
-            catch (renameError) { if (renameError.code === 'ENOENT') continue; throw renameError; }
-            let movedOwner = null;
-            try { movedOwner = fs.readFileSync(path.join(abandoned, 'owner.json'), 'utf8'); }
-            catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
-            if (movedOwner !== rawOwner || fs.statSync(abandoned).mtimeMs !== observedMtime) {
-                if (!fs.existsSync(guard)) fs.renameSync(abandoned, guard);
-                throw busyError('ASAR recovery guard changed during stale recovery');
-            }
-            fs.rmSync(abandoned, { recursive: true });
-        }
-    }
-    throw busyError('ASAR stale lock recovery is in progress');
-}
-
 const BASELINE_SOURCES = new Set(['user-confirmed-unverified-live', 'user-confirmed-unverified-legacy-pair']);
 const LEGACY_SOURCES = new Set(['unlocalized-live', 'matching-legacy-pair']);
 const metadataDigest = meta => crypto.createHash('sha256').update(JSON.stringify({
@@ -379,13 +312,17 @@ function verifyBaseline(dir, sha, { allowLegacySource = false, txCtx = null } = 
     return { file, info, meta, legacySource };
 }
 
+function baselineConsentRequired(message) {
+    return Object.assign(new Error(message), { code: 'BASELINE_CONSENT_REQUIRED' });
+}
+
 function verifiedConfirmedBaseline(dir, { sha256, metadataSha256, userConfirmedUnverified }, confirmUnverified, txCtx = null) {
     const baseline = verifyBaseline(dir, sha256, { allowLegacySource: confirmUnverified && !metadataSha256, txCtx });
     if (metadataSha256 && metadataSha256 !== metadataDigest(baseline.meta)) {
         throw new Error('ASAR baseline metadata digest mismatch');
     }
     if (!metadataSha256 && !confirmUnverified) {
-        throw new Error('Existing ASAR baseline requires explicit confirmation of unverified provenance');
+        throw baselineConsentRequired('Existing ASAR baseline requires explicit confirmation of unverified provenance');
     }
     let meta = baseline.meta;
     if (baseline.legacySource) {
@@ -395,7 +332,7 @@ function verifiedConfirmedBaseline(dir, { sha256, metadataSha256, userConfirmedU
         writeJson(`${baseline.file}.json`, meta);
     }
     if (userConfirmedUnverified !== true || !metadataSha256) {
-        if (!confirmUnverified) throw new Error('Existing ASAR baseline requires explicit confirmation of unverified provenance');
+        if (!confirmUnverified) throw baselineConsentRequired('Existing ASAR baseline requires explicit confirmation of unverified provenance');
         writeJson(pointerPath(dir), { sha256, userConfirmedUnverified: true, metadataSha256: metadataDigest(meta) });
     }
     return baseline;
@@ -404,12 +341,12 @@ function verifiedConfirmedBaseline(dir, { sha256, metadataSha256, userConfirmedU
 export function preflightBaselineConsent(dir, { confirmUnverified = false, txCtx = null } = {}) {
     if (txCtx && txCtx.consentChecked.has(dir)) return;
     if (!fs.existsSync(pointerPath(dir))) {
-        if (!confirmUnverified) throw new Error('New ASAR baseline requires explicit confirmation of unverified provenance');
+        if (!confirmUnverified) throw baselineConsentRequired('New ASAR baseline requires explicit confirmation of unverified provenance');
         return;
     }
     const pointer = readPointer(dir);
     if ((pointer.userConfirmedUnverified !== true || !pointer.metadataSha256) && !confirmUnverified) {
-        throw new Error('Existing ASAR baseline requires explicit confirmation of unverified provenance');
+        throw baselineConsentRequired('Existing ASAR baseline requires explicit confirmation of unverified provenance');
     }
     const baseline = verifyBaseline(dir, pointer.sha256,
         { allowLegacySource: confirmUnverified && !pointer.metadataSha256, txCtx });
@@ -428,6 +365,7 @@ function saveBaseline(dir, source, sidecar, label) {
     fs.mkdirSync(store, { recursive: true });
     if (!fs.existsSync(target)) {
         const temp = `${target}.new-${unique()}`;
+        let failure;
         try {
             fs.copyFileSync(source, temp, fs.constants.COPYFILE_EXCL);
             if (info.unpacked.length) fs.cpSync(sidecar, `${temp}.unpacked`, { recursive: true, errorOnExist: true, force: false });
@@ -436,25 +374,32 @@ function saveBaseline(dir, source, sidecar, label) {
             syncFile(temp);
             if (info.unpacked.length) syncSidecar(`${temp}.unpacked`, info.unpacked);
             fs.renameSync(temp, target);
-            if (info.unpacked.length) fs.renameSync(`${temp}.unpacked`, `${target}.unpacked`);
+            if (info.unpacked.length) moveSidecar(`${temp}.unpacked`, `${target}.unpacked`, [target, pointerPath(dir)]);
             syncDir(store);
+        } catch (error) {
+            failure = error;
+            throw error;
         } finally {
-            if (fs.existsSync(temp)) fs.unlinkSync(temp);
-            if (fs.existsSync(`${temp}.unpacked`)) fs.rmSync(`${temp}.unpacked`, { recursive: true });
+            cleanupSidecarStage([temp, `${temp}.unpacked`], failure);
         }
     }
     if (info.unpacked.length && !fs.existsSync(`${target}.unpacked`)) {
+        if (hashFile(target) !== sha) throw new Error('ASAR baseline archive changed before sidecar repair');
         const stagedSidecar = `${target}.unpacked.new-${unique()}`;
+        let failure;
         try {
             fs.cpSync(sidecar, stagedSidecar, { recursive: true, errorOnExist: true, force: false });
             if (sidecarHash(stagedSidecar, info.unpacked) !== info.unpackedSha256) {
                 throw new Error('ASAR baseline sidecar copy hash mismatch');
             }
             syncSidecar(stagedSidecar, info.unpacked);
-            fs.renameSync(stagedSidecar, `${target}.unpacked`);
+            moveSidecar(stagedSidecar, `${target}.unpacked`, [target, pointerPath(dir)]);
             syncDir(store);
+        } catch (error) {
+            failure = error;
+            throw error;
         } finally {
-            if (fs.existsSync(stagedSidecar)) fs.rmSync(stagedSidecar, { recursive: true });
+            cleanupSidecarStage([stagedSidecar], failure);
         }
     }
     if (!fs.existsSync(`${target}.json`)) writeJson(`${target}.json`, {
@@ -490,7 +435,7 @@ export function prepareBaseline(dir, { confirmUnverified = false, txCtx = null }
     if (txCtx) txCtx.liveUnpackedSha256 = info.unpackedSha256;
     const pointer = pointerPath(dir);
     if (!fs.existsSync(pointer)) {
-        if (!confirmUnverified) throw new Error('New ASAR baseline requires explicit confirmation of unverified provenance');
+        if (!confirmUnverified) throw baselineConsentRequired('New ASAR baseline requires explicit confirmation of unverified provenance');
         return info.localized ? importLegacy(dir, info.version, true) :
             saveBaseline(dir, live, `${live}.unpacked`, 'user-confirmed-unverified-live');
     }
@@ -773,6 +718,7 @@ function recoverPendingRestore(dir) {
     const baseline = verifyBaseline(dir, marker.sha256);
     const live = livePath(dir);
     const sidecar = `${live}.unpacked`;
+    const restoreAnchors = [restoreMarkerPath(dir), live, marker.next];
     let restored = false;
     try {
         const info = inspectArchive(live);
@@ -801,13 +747,13 @@ function recoverPendingRestore(dir) {
     if (fs.existsSync(`${sidecar}.rollback`)) {
         if (fs.existsSync(sidecar)) {
             const failed = `${sidecar}.failed-${unique()}`;
-            fs.renameSync(sidecar, failed);
+            moveSidecar(sidecar, failed, [...restoreAnchors, `${sidecar}.rollback`], RESTORE_CHANGED);
             discarded.push(failed);
         }
-        fs.renameSync(`${sidecar}.rollback`, sidecar);
+        moveSidecar(`${sidecar}.rollback`, sidecar, restoreAnchors, RESTORE_CHANGED);
     } else if (!marker.hadSidecar && fs.existsSync(sidecar)) {
         const failed = `${sidecar}.failed-${unique()}`;
-        fs.renameSync(sidecar, failed);
+        moveSidecar(sidecar, failed, restoreAnchors, RESTORE_CHANGED);
         discarded.push(failed);
     } else if (marker.hadSidecar && !fs.existsSync(sidecar)) {
         throw new Error('Original ASAR sidecar is missing during restore rollback');
@@ -836,7 +782,12 @@ function replace(dir, next, keepRollback = false, { alreadyInspectedNext = false
         verifyLive();
         return;
     }
-    fs.renameSync(live, rollback);
+    try { fs.renameSync(live, rollback); }
+    catch (error) {
+        if (error.code !== 'EBUSY') throw error;
+        throw Object.assign(new Error('客户端归档正在被占用。请关闭 Antigravity 后重试。', { cause: error }),
+            { code: 'ARCHIVE_IN_USE' });
+    }
     try {
         syncDir(dir);
         fs.renameSync(next, live);
@@ -918,6 +869,13 @@ function commitStagedAsar(dir, next, config, original, inspectSidecar, txCtx) {
         syncFile(next);
         const nextSha256 = hashFile(next);
         if (config) {
+            const installation = config.scope && config.value.installations?.[config.scope];
+            if (installation?.deploymentId) {
+                const staged = wallpaperDeployment.readArchiveDeployment(next);
+                if (staged?.id !== installation.deploymentId || staged.runtimeKey !== installation.runtimeKey) {
+                    throw new Error('Staged ASAR deployment does not match the wallpaper configuration');
+                }
+            }
             if (fs.existsSync(configMarkerPath(dir))) throw new Error('Unresolved ASAR config transaction exists');
             const id = unique();
             const scope = config.scope;
@@ -1027,6 +985,76 @@ export async function patchAndReplace(dir, patchRootDir, baseline, config = null
     commitStagedAsar(dir, next, config, original, `${livePath(dir)}.unpacked`, txCtx);
 }
 
+function entryIdentity(stat) {
+    return [stat.dev, stat.ino, stat.birthtimeNs, stat.mtimeNs, stat.ctimeNs, stat.size].join(':');
+}
+
+function sidecarIdentity(root) {
+    const entries = [];
+    const visit = (file, relative) => {
+        const stat = fs.lstatSync(file, { bigint: true });
+        if (!stat.isFile() && !stat.isDirectory()) throw new Error('Unexpected ASAR sidecar entry');
+        entries.push([relative, entryIdentity(stat)]);
+        if (stat.isDirectory()) {
+            for (const child of fs.readdirSync(file).sort()) visit(path.join(file, child), path.join(relative, child));
+        }
+    };
+    visit(root, '');
+    return JSON.stringify(entries);
+}
+
+function anchorIdentity(file) {
+    const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!stat) return null;
+    const identity = entryIdentity(stat);
+    return file.endsWith('.pending') ? identity + ':' + hashFile(file) : identity;
+}
+
+function sidecarChanged(code, cause) {
+    return Object.assign(new Error('ASAR sidecar or its transaction changed during publication', { cause }), { code });
+}
+
+function moveSidecar(source, target, anchors = [], code = SIDECAR_CHANGED, stillCurrent = () => true) {
+    if (anchorIdentity(target) !== null || !stillCurrent()) throw sidecarChanged(code);
+    if (process.platform !== 'win32') return fs.renameSync(source, target);
+    const initial = sidecarIdentity(source);
+    const context = anchors.map(anchorIdentity);
+    const pauses = [15, 30, 60, 120];
+    const clock = new Int32Array(new SharedArrayBuffer(4));
+    let firstSharingError;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return fs.renameSync(source, target);
+        } catch (error) {
+            if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+            firstSharingError ??= error;
+            if (!pauses[attempt]) throw firstSharingError;
+            Atomics.wait(clock, 0, 0, pauses[attempt]);
+            // A retry must publish only the original stage into the still-vacant live location.
+            // 重试只能把原暂存目录发布到仍空缺的现役位置。
+            try {
+                if (anchorIdentity(target) === null && anchors.every((file, index) => anchorIdentity(file) === context[index]) &&
+                    stillCurrent() && sidecarIdentity(source) === initial) continue;
+            } catch (identityError) {
+                throw sidecarChanged(code, identityError);
+            }
+            throw sidecarChanged(code, firstSharingError);
+        }
+    }
+}
+
+function cleanupSidecarStage(files, failure) {
+    if ([SIDECAR_CHANGED, RESTORE_CHANGED].includes(failure?.code)) return;
+    for (const file of files) {
+        try { fs.rmSync(file, { recursive: true, force: true }); }
+        catch (cleanupError) {
+            if (!failure) throw cleanupError;
+            throw Object.assign(new AggregateError([failure, cleanupError], 'ASAR sidecar publication and cleanup failed'),
+                { code: failure.code });
+        }
+    }
+}
+
 export function restore(dir, { confirmUnverified = false } = {}) {
     preflightBaselineConsent(dir, { confirmUnverified });
     if (confirmUnverified && fs.existsSync(pointerPath(dir))) {
@@ -1044,6 +1072,7 @@ export function restore(dir, { confirmUnverified = false } = {}) {
     const next = path.join(dir, `app.asar.restore-${unique()}`);
     const nextSidecar = `${next}.unpacked`;
     const sidecar = `${live}.unpacked`;
+    let registered = false;
     try {
         fs.copyFileSync(baseline.file, next, fs.constants.COPYFILE_EXCL);
         if (baseline.info.unpacked.length) {
@@ -1061,10 +1090,12 @@ export function restore(dir, { confirmUnverified = false } = {}) {
         if (fs.existsSync(restoreMarkerPath(dir)) || fs.existsSync(`${live}.rollback`) ||
             fs.existsSync(`${sidecar}.rollback`)) throw new Error('Unresolved ASAR transaction exists');
         writeJson(restoreMarkerPath(dir), marker);
+        registered = true;
         try {
             if (marker.hadLive) fs.renameSync(live, `${live}.rollback`);
-            if (marker.hadSidecar) fs.renameSync(sidecar, `${sidecar}.rollback`);
-            fs.renameSync(nextSidecar, sidecar);
+            const anchors = [restoreMarkerPath(dir), live, `${live}.rollback`, next];
+            if (marker.hadSidecar) moveSidecar(sidecar, `${sidecar}.rollback`, [...anchors, nextSidecar], RESTORE_CHANGED);
+            moveSidecar(nextSidecar, sidecar, [...anchors, `${sidecar}.rollback`], RESTORE_CHANGED);
             fs.renameSync(next, live);
             syncDir(dir);
             if (hashFile(live) !== sha256 ||
@@ -1073,12 +1104,18 @@ export function restore(dir, { confirmUnverified = false } = {}) {
             }
             recoverPendingRestore(dir);
         } catch (error) {
+            if (error.code === RESTORE_CHANGED) throw error;
             try { recoverPendingRestore(dir); }
-            catch (rollbackError) { throw new AggregateError([error, rollbackError], 'ASAR restore and rollback failed'); }
+            catch (rollbackError) {
+                throw Object.assign(new AggregateError([error, rollbackError], 'ASAR restore and rollback failed'),
+                    { code: error.code });
+            }
             throw error;
         }
     } finally {
-        if (fs.existsSync(next)) fs.unlinkSync(next);
-        if (fs.existsSync(nextSidecar)) fs.rmSync(nextSidecar, { recursive: true });
+        if (!registered && !fs.existsSync(restoreMarkerPath(dir))) {
+            if (fs.existsSync(next)) fs.unlinkSync(next);
+            if (fs.existsSync(nextSidecar)) fs.rmSync(nextSidecar, { recursive: true });
+        }
     }
 }

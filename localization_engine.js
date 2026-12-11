@@ -2,9 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { once } = require('node:events');
 const child_process = require('child_process');
 const { getPrivateRuntimeDir } = require('./core/hub_session');
-const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES } = require('./core/wallpaper_state');
+const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES, OPERATION_ID, RESOURCE_ID } = require('./core/wallpaper_state');
+const { resolveWorkshopResource, resolveOriginalWorkshopSource, workshopPreparationError } = require('./wallpaper_engine_reader');
+const { wallpaperHost, wallpaperBuildIdentity, hasOriginalWallpaperProvider } = require('./core/wallpaper_host');
+const { DEPLOYMENT_FILE } = require('./core/wallpaper_deployment');
 const cliHelp = require('./core/cli_help');
 
 if (cliHelp.wantsCliHelp(process.argv.slice(2))) {
@@ -63,6 +67,7 @@ const BRAND_TITLE_MODE = BRAND_TITLE_ALIASES[String(getOptionValue('--brand-titl
 
 if (USE_TW) {
     const logTranslations = {
+        "[依赖] 请在项目根目录执行 npm ci --omit=dev，然后重试。": "[相依套件] 請在專案根目錄執行 npm ci --omit=dev，然後重試。",
         "====== 正在安装 Antigravity 中文汉化 ======": "====== 正在安裝 Antigravity 繁體中文漢化 ======",
         "====== 正在卸载中文汉化，恢复官方原版 ======": "====== 正在卸載中文漢化，恢復官方原版 ======",
         "====== 检测到 Antigravity 1.0 架构，正在使用 HTML 注入引擎 ======": "====== 偵測到 Antigravity 1.0 架構，正在使用 HTML 注入引擎 ======",
@@ -195,8 +200,9 @@ function getActivePlugins() {
 }
 
 const hostHelpers = {
-    runPrepareHdWallpaper(prepScript, userCfg) {
-        child_process.execFileSync('python', [prepScript, String(userCfg.workshopId)], { stdio: 'ignore', windowsHide: true, shell: false });
+    runPrepareHdWallpaper(prepScript, directory, entry, revision) {
+        const args = entry ? [prepScript, directory, '--project-entry', entry, '--preview-revision', revision] : [prepScript, directory];
+        child_process.execFileSync('python', args, { stdio: 'ignore', windowsHide: true, shell: false });
     }
 };
 
@@ -248,7 +254,7 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-asar-'));
     try {
         if (useFastAsar) {
-            transaction.extractSubtree(baseline, tempDir, ['dist']);
+            transaction.extractSubtree(baseline, tempDir, ['dist', 'package.json']);
         } else {
             transaction.extractBaseline(baseline, tempDir);
         }
@@ -265,8 +271,11 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
     const key = manageState ? installationKey(resourcesDir) : null;
     const stored = manageState ? owner.run(state.read) : null;
     const saved = stored || (manageState ? owner.run(() => state.readLegacy(__dirname)) : null) || {};
-    const previous = saved.installations?.[key] || {};
-    const settings = wallpaperSettings({ ...(previous.settings || saved), ...hubConfig });
+    const previous = manageState ? owner.run(() => state.readInstallation(resourcesDir, saved)) || {} : {};
+    if (options.selection && (previous.candidate?.operationId === options.operationId ||
+        previous.closedCandidate?.operationId === options.operationId ||
+        owner.run(() => state.hasPresentationDecision(key, options.operationId)))) throw new Error('OPERATION_UNAVAILABLE');
+    const settings = wallpaperSettings({ ...(previous.settings || saved), ...hubConfig, ...(options.selection ? { enabled: true } : {}) });
     const ctx = injector.buildContextBase({
         rootDir: __dirname,
         tempDir,
@@ -274,16 +283,33 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
         isV2: true,
         cliFlags: { USE_TW, USE_DARK_BLUE, USE_WALLPAPER, BRAND_TITLE_MODE, NO_I18N },
         allConfigs,
-        shared: { wallpaperState: settings, wallpaperPrevious: previous, firstWallpaperInstall: !stored },
+        shared: { wallpaperState: settings, wallpaperPrevious: previous, firstWallpaperInstall: !stored,
+            wallpaperSelection: options.selection },
         hostHelpers: owner.uid ? {} : hostHelpers
     });
     owner.run(() => injector.runPrepare(active, ctx));
+    if (options.selection && !ctx.shared.wallpaperMedia?.resourceId) throw new Error('RESOURCE_CHANGED');
+    const candidate = options.selection ? {
+        operationId: options.operationId, resourceId: options.selection.resourceId, settings,
+        media: ctx.shared.wallpaperMedia, preparedAt: Date.now(),
+        ...(ctx.shared.wallpaperCoverPreparationFailed ? { coverPreparationFailed: true } : {})
+    } : null;
+    // Closing the displaced candidate is part of the same configuration commit as its replacement.
+    // 关闭被替换候选与提交新候选使用同一次配置事务。
+    const closedCandidate = ['prepared', 'unavailable'].includes(previous.presentation?.status) ?
+        { ...previous.presentation, status: 'failed', code: 'APPLICATION_REPLACED' } : null;
+    const preserveEffective = Boolean(options.selection);
+    const effectiveSettings = previous.settings || wallpaperSettings(saved);
     const configPlan = manageState ? { file: state.file, scope: key, runPrivate: owner.run, value: {
         ...saved,
         installations: { ...saved.installations, [key]: {
-            settings, updated: Date.now(), installDir: options.installDir, resourcesDir,
-            media: ctx.shared.wallpaperMedia || null,
-            lastGood: ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            settings: preserveEffective ? effectiveSettings : settings, updated: Date.now(),
+            installDir: options.installDir, resourcesDir, candidate, closedCandidate,
+            effectiveOperation: previous.effectiveOperation || null,
+            media: preserveEffective ? previous.media || null : ctx.shared.wallpaperMedia || null,
+            lastGood: preserveEffective ? previous.lastGood || null : ctx.shared.wallpaperMedia?.lastGood || previous.lastGood || null,
+            lastGoodResource: ctx.shared.wallpaperLastGoodResource === undefined
+                ? previous.lastGoodResource ?? null : ctx.shared.wallpaperLastGoodResource,
             uiLocale: !active.some(plugin => plugin.manifest.id === 'i18n-zh') ? 'en'
                 : allConfigs['i18n-zh']?.locale === 'zh-TW' ? 'zh-TW' : 'zh-CN',
             launcher: active.some(plugin => plugin.manifest.id === 'wallpaper-hub-launcher')
@@ -304,6 +330,16 @@ async function install20(resourcesDir, transaction, confirmUnverified, options, 
 
     // 3.0-3.5 主进程补丁（由 plugins/wallpaper-engine、plugins/i18n-zh、plugins/devtools 统一处理）
     injector.runPatchMain(active, ctx);
+    if (configPlan) {
+        const runtimeKey = wallpaperBuildIdentity(ctx.distDir);
+        if (options.selection && !runtimeKey) throw new Error('PRESENTER_UNSUPPORTED');
+        const deploymentId = runtimeKey ? crypto.randomBytes(16).toString('hex') : null;
+        if (deploymentId) {
+            fs.writeFileSync(path.join(ctx.distDir, DEPLOYMENT_FILE),
+                JSON.stringify({ version: 1, id: deploymentId, runtimeKey }));
+        }
+        Object.assign(configPlan.value.installations[key], { runtimeKey, deploymentId });
+    }
 
     // 4. 重新打包
     console.log(`[打包] 正在将修改后的内容打包回 app.asar...`);
@@ -336,6 +372,17 @@ function restore20(resourcesDir, transaction, confirmUnverified) {
     resignAppOnMac(resourcesDir);
     console.log("[√] 已保存的基线 app.asar 已成功恢复！");
     return true;
+}
+
+function closeUnavailablePresentation(resourcesDir, state) {
+    const installation = state.readInstallation(resourcesDir);
+    const pending = installation?.presentation;
+    if (!['prepared', 'unavailable'].includes(pending?.status)) return;
+    const host = wallpaperHost(resourcesDir);
+    if (!host.installed || (installation.runtimeKey && installation.runtimeKey !== host.runtimeKey) ||
+        (installation.deploymentId && installation.deploymentId !== host.deploymentId)) {
+        state.finishPresentation(resourcesDir, pending, 'failed', 'WALLPAPER_RUNTIME_MISSING');
+    }
 }
 
 // ==========================================
@@ -459,6 +506,8 @@ async function main() {
     let noKill = true; // 默认不主动杀死客户端，防止中断用户当前的智能体配对会话
     let hubConfig = null;
     let hubRequest = null;
+    let resource;
+    let operationId;
     let confirmUnverified = false;
 
     const args = process.argv.slice(2);
@@ -505,6 +554,14 @@ async function main() {
                 throw new Error('Hub installation is no longer registered');
             }
             manualDir = resolved;
+            ({ resource, operationId } = candidate);
+            if (resource !== undefined || operationId !== undefined) {
+                if (typeof operationId !== 'string' || !OPERATION_ID.test(operationId) ||
+                    !resource || typeof resource.dir !== 'string' || typeof resource.resourceId !== 'string' ||
+                    !RESOURCE_ID.test(resource.resourceId) || resource.id !== candidate.config?.workshopId) {
+                    throw new Error('Invalid Hub wallpaper operation');
+                }
+            }
             candidate = candidate.config;
         }
         if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
@@ -568,9 +625,24 @@ async function main() {
     if (isV2 && !transaction.hasSharedConfigRecovery(resourcesDir)) {
         transaction.preflightBaselineConsent(resourcesDir, { confirmUnverified, txCtx });
     }
+    let selection;
+    if (resource) {
+        selection = owner.run(() => resolveWorkshopResource(resource));
+        const failure = selection ? owner.run(() => workshopPreparationError(selection)) : 'RESOURCE_CHANGED';
+        if (failure === 'ENGINE_REQUIRED' && hasOriginalWallpaperProvider()) {
+            const source = owner.run(() => resolveOriginalWorkshopSource(resource));
+            if (!source) throw new Error('RESOURCE_CHANGED');
+            selection = { ...selection, original: source };
+        } else if (failure) {
+            throw new Error(failure);
+        }
+        if (!wallpaperHost(resourcesDir).canPresent) throw new Error('PRESENTER_UNSUPPORTED');
+    }
     wasAppRunning = checkIfAppIsRunning(installDir);
     if (wasAppRunning && noKill) {
-        throw new Error('Antigravity 正在运行；请先手动关闭，或明确使用 --close-app。');
+        const error = new Error('Antigravity 正在运行；请先手动关闭，或明确使用 --close-app。');
+        if (hubRequest) error.code = 'CLIENT_RUNNING';
+        throw error;
     }
     if (wasAppRunning) {
         closeAntigravityProcesses(installDir);
@@ -591,12 +663,17 @@ async function main() {
             configFile: state.file, legacyConfigFile: path.join(__dirname, 'wallpaper_config.json'),
             runPrivate: owner.run, confirmUnverified, txCtx });
         transaction.cleanupOrphanStages(resourcesDir, state.file, owner.run);
+        if (releasePrivateLock) {
+            owner.run(() => state.archiveClosedPresentation(resourcesDir));
+            if (!huifu) owner.run(() => closeUnavailablePresentation(resourcesDir, state));
+        }
     }
     if (hubConfig && !isV2) throw new Error('Hub config transaction requires ASAR installation');
     if (huifu) {
         console.log("====== 正在卸载中文汉化，恢复官方原版 ======");
         if (isV2) {
             success = restore20(resourcesDir, transaction, confirmUnverified);
+            if (success && releasePrivateLock) owner.run(() => closeUnavailablePresentation(resourcesDir, state));
         } else {
             success = restore10(installDir);
         }
@@ -604,7 +681,7 @@ async function main() {
         console.log("====== 正在安装 Antigravity 中文汉化 ======");
         if (isV2) {
             success = await install20(resourcesDir, transaction, confirmUnverified,
-                { plugins, state, owner, hubConfig, manageState, installDir }, txCtx);
+                { plugins, state, owner, hubConfig, manageState, installDir, selection, operationId }, txCtx);
         } else {
             success = install10(installDir);
         }
@@ -620,16 +697,14 @@ async function main() {
         try {
             if (process.platform === 'win32') {
                 const exePath = path.join(installDir, 'Antigravity.exe');
-                if (fs.existsSync(exePath)) {
-                    const child = child_process.spawn(exePath, [], {
-                        detached: true,
-                        stdio: 'ignore'
-                    });
-                    child.unref();
-                    console.log("[启动] 客户端启动成功！");
-                } else {
-                    console.warn(`[警告] 未找到客户端主程序: ${exePath}`);
-                }
+                if (!fs.existsSync(exePath)) throw new Error(`未找到客户端主程序: ${exePath}`);
+                const child = child_process.spawn(exePath, [], {
+                    detached: true,
+                    stdio: 'ignore'
+                });
+                await once(child, 'spawn');
+                child.unref();
+                console.log("[启动] 客户端启动成功！");
             } else if (process.platform === 'darwin') {
                 if (owner.uid) child_process.execFileSync('/usr/bin/sudo', ['-u', '#' + owner.uid, '--', '/usr/bin/open', installDir],
                     { stdio: 'ignore', shell: false });
@@ -637,6 +712,7 @@ async function main() {
                 console.log("[启动] 客户端启动成功！");
             }
         } catch (e) {
+            if (hubRequest) console.error('[壁纸应用] CLIENT_RESTART_REQUIRED');
             console.warn(`[警告] 客户端启动失败: ${e.message}`);
         }
     }
@@ -645,6 +721,14 @@ async function main() {
 }
 
 main().catch(error => {
+    const applicationCode = ['BASELINE_CONSENT_REQUIRED', 'CLIENT_RUNNING', 'ARCHIVE_IN_USE'].includes(error.code) ? error.code : error.message;
+    if (/^(RESOURCE_CHANGED|ENGINE_REQUIRED|MISSING_MEDIA|INVALID_PROJECT|UNSUPPORTED_PROJECT|PRESENTER_UNSUPPORTED|OPERATION_UNAVAILABLE|BASELINE_CONSENT_REQUIRED|CLIENT_RUNNING|ARCHIVE_IN_USE)$/.test(applicationCode)) {
+        console.error('[壁纸应用] ' + applicationCode);
+    }
     console.error(`[错误] ${error.code === 'ASAR_BUSY' ? 'ASAR_BUSY: ' : ''}${error.message}`);
+    if (error.code === 'ERR_MODULE_NOT_FOUND' && /^Cannot find package '(?:@electron\/asar|minimatch)'/.test(error.message)) {
+        console.error('[壁纸应用] RUNTIME_DEPENDENCIES_MISSING');
+        console.error('[依赖] 请在项目根目录执行 npm ci --omit=dev，然后重试。');
+    }
     process.exitCode = error.code === 'ASAR_BUSY' ? 75 : 1;
 });

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { copyWallpaperRuntimeFiles } = require('../../core/wallpaper_host');
 const registerWallpaperHub = require('./main');
 const mountLauncher = require('./renderer');
 const { labels } = require('./labels');
@@ -58,10 +59,7 @@ module.exports = {
             title: loc.title,
             messages: loc.messages
         };
-        const sessionFile = path.join(ctx.rootDir, 'core', 'hub_session.js');
-        fs.copyFileSync(sessionFile, path.join(ctx.distDir, 'agWallpaperHubSession.js'));
-        fs.copyFileSync(path.join(ctx.rootDir, 'core', 'wallpaper_state.js'), path.join(ctx.distDir, 'agWallpaperState.js'));
-        fs.copyFileSync(path.join(ctx.rootDir, 'core', 'file_identity.js'), path.join(ctx.distDir, 'file_identity.js'));
+        copyWallpaperRuntimeFiles(ctx.distDir);
         const moduleCode = "'use strict';\nmodule.exports = (" + registerWallpaperHub.toString() + ')(' +
             JSON.stringify(config) + ", require('./agWallpaperHubSession'), require('./agWallpaperState'));\n";
         fs.writeFileSync(path.join(ctx.distDir, 'agWallpaperHubLauncher.js'), moduleCode, 'utf8');

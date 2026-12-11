@@ -1,6 +1,13 @@
 const path = require('path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
 const child_process = require('child_process');
-const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localAbsolutePath, localEntry, localFile, readLocalFile } = require('./core/wallpaper_paths');
+const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localAbsolutePath, localEntry, localFile, readLocalFile,
+    localEntryAsync, localFileAsync, readLocalFileAsync, openLocalFile, relativeMediaPath, powershellPath,
+    fileRevision, directoryRevision, steamPathFromLookup, steamInstallations, steamLibraryRoots, workshopResourceId } = require('./core/wallpaper_paths');
+const WORKSHOP_SUBDIR = path.join('steamapps', 'workshop', 'content', '431960');
+const WORKSHOP_ID = /^\d{1,20}$/;
+const RESOURCE_ID = /^[0-9a-f]{64}$/;
 
 /**
  * 高鲁棒性 Steam 路径嗅探与 Wallpaper Engine 创意工坊壁纸发现引擎
@@ -8,77 +15,313 @@ const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localAbsolutePath, localEntry, local
  * 全自动发现安装在任意磁盘分区的 Steam 与 Wallpaper Engine (AppID 431960)
  */
 function getSteamPathFromRegistry() {
+    let steamPath;
     try {
-        const out = child_process.execSync('reg query HKCU\\Software\\Valve\\Steam /v SteamPath', { encoding: 'utf8', windowsHide: true });
+        const out = child_process.execSync('reg query HKCU\\Software\\Valve\\Steam /v SteamPath',
+            { encoding: 'latin1', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
         const match = /SteamPath\s+REG_SZ\s+(.+)/i.exec(out);
-        return match ? match[1].trim() : null;
-    } catch (e) {
+        steamPath = match?.[1].trim() || null;
+    } catch {
+        return null;
+    }
+    if (!steamPath || !/[^\x20-\x7e]|\?/.test(steamPath)) return steamPath;
+
+    // reg.exe can replace characters outside its code page with question marks.
+    // reg.exe 可能把代码页中无法表示的字符替换成问号。
+    const readUnicodePath = "$value = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\\Software\\Valve\\Steam', 'SteamPath', $null); " +
+        'if ($value -is [string]) { [Console]::Write([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($value))) }';
+    try {
+        const encoded = child_process.execFileSync(powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', readUnicodePath],
+            { encoding: 'ascii', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+        return localAbsolutePath(Buffer.from(encoded, 'base64').toString('utf16le'));
+    } catch (error) {
+        console.warn('[Wallpaper] Could not read the Unicode Steam installation path:', error.code || error.name);
         return null;
     }
 }
 
-function parseLibraryFolders(vdfPath) {
-    const vdf = localEntry(vdfPath, 'file');
-    if (!vdf) return [];
-    try {
-        const text = readLocalFile(vdf, 'utf8');
-        const libs = [];
-        let current = null;
-        for (const line of text.split(/\r?\n/)) {
-            const m = /^\s*"path"\s+"([^"]+)"\s*$/.exec(line);
-            if (m) {
-                current = m[1].replace(/\\\\/g, '\\');
-                continue;
-            }
-            if (current && line.includes('431960')) {
-                if (!libs.includes(current)) libs.push(current);
-            }
-        }
-        return libs;
-    } catch (e) {
-        return [];
-    }
-}
-
-function getSteamRoots() {
-    const probeCandidates = [];
-
-    // 1. 尝试从 Windows 注册表与 libraryfolders.vdf 读取实际库路径
-    const steamRoot = getSteamPathFromRegistry();
-    if (steamRoot) {
-        probeCandidates.push(steamRoot);
-        const vdf = path.join(steamRoot, 'steamapps', 'libraryfolders.vdf');
-        const vdfLibs = parseLibraryFolders(vdf);
-        probeCandidates.push(...vdfLibs);
-    }
-
-    // 2. 常见兜底路径
-    const commonRoots = [
-        'E:/SteamLibrary',
-        'C:/Program Files (x86)/Steam',
-        'C:/Program Files/Steam',
-        'C:/SteamLibrary',
-        'D:/SteamLibrary',
-        'D:/Steam',
-        'F:/SteamLibrary',
-        'G:/SteamLibrary'
-    ];
-    for (const r of commonRoots) {
-        if (!probeCandidates.includes(r)) {
-            probeCandidates.push(r);
-        }
-    }
-    return probeCandidates;
+function getSteamRoots(directories = new Map()) {
+    const freshPath = steamPathFromLookup(directories);
+    const steamRoot = freshPath === undefined ? getSteamPathFromRegistry() : freshPath;
+    return steamLibraryRoots(directories, steamInstallations(steamRoot));
 }
 
 function findWallpaperEngineConfig() {
-    const roots = getSteamRoots();
     const directories = new Map();
-    for (const root of roots) {
+    for (const root of getSteamRoots(directories)) {
         const config = localFile(root, 'steamapps/common/wallpaper_engine/config.json', undefined, directories);
         if (config) return config.path.replace(/\\/g, '/');
     }
     return null;
+}
+
+function workshopRoots(directories) {
+    const result = new Map();
+    for (const root of getSteamRoots(directories)) {
+        const absolute = localAbsolutePath(root);
+        const directory = absolute && localEntry(path.join(absolute, WORKSHOP_SUBDIR), 'directory', directories);
+        if (directory) result.set(directory.path, directory);
+    }
+    return [...result.values()];
+}
+
+function workshopMetadata(bytes) {
+    let metadata;
+    const manifestDigest = bytes && crypto.createHash('sha256').update(bytes).digest('hex');
+    if (bytes) {
+        try {
+            const value = JSON.parse(bytes.toString('utf8'));
+            if (value && typeof value === 'object' && !Array.isArray(value)) metadata = value;
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+        }
+    }
+    const entryName = relativeMediaPath(metadata?.file);
+    const ext = path.extname(entryName || '').toLowerCase();
+    const declared = typeof metadata?.type === 'string' ? metadata.type.toLowerCase() : '';
+    const type = ['scene', 'web', 'video', 'image', 'application', 'preset'].includes(declared) ? declared
+        : !declared && VIDEO_EXTENSIONS.has(ext) ? 'video'
+            : !declared && IMAGE_EXTENSIONS.has(ext) ? 'image' : 'other';
+    const fileTypeMatches = ({
+        video: VIDEO_EXTENSIONS.has(ext), image: IMAGE_EXTENSIONS.has(ext), scene: ['.pkg', '.json'].includes(ext),
+        web: ext === '.html' || ext === '.htm', application: ext === '.exe'
+    })[type];
+    // A published scene can refer to the scene.json entry inside its adjacent package.
+    // 已发布的场景可以在清单中引用同目录包内的 scene.json 条目。
+    const fallback = type === 'scene' && entryName === 'scene.json' ? 'scene.pkg' : null;
+    return { metadata, manifestDigest, entryName, type, fileTypeMatches, fallback };
+}
+
+function catalogueIdForDriveAlias(selection, directories) {
+    if (process.platform !== 'win32' || !/^[a-z]:[\\/]/.test(selection.dir || '')) return null;
+    const canonicalDir = selection.dir[0].toUpperCase() + selection.dir.slice(1);
+    const candidate = workshopSelectionPath({ ...selection, dir: canonicalDir }, workshopRoots(directories));
+    if (!candidate) return null;
+    const directory = localEntry(candidate, 'directory', directories);
+    if (!directory) return null;
+    const resource = workshopResource(directory, directories);
+    const legacyId = workshopResourceId(selection.dir, resource.revisions, resource.type,
+        relativeMediaPath(resource.metadata?.file));
+    return legacyId === selection.resourceId ? resource.resourceId : null;
+}
+
+function workshopResourceFrom(directory, manifest, facts, entry) {
+    const { metadata, manifestDigest, entryName, type } = facts;
+    const dir = directory.path;
+    const id = path.basename(dir);
+    const revisions = { directory: directoryRevision(directory), manifest: fileRevision(manifest),
+        manifestDigest, entry: fileRevision(entry) };
+    // Preparing a poster may update the directory timestamps without changing the project.
+    // 生成封面可能改变文件夹时间戳，项目身份保持原样。
+    const resourceId = workshopResourceId(dir, revisions, type, entryName);
+    return { dir, id, resourceId, type, entry, metadata, revisions, mtime: Number(directory.stat.mtimeMs) };
+}
+
+function workshopResource(directory, directories) {
+    const dir = directory.path;
+    const manifest = localFile(dir, 'project.json', undefined, directories);
+    let bytes;
+    if (manifest && manifest.stat.size <= 1024n * 1024n) {
+        try { bytes = readLocalFile(manifest); }
+        catch (error) { console.warn('[Wallpaper] Workshop metadata could not be read:', error.code || error.name); }
+    }
+    const facts = workshopMetadata(bytes);
+    let entry = facts.fileTypeMatches ? localFile(dir, facts.entryName, undefined, directories) : null;
+    if (!entry && facts.fallback) entry = localFile(dir, facts.fallback, undefined, directories);
+    return workshopResourceFrom(directory, manifest, facts, entry);
+}
+
+async function workshopResourceAsync(directory, directories) {
+    const dir = directory.path;
+    const manifest = await localFileAsync(dir, 'project.json', undefined, directories);
+    let bytes;
+    if (manifest && manifest.stat.size <= 1024n * 1024n) {
+        try { bytes = await readLocalFileAsync(manifest); }
+        catch (error) { console.warn('[Wallpaper] Workshop metadata could not be read:', error.code || error.name); }
+    }
+    const facts = workshopMetadata(bytes);
+    let entry = facts.fileTypeMatches ? await localFileAsync(dir, facts.entryName, undefined, directories) : null;
+    if (!entry && facts.fallback) entry = await localFileAsync(dir, facts.fallback, undefined, directories);
+    return workshopResourceFrom(directory, manifest, facts, entry);
+}
+
+function listWorkshop(directories = new Map()) {
+    const result = [];
+    for (const root of workshopRoots(directories)) {
+        let items;
+        try { items = fs.readdirSync(root.path, { withFileTypes: true }); }
+        catch (error) {
+            console.warn('[Wallpaper] Workshop library could not be read:', error.code || error.name);
+            continue;
+        }
+        directories.set(root.path, items);
+        for (const item of items) {
+            if (!item.isDirectory() || !WORKSHOP_ID.test(item.name)) continue;
+            const dir = localEntry(path.join(root.path, item.name), 'directory', directories);
+            if (dir) result.push(workshopResource(dir, new Map(directories)));
+        }
+    }
+    return result;
+}
+
+async function readCatalogTasks(values, read) {
+    const ordered = new Array(values.length);
+    let next = 0;
+    async function readEntries() {
+        while (next < values.length) {
+            const index = next++;
+            ordered[index] = await read(values[index]);
+        }
+    }
+    const batch = await Promise.allSettled(Array.from({ length: Math.min(16, values.length) }, readEntries));
+    const rejected = batch.find(result => result.status === 'rejected');
+    if (rejected) throw rejected.reason;
+    return ordered.filter(Boolean);
+}
+
+async function listWorkshopWithPreviews(directories, knownRoots, publishPrefix) {
+    const discoveries = [];
+    for (const root of knownRoots) {
+        let entries;
+        try { entries = await fs.promises.readdir(root.path, { withFileTypes: true }); }
+        catch (error) {
+            console.warn('[Wallpaper] Workshop library could not be read:', error.code || error.name);
+            continue;
+        }
+        directories.set(root.path, entries);
+        for (const item of entries) {
+            if (item.isDirectory() && WORKSHOP_ID.test(item.name)) discoveries.push(path.join(root.path, item.name));
+        }
+    }
+    const discovered = await readCatalogTasks(discoveries,
+        candidate => localEntryAsync(candidate, 'directory', new Map(directories)));
+    discovered.sort((a, b) => Number(b.stat.mtimeMs) - Number(a.stat.mtimeMs));
+    async function read(directory) {
+        const lookup = new Map(directories);
+        const resource = await workshopResourceAsync(directory, lookup);
+        return { resource, preview: await workshopPreviewAsync(resource, lookup) };
+    }
+    if (!publishPrefix || discovered.length <= 48) return readCatalogTasks(discovered, read);
+    const first = await readCatalogTasks(discovered.slice(0, 48), read);
+    await publishPrefix(first);
+    const remaining = await readCatalogTasks(discovered.slice(48), read);
+    return first.concat(remaining);
+}
+
+function workshopSelectionPath(selection, knownRoots) {
+    if (!selection || !WORKSHOP_ID.test(selection.id) || !RESOURCE_ID.test(selection.resourceId)) return null;
+    const root = knownRoots.find(root => path.join(root.path, selection.id) === selection.dir);
+    return root ? path.join(root.path, selection.id) : null;
+}
+
+function resolveWorkshopResource(selection, directories = new Map(), knownRoots = workshopRoots(directories)) {
+    const candidate = workshopSelectionPath(selection, knownRoots);
+    if (!candidate) return null;
+    const dir = localEntry(candidate, 'directory', directories);
+    const result = dir && workshopResource(dir, directories);
+    return result?.resourceId === selection.resourceId ? result : null;
+}
+
+async function resolveWorkshopResourceAsync(selection, directories, knownRoots) {
+    const candidate = workshopSelectionPath(selection, knownRoots);
+    if (!candidate) return null;
+    const dir = await localEntryAsync(candidate, 'directory', directories);
+    const result = dir && await workshopResourceAsync(dir, directories);
+    return result?.resourceId === selection.resourceId ? result : null;
+}
+
+function workshopPreviewCandidates(resource) {
+    const declared = resource.metadata?.preview;
+    const candidates = [declared, 'preview.gif', 'preview.jpg', 'preview.png', 'preview.jpeg']
+        .filter(name => resource.type !== 'video' || typeof name !== 'string' ||
+            !/^preview_(?:hd|animated)[.]/i.test(path.basename(name)))
+        .map(name => ({ name, declared: name === declared, derived: false }));
+    if (resource.type === 'video') {
+        candidates.unshift({ name: 'preview_hd.' + resource.resourceId + '.jpg', derived: true });
+    }
+    return candidates;
+}
+
+function currentWorkshopPreview(preview, resource, { declared, derived }) {
+    // A cover named in the manifest can stay valid when its video is independently updated.
+    // 视频独立更新时，清单中明确声明的封面仍可有效。
+    return preview && (declared || derived || resource.type !== 'video' || !resource.entry ||
+        (preview.stat.mtimeNs >= resource.entry.stat.mtimeNs && preview.stat.ctimeNs >= resource.entry.stat.ctimeNs));
+}
+
+function workshopPreview(resource, directories = new Map()) {
+    if (resource.type === 'image') return resource.entry;
+    for (const candidate of workshopPreviewCandidates(resource)) {
+        const preview = localFile(resource.dir, candidate.name, IMAGE_EXTENSIONS, directories);
+        if (currentWorkshopPreview(preview, resource, candidate)) return preview;
+    }
+    return null;
+}
+
+async function workshopPreviewAsync(resource, directories) {
+    if (resource.type === 'image') return resource.entry;
+    for (const candidate of workshopPreviewCandidates(resource)) {
+        const preview = await localFileAsync(resource.dir, candidate.name, IMAGE_EXTENSIONS, directories);
+        if (currentWorkshopPreview(preview, resource, candidate)) return preview;
+    }
+    return null;
+}
+
+function validScenePackage(entry) {
+    const size = Number(entry.stat.size);
+    const fd = openLocalFile(entry);
+    try {
+        const header = Buffer.alloc(16);
+        if (fs.readSync(fd, header, 0, header.length, 0) !== header.length ||
+            header.readUInt32LE(0) !== 8 || !/^PKGV\d{4}$/.test(header.toString('ascii', 4, 12))) return false;
+        const entries = header.readUInt32LE(12);
+        if (!entries || entries > Math.floor((size - header.length) / 13)) return false;
+        let offset = header.length;
+        let end = 0;
+        let found = false;
+        for (let index = 0; index < entries; index++) {
+            if (fs.readSync(fd, header, 0, 4, offset) !== 4) return false;
+            const length = header.readUInt32LE(0);
+            if (!length || offset + 12 + length > size) return false;
+            if (length === 10) {
+                if (fs.readSync(fd, header, 0, length, offset + 4) !== length) return false;
+                found ||= header.toString('ascii', 0, length) === 'scene.json';
+            }
+            offset += 4 + length;
+            if (fs.readSync(fd, header, 0, 8, offset) !== 8) return false;
+            end = Math.max(end, header.readUInt32LE(0) + header.readUInt32LE(4));
+            offset += 8;
+        }
+        return found && end > 0 && offset + end <= size;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+function workshopPreparationError(resource) {
+    if (!resource?.metadata) return 'INVALID_PROJECT';
+    if (!['video', 'image', 'scene', 'web'].includes(resource.type)) return 'UNSUPPORTED_PROJECT';
+    if (!resource.entry || resource.entry.stat.size === 0n) return 'MISSING_MEDIA';
+    if (resource.type === 'scene' && /\.pkg$/i.test(resource.entry.path) && !validScenePackage(resource.entry)) {
+        return 'INVALID_PROJECT';
+    }
+    return ['scene', 'web'].includes(resource.type) ? 'ENGINE_REQUIRED' : null;
+}
+
+function resolveOriginalWorkshopSource(selection, directories = new Map(), knownRoots = workshopRoots(directories)) {
+    const resource = resolveWorkshopResource(selection, directories, knownRoots);
+    if (workshopPreparationError(resource) !== 'ENGINE_REQUIRED') return null;
+    return {
+        dir: resource.dir,
+        selectedId: resource.id,
+        resourceId: resource.resourceId,
+        projectType: resource.type,
+        originalEntry: path.relative(resource.dir, resource.entry.path),
+        directoryRevision: resource.revisions.directory,
+        manifestRevision: resource.revisions.manifest,
+        manifestDigest: resource.revisions.manifestDigest,
+        entryRevision: resource.revisions.entry
+    };
 }
 
 function parseWallpaperDir(dir, monitorKey = 'Default', configPath = '') {
@@ -140,26 +383,21 @@ function parseWallpaperDir(dir, monitorKey = 'Default', configPath = '') {
 }
 
 function getWallpaperById(workshopId) {
-    if (!['string', 'number'].includes(typeof workshopId) || !/^\d{1,20}$/.test(String(workshopId))) return null;
-    const roots = getSteamRoots();
+    if (!['string', 'number'].includes(typeof workshopId) || !WORKSHOP_ID.test(String(workshopId))) return null;
     const directories = new Map();
-    for (const root of roots) {
-        const base = localAbsolutePath(root);
-        if (!base) continue;
-        const item = localEntry(path.join(base, 'steamapps', 'workshop', 'content', '431960', String(workshopId)),
-            'directory', directories);
-        if (item) return parseWallpaperDir(item.path, 'Workshop_' + workshopId);
+    let directory;
+    for (const root of workshopRoots(directories)) {
+        const item = localEntry(path.join(root.path, String(workshopId)), 'directory', directories);
+        if (!item) continue;
+        if (directory) return null;
+        directory = item.path;
     }
-    return null;
+    return directory ? parseWallpaperDir(directory, 'Workshop_' + workshopId) : null;
 }
 
 function getActiveWallpaper(customMonitor = null, targetWorkshopId = null) {
-    // 1. 如果显式指定了创意工坊 ID (例如 3284620554 兵长利威尔)
     if (targetWorkshopId) {
-        const specific = getWallpaperById(targetWorkshopId);
-        if (specific && (specific.mediaPath || specific.videoPath)) {
-            return specific;
-        }
+        return getWallpaperById(targetWorkshopId) || { error: '未找到所选的创意工坊壁纸' };
     }
 
     // 2. 自动从 Wallpaper Engine config.json 提取当前激活的壁纸
@@ -228,5 +466,15 @@ if (require.main === module) {
 module.exports = {
     findWallpaperEngineConfig,
     getActiveWallpaper,
-    getWallpaperById
+    getWallpaperById,
+    workshopRoots,
+    listWorkshop,
+    listWorkshopWithPreviews,
+    catalogueIdForDriveAlias,
+    resolveWorkshopResource,
+    resolveWorkshopResourceAsync,
+    resolveOriginalWorkshopSource,
+    workshopPreview,
+    workshopPreviewAsync,
+    workshopPreparationError
 };

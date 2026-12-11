@@ -13,6 +13,7 @@ import re
 import sys
 import math
 import time
+import uuid
 from PIL import Image
 
 from wallpaper_paths import local_path, wallpaper_destination, wallpaper_file
@@ -490,8 +491,8 @@ def process_scene_wallpaper(wp_dir):
         
     return False
 
-def prepare_hd_wallpaper(target):
-    wp_dir = find_wallpaper_dir(target)
+def prepare_hd_wallpaper(target, project_entry=None, preview_revision=None):
+    wp_dir = local_path(target, directory=True) if project_entry is not None else find_wallpaper_dir(target)
     if not wp_dir:
         print("[错误] 未找到本地壁纸目录。")
         return False
@@ -510,6 +511,12 @@ def prepare_hd_wallpaper(target):
         except (UnicodeError, json.JSONDecodeError):
             pass
 
+    if project_entry is not None:
+        exact = wallpaper_file(wp_dir, project_entry, VIDEO_EXTENSIONS)
+        if not vpath or vpath != exact or os.path.getsize(vpath) == 0:
+            print("[错误] 所选项目视频已变化或不可用。")
+            return False
+
     if not vpath:
         for filename in os.listdir(wp_dir):
             vpath = wallpaper_file(wp_dir, filename, VIDEO_EXTENSIONS)
@@ -517,6 +524,26 @@ def prepare_hd_wallpaper(target):
                 break
 
     if vpath:
+        if preview_revision is not None:
+            if not re.fullmatch(r"[0-9a-f]{64}", preview_revision):
+                return False
+            out_hd = wallpaper_destination(wp_dir, f"preview_hd.{preview_revision}.jpg")
+            staged = wallpaper_destination(wp_dir, f"preview_hd.{uuid.uuid4().hex}.tmp.jpg")
+            if not out_hd or not staged:
+                return False
+            if os.path.isfile(out_hd):
+                return True
+            try:
+                if not write_video_poster(vpath, staged):
+                    return False
+                os.replace(staged, out_hd)
+                return True
+            except Exception:
+                print("  !! 无法生成当前视频版本的封面。")
+                return False
+            finally:
+                if os.path.isfile(staged):
+                    os.unlink(staged)
         # 视频壁纸运行时直接播放原视频（不再转动图）；这里只确保有一张有内容的封面，
         # 用于视频加载完成前显示和取色。旧版本截的是第一帧，常常是黑场。
         out_hd = wallpaper_destination(wp_dir, "preview_hd.jpg")
@@ -548,7 +575,10 @@ def prepare_hd_wallpaper(target):
     return True
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("用法: python prepare_hd_wallpaper.py <工坊ID或目录>")
+    exact = len(sys.argv) in (4, 6) and sys.argv[2] == "--project-entry"
+    versioned = len(sys.argv) == 6 and sys.argv[4] == "--preview-revision"
+    if len(sys.argv) != 2 and not (exact and (len(sys.argv) == 4 or versioned)):
+        print("用法: python prepare_hd_wallpaper.py <工坊ID或目录> [--project-entry 相对视频路径 [--preview-revision 资源版本]]")
         sys.exit(1)
-    prepare_hd_wallpaper(sys.argv[1])
+    sys.exit(0 if prepare_hd_wallpaper(sys.argv[1], sys.argv[3] if exact else None,
+                                     sys.argv[5] if versioned else None) else 1)

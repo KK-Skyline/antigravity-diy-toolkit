@@ -2,9 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { renderOriginalFrame } = require('./original_renderer');
 
-const SIGNATURE_START = "/* --- ANTIGRAVITY CHINESE LOCALIZATION START --- */";
-const SIGNATURE_END = "/* --- ANTIGRAVITY CHINESE LOCALIZATION END --- */";
+const { copyWallpaperRuntimeFiles, hasWallpaperLoader, WALLPAPER_LOADER } = require('../../core/wallpaper_host');
 const IMAGE_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' };
 
 function isLowResThumbnail(file) {
@@ -129,15 +129,59 @@ module.exports = {
         ctx.shared.wallpaperMedia = null;
         if (!userCfg.enabled) return;
 
+        const selection = ctx.shared.wallpaperSelection;
+        const previous = ctx.shared.wallpaperPrevious?.media;
+        if (ctx.isV2 && !selection && previous?.resourceId && previous.selectedId === userCfg.workshopId) {
+            ctx.shared.wallpaperMedia = previous;
+            return;
+        }
         const weReader = require(path.join(ctx.rootDir, 'wallpaper_engine_reader'));
-        const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localFile, readLocalFile } = require('../../core/wallpaper_paths');
+        const { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, localFile, readLocalFile, fileRevision } = require('../../core/wallpaper_paths');
         const safeMedia = (wallpaper, file, extensions) => wallpaper?.dir && file
             ? localFile(wallpaper.dir, path.relative(wallpaper.dir, file), extensions) : null;
+        const projectMedia = (resource, selectedId) => {
+            const video = resource.type === 'video' ? resource.entry : null;
+            const poster = weReader.workshopPreview(resource);
+            return {
+                dir: resource.dir, selectedId, resourceId: resource.resourceId, projectType: resource.type,
+                directoryRevision: resource.revisions.directory, manifestRevision: resource.revisions.manifest,
+                manifestDigest: resource.revisions.manifestDigest,
+                video: video ? path.relative(resource.dir, video.path) : null, videoRevision: fileRevision(video),
+                poster: poster ? path.relative(resource.dir, poster.path) : null, posterRevision: fileRevision(poster),
+                effects: {}
+            };
+        };
         const prepScript = path.join(ctx.rootDir, 'prepare_hd_wallpaper.py');
+        if (selection) {
+            if (selection.original) {
+                const source = weReader.resolveOriginalWorkshopSource(selection);
+                if (!source) throw new Error('RESOURCE_CHANGED');
+                ctx.shared.wallpaperMedia = source;
+                return;
+            }
+            const preparePoster = selection.type === 'video' && ctx.hostHelpers?.runPrepareHdWallpaper && fs.existsSync(prepScript);
+            let coverPreparationFailed = selection.type === 'video' && !preparePoster;
+            if (preparePoster) {
+                try {
+                    ctx.hostHelpers.runPrepareHdWallpaper(prepScript, selection.dir,
+                        path.relative(selection.dir, selection.entry.path), selection.resourceId);
+                } catch (error) {
+                    coverPreparationFailed = true;
+                    console.warn('[壁纸引擎] 高清封面处理失败:', error.code || error.name);
+                }
+            }
+            const current = weReader.resolveWorkshopResource(selection);
+            if (!current) throw new Error('RESOURCE_CHANGED');
+            const failure = weReader.workshopPreparationError(current);
+            if (failure) throw new Error(failure);
+            ctx.shared.wallpaperCoverPreparationFailed = coverPreparationFailed;
+            ctx.shared.wallpaperMedia = projectMedia(current, current.id);
+            return;
+        }
         let wp = weReader.getActiveWallpaper(userCfg.monitor, userCfg.workshopId);
-        if (ctx.hostHelpers?.runPrepareHdWallpaper && userCfg.workshopId && fs.existsSync(prepScript)) {
+        if (ctx.hostHelpers?.runPrepareHdWallpaper && wp?.dir && fs.existsSync(prepScript)) {
             try {
-                ctx.hostHelpers.runPrepareHdWallpaper(prepScript, userCfg);
+                ctx.hostHelpers.runPrepareHdWallpaper(prepScript, wp.dir);
                 wp = weReader.getActiveWallpaper(userCfg.monitor, userCfg.workshopId);
             } catch (error) {
                 console.warn('[壁纸引擎] 高清封面处理失败:', error.code || error.name);
@@ -146,12 +190,28 @@ module.exports = {
         let poster = safeMedia(wp, wp?.mediaPath, IMAGE_EXTENSIONS);
         let video = safeMedia(wp, wp?.videoPath, VIDEO_EXTENSIONS);
         let lastGood = ctx.shared.wallpaperPrevious?.lastGood;
+        const exactLastGood = ctx.shared.wallpaperPrevious?.lastGoodResource;
         if (wp && !video && isLowResThumbnail(poster)) {
             if (!lastGood && (ctx.shared.firstWallpaperInstall || !stored)) {
                 const previous = state.readLegacyLastGood(ctx.rootDir);
                 if (typeof previous?.workshopId === 'string' && /^\d{1,20}$/.test(previous.workshopId)) lastGood = previous.workshopId;
             }
             console.warn('[壁纸引擎] 所选壁纸暂无完整视频或高清原画，本次不使用低清素材。');
+            if (ctx.isV2 && exactLastGood != null) {
+                if (typeof lastGood !== 'string' || !/^\d{1,20}$/.test(lastGood) || exactLastGood.id !== lastGood) return;
+                const directories = new Map();
+                let resource = weReader.resolveWorkshopResource(exactLastGood, directories);
+                if (!resource) {
+                    const resourceId = weReader.catalogueIdForDriveAlias(exactLastGood, directories);
+                    if (resourceId) resource = weReader.resolveWorkshopResource({ ...exactLastGood,
+                        dir: exactLastGood.dir[0].toUpperCase() + exactLastGood.dir.slice(1), resourceId }, directories);
+                }
+                if (!resource || weReader.workshopPreparationError(resource)) return;
+                ctx.shared.wallpaperMedia = { ...projectMedia(resource, userCfg.workshopId), lastGood };
+                ctx.shared.wallpaperLastGoodResource = { id: lastGood, dir: resource.dir, resourceId: resource.resourceId };
+                console.warn('[壁纸引擎] 继续使用上一张正常的壁纸。');
+                return;
+            }
             const fallback = lastGood && weReader.getWallpaperById(lastGood);
             const fallbackPoster = safeMedia(fallback, fallback?.mediaPath, IMAGE_EXTENSIONS);
             const fallbackVideo = safeMedia(fallback, fallback?.videoPath, VIDEO_EXTENSIONS);
@@ -163,6 +223,9 @@ module.exports = {
             }
         } else if (userCfg.workshopId && (poster || video)) {
             lastGood = userCfg.workshopId;
+            if (exactLastGood?.id !== lastGood || exactLastGood.dir !== wp.dir) {
+                ctx.shared.wallpaperLastGoodResource = null;
+            }
         }
         if (!poster && !video) return;
 
@@ -187,17 +250,11 @@ module.exports = {
     patchMain(ctx) {
         if (!ctx.isV2 || !ctx.distDir) return;
         const mainPath = path.join(ctx.distDir, 'main.js');
-        const videoModulePath = path.join(ctx.distDir, 'agWallpaperVideo.js');
         if (fs.existsSync(mainPath)) {
-            const root = path.resolve(__dirname, '../..');
-            fs.copyFileSync(path.join(__dirname, 'main.js'), videoModulePath);
-            fs.copyFileSync(path.join(root, 'core/wallpaper_paths.js'), path.join(ctx.distDir, 'agWallpaperPaths.js'));
-            fs.copyFileSync(path.join(root, 'core/wallpaper_state.js'), path.join(ctx.distDir, 'agWallpaperState.js'));
-            fs.copyFileSync(path.join(root, 'core/hub_session.js'), path.join(ctx.distDir, 'agWallpaperHubSession.js'));
-            fs.copyFileSync(path.join(root, 'core/file_identity.js'), path.join(ctx.distDir, 'file_identity.js'));
+            copyWallpaperRuntimeFiles(ctx.distDir, true);
             const mainContent = fs.readFileSync(mainPath, 'utf-8');
-            if (!mainContent.includes("require('./agWallpaperVideo')")) {
-                fs.writeFileSync(mainPath, mainContent + "\n" + SIGNATURE_START + "\ntry { require('./agWallpaperVideo'); } catch (e) { console.error('[Antigravity] 视频壁纸服务加载失败:', e.code || e.name); }\n" + SIGNATURE_END + "\n", 'utf-8');
+            if (!hasWallpaperLoader(mainContent)) {
+                fs.writeFileSync(mainPath, mainContent + "\n" + WALLPAPER_LOADER + "\n", 'utf-8');
             }
             console.log(`[修改] 视频壁纸服务已注入主进程 (dist/agWallpaperVideo.js)`);
         } else {
@@ -224,6 +281,11 @@ module.exports = {
         }
         return `
     let currentWp = ${JSON.stringify(ctx.isV2 ? null : bakedWallpaper)};
+    let wallpaperIpc;
+    let presentationCheck;
+    let originalTarget;
+    let originalTextureReceiverInstalled = false;
+    const renderOriginalFrame = ${renderOriginalFrame.toString()};
 
     function rgb2hsl(r, g, b) {
         r /= 255; g /= 255; b /= 255;
@@ -260,27 +322,100 @@ module.exports = {
         return (typeof m === 'string' && /^#[0-9a-f]{6}$/i.test(m)) ? m : null;
     }
 
-    function analyzeImage(wp) {
+    function analyzeImage(wp, mounted) {
         try {
             const manual = getManualAccent(wp);
             if (manual) {
                 bus.emit('wallpaper:frame', { bins: null, lum: null, manualAccent: manual, config: wp.config || {}, isVideoSample: false });
             }
             if (!wp.dataUrl) return;
-            const img = new Image();
-            img.onload = () => {
+            const img = mounted || new Image();
+            if (!mounted) img.src = wp.dataUrl;
+            img.decode().then(() => {
+                if (wp !== currentWp) return;
                 try {
                     const r = analyzeFrame(img, img.naturalWidth, img.naturalHeight);
                     bus.emit('wallpaper:frame', { bins: r.bins, lum: r.lum, manualAccent: manual, config: wp.config || {}, isVideoSample: false });
                 } catch (e) { console.warn('[Antigravity] 壁纸分析失败，使用默认参数:', e); }
-            };
-            img.src = wp.dataUrl;
+            }).catch(e => console.warn('[Antigravity] 壁纸分析失败，使用默认参数:', e.name));
         } catch (e) {}
     }
 
-    let videoEl = null, videoHost = null, sampleTimer = null;
+    let videoEl = null, videoHost = null, sampleTimer = null, imageEl = null, imageHost = null;
+    let scrimHost;
+    let browserHoleObserver;
+    let pendingVideo;
+    const browserHole = () => document.body?.getAttribute('data-has-browser-hole') === 'true';
+    const scrim = [
+        'linear-gradient(180deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .94)) 0, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .41)) 60px, transparent 140px)',
+        'linear-gradient(0deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * 1.24)) 0, transparent 240px)',
+        'linear-gradient(90deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .88)) 0, transparent 380px)'
+    ].join(', ');
+
+    function createMediaHost(id, media) {
+        const host = document.createElement('div');
+        host.id = id;
+        host.setAttribute('aria-hidden', 'true');
+        const style = document.createElement('style');
+        // Important shadow host rules outrank external author rules at the media boundary.
+        // 封闭 Shadow DOM 的宿主重要规则优先于媒体边界外的页面样式。
+        style.textContent = [
+            ':host { all: initial !important; display: block !important; position: fixed !important; inset: 0 !important;',
+            'z-index: 0 !important; pointer-events: none !important; overflow: clip !important; }',
+            ':host([data-ag-browser-hole]) { opacity: 0 !important; transition: opacity .2s ease !important; }',
+            ':host::before, :host::after { content: none !important; }',
+            'img,video,canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }',
+            'img { inset: -10px; width: calc(100% + 20px); height: calc(100% + 20px); }'
+        ].join(' ');
+        host.attachShadow({ mode: 'closed' }).append(style, media);
+        host.toggleAttribute('data-ag-browser-hole', browserHole());
+        let before = id === 'ag-wallpaper-scrim' ? null : document.body.firstChild;
+        if (id === 'ag-wallpaper-video' && imageHost) before = imageHost.nextSibling;
+        if (id === 'ag-wallpaper-original') before = scrimHost?.isConnected ? scrimHost : document.getElementById('root');
+        document.body.insertBefore(host, before);
+        observeBrowserHole();
+        return host;
+    }
+
+    function observeBrowserHole() {
+        if (browserHoleObserver || !document.body) return;
+        browserHoleObserver = new MutationObserver(() => {
+            const suspended = browserHole();
+            for (const layer of [imageHost, videoHost, scrimHost, originalTarget?.host]) {
+                layer?.toggleAttribute('data-ag-browser-hole', suspended);
+            }
+            reportBrowserHole(originalTarget?.wp || pendingVideo?.wp || currentWp);
+            if (!suspended && currentWp?.presentation) checkPresentation(currentWp);
+        });
+        browserHoleObserver.observe(document.body, { attributeFilter: ['data-has-browser-hole'] });
+    }
+
+    function mountScrim() {
+        if (!document.body || scrimHost?.isConnected) return;
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:absolute;inset:0;background:' + scrim;
+        scrimHost = createMediaHost('ag-wallpaper-scrim', overlay);
+    }
+
+    function unmountImage() {
+        imageHost?.remove();
+        imageHost = imageEl = null;
+    }
+
+    function mountImage(wp, filter) {
+        if (!document.body) return null;
+        if (!imageEl?.isConnected) {
+            unmountImage();
+            imageEl = document.createElement('img');
+            imageEl.alt = '';
+            imageHost = createMediaHost('ag-wallpaper-image', imageEl);
+        }
+        imageEl.style.filter = filter;
+        if (imageEl.getAttribute('src') !== wp.dataUrl) imageEl.src = wp.dataUrl;
+        return imageEl;
+    }
     const resumeVideo = () => {
-        if (videoEl && !document.hidden && videoEl.paused) videoEl.play().catch(() => {});
+        if (!pendingVideo?.startAt && videoEl && !document.hidden && videoEl.paused) videoEl.play().catch(() => {});
     };
     function updateVideoStatus() {
         if (!videoEl || !videoHost) return;
@@ -322,119 +457,416 @@ module.exports = {
         videoHost = null;
     }
     function stopVideo() {
+        if (currentWp?.presentation) {
+            const wp = currentWp;
+            unmountVideo();
+            reportPresentation(wp, 'failed');
+            return;
+        }
         if (currentWp?.videoUrl) currentWp = { ...currentWp, type: 'image', videoUrl: null };
         unmountVideo();
         applyWallpaper(currentWp);
     }
-    function mountVideo(wp, filter) {
+    function createVideoPlayer() {
+        const player = document.createElement('video');
+        player.muted = true;
+        player.loop = true;
+        player.playsInline = true;
+        player.crossOrigin = 'anonymous';
+        return player;
+    }
+
+    function hasCurrentVideoData(player, url, startAt = 0) {
+        return !player.error && player.readyState >= 2 && player.currentSrc === url &&
+            (!startAt || (!player.seeking && player.currentTime >= startAt));
+    }
+
+    function stageVideo(wp, startAt = 0) {
+        const player = createVideoPlayer();
+        let finish;
+        const ready = new Promise(resolve => {
+            const onLoad = () => {
+                if (hasCurrentVideoData(player, wp.videoUrl, startAt)) finish(player);
+            };
+            const onError = () => finish(null);
+            const timeout = startAt ? setTimeout(onError, 8000) : null;
+            finish = value => {
+                if (timeout !== null) clearTimeout(timeout);
+                player.removeEventListener('loadeddata', onLoad);
+                player.removeEventListener('seeked', onLoad);
+                player.removeEventListener('error', onError);
+                resolve(value);
+            };
+            player.addEventListener('loadeddata', onLoad);
+            if (startAt) player.addEventListener('seeked', onLoad);
+            player.addEventListener('error', onError);
+        });
+        player.preload = 'auto';
+        player.src = wp.videoUrl;
+        if (startAt) player.currentTime = startAt;
+        return {
+            wp, nonce: wp.presentation?.nonce, url: wp.videoUrl, startAt, ready,
+            discard() {
+                finish(null);
+                player.removeAttribute('src');
+                player.load();
+            }
+        };
+    }
+
+    function mountVideo(wp, filter, preparedVideo) {
         if (!document.body) {
-            document.addEventListener('DOMContentLoaded', () => mountVideo(wp, filter), { once: true });
+            document.addEventListener('DOMContentLoaded', () => mountVideo(wp, filter, preparedVideo), { once: true });
             return;
         }
-        if (videoEl && !videoEl.isConnected) unmountVideo();
+        if (videoEl && (!videoEl.isConnected || preparedVideo)) unmountVideo();
         if (!videoEl) {
-            videoEl = document.createElement('video');
-            videoEl.muted = true; videoEl.loop = true; videoEl.autoplay = true; videoEl.playsInline = true;
-            videoEl.crossOrigin = 'anonymous';
-            videoHost = document.createElement('div');
-            videoHost.id = 'ag-wallpaper-video';
-            videoHost.setAttribute('aria-hidden', 'true');
-            videoHost.attachShadow({ mode: 'closed' }).appendChild(videoEl);
-            document.body.insertBefore(videoHost, document.body.firstChild);
+            const mounted = preparedVideo || createVideoPlayer();
+            videoEl = mounted;
+            videoEl.autoplay = true;
+            videoHost = createMediaHost('ag-wallpaper-video', videoEl);
             for (const name of ['loadedmetadata', 'timeupdate', 'playing', 'pause']) videoEl.addEventListener(name, updateVideoStatus);
-            videoEl.addEventListener('error', () => { if (videoEl) stopVideo(); });
+            videoEl.addEventListener('error', () => { if (videoEl === mounted) stopVideo(); });
             document.addEventListener('visibilitychange', resumeVideo);
             window.addEventListener('focus', resumeVideo);
+            if (preparedVideo) updateVideoStatus();
             sampleTimer = setInterval(sampleVideo, 2500);
         }
-        videoEl.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;filter:' + filter + ';';
-        if (videoEl.getAttribute('src') !== wp.videoUrl) {
+        videoEl.style.filter = filter;
+        if (preparedVideo || videoEl.getAttribute('src') !== wp.videoUrl) {
             const manual = getManualAccent(wp);
             bus.emit('wallpaper:frame', { bins: null, lum: null, manualAccent: manual, config: wp.config || {}, isVideoSample: true, reset: true });
-            videoEl.src = wp.videoUrl;
-            videoEl.play().catch(() => {});
+            if (!preparedVideo) videoEl.src = wp.videoUrl;
+            videoEl.play().catch(() => {
+                if (currentWp === wp && wp.presentation && !document.hidden) reportPresentation(wp, 'failed');
+            });
+        }
+        checkPresentation(wp);
+    }
+
+    async function reportPresentation(wp, status) {
+        if (currentWp !== wp || !wp.presentation || !wallpaperIpc) return false;
+        try {
+            const { operationId, nonce } = wp.presentation;
+            const accepted = await wallpaperIpc.invoke('antigravity:wallpaper-presentation', operationId, nonce, status);
+            if (currentWp === wp && accepted && status !== 'media-ready') wp.presentation = null;
+            return accepted;
+        } catch (error) {
+            console.warn('[Antigravity] Wallpaper presentation could not be confirmed:', error.name);
+            return false;
+        }
+    }
+
+    function reportBrowserHole(wp) {
+        if (!wp?.presentation || !wallpaperIpc || !document.body) return;
+        const blocked = browserHole();
+        const pending = wp.presentation;
+        if (pending.browserHole === blocked) return;
+        pending.browserHole = blocked;
+        wallpaperIpc.invoke('antigravity:wallpaper-presentation', pending.operationId, pending.nonce,
+            blocked ? 'browser-hole-open' : 'browser-hole-closed').catch(error => {
+            if (pending.browserHole === blocked) delete pending.browserHole;
+            console.warn('[Antigravity] Wallpaper presentation availability could not be saved:', error.name);
+        });
+    }
+
+    function drawableStyle(css) {
+        return css.display !== 'none' && css.visibility === 'visible' && Number(css.opacity) > 0 &&
+            css.contentVisibility === 'visible';
+    }
+
+    function unsuppressedLayer(css) {
+        return drawableStyle(css) && css.clip === 'auto' && css.clipPath === 'none' && css.maskImage === 'none' &&
+            (!css.maskBorderSource || css.maskBorderSource === 'none') && css.filter === 'none' &&
+            css.mixBlendMode === 'normal' && css.transform === 'none' && css.translate === 'none' &&
+            css.scale === 'none' && css.rotate === 'none' && css.perspective === 'none' &&
+            css.contain === 'none' && css.backfaceVisibility === 'visible';
+    }
+
+    function drawableMedia(host, media) {
+        const body = document.body;
+        if (!host || !media?.isConnected || media.getRootNode().host !== host ||
+            host.parentElement !== body || document.getElementById(host.id) !== host) return false;
+        const hostStyle = getComputedStyle(host);
+        const viewport = (element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && box.left <= 1 && box.top <= 1 &&
+                box.right >= window.innerWidth - 1 && box.bottom >= window.innerHeight - 1;
+        };
+        return hostStyle.position === 'fixed' && hostStyle.zIndex === '0' && unsuppressedLayer(hostStyle) &&
+            unsuppressedLayer(getComputedStyle(body)) && unsuppressedLayer(getComputedStyle(document.documentElement)) &&
+            viewport(host) && viewport(body) && viewport(document.documentElement) &&
+            drawableStyle(getComputedStyle(media)) && viewport(media);
+    }
+
+    function hasDecodedPixels(decoded) {
+        const sourceWidth = decoded.videoWidth || decoded.naturalWidth;
+        const sourceHeight = decoded.videoHeight || decoded.naturalHeight;
+        const box = decoded.getBoundingClientRect();
+        const scale = Math.max(box.width / sourceWidth, box.height / sourceHeight);
+        const left = box.left + (box.width - sourceWidth * scale) / 2;
+        const top = box.top + (box.height - sourceHeight * scale) / 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = 16;
+        canvas.height = 9;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        context.drawImage(decoded, -left / scale, -top / scale, window.innerWidth / scale, window.innerHeight / scale,
+            0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const alpha = [decoded, decoded.getRootNode().host, document.body, document.documentElement]
+            .reduce((value, layer) => value * Number(getComputedStyle(layer).opacity), 1);
+        for (let i = 3; i < pixels.length; i += 4) {
+            if (Math.round(pixels[i] * alpha) > 0) return true;
+        }
+        return false;
+    }
+
+    function checkPresentation(wp) {
+        const suspended = () => document.hidden || !window.innerWidth || !window.innerHeight || browserHole();
+        if (!wp.presentation || presentationCheck === wp || suspended() || !document.body) return;
+        presentationCheck = wp;
+        const active = () => currentWp === wp && wp.presentation;
+        const finish = async status => {
+            if (!active()) return;
+            const accepted = await reportPresentation(wp, status);
+            if (presentationCheck === wp && !accepted) {
+                presentationCheck = null;
+                setTimeout(() => { if (active()) checkPresentation(wp); }, 200);
+            }
+        };
+        if (wp.type === 'video') {
+            const target = videoEl;
+            if (!target || typeof target.requestVideoFrameCallback !== 'function') {
+                finish('failed');
+                return;
+            }
+            const hasLayer = () => drawableMedia(videoHost, target);
+            const requestFrame = callback => target.requestVideoFrameCallback(callback);
+            target.addEventListener('loadeddata', () => {
+                if (active() && !suspended() && !hasLayer()) {
+                    finish('failed');
+                }
+            }, { once: true });
+            const decoded = () => {
+                if (!active() || videoEl !== target) return;
+                if (suspended()) {
+                    presentationCheck = null;
+                    return;
+                }
+                // Chromium can notify an early compositor frame before the selected media has current data.
+                // Chromium 可能在所选媒体拿到当前帧数据前先回调合成器帧。
+                if (target.readyState < 2 || !target.videoWidth || !target.videoHeight || target.currentSrc !== wp.videoUrl) {
+                    requestFrame(decoded);
+                    return;
+                }
+                try {
+                    if (!hasLayer()) {
+                        finish('failed');
+                        return;
+                    }
+                    if (hasDecodedPixels(target)) {
+                        finish('media-ready');
+                        return;
+                    }
+                    requestFrame(decoded);
+                } catch (error) {
+                    if (error.name === 'InvalidStateError') requestFrame(decoded);
+                    else finish('failed');
+                }
+            };
+            requestFrame(decoded);
+            return;
+        }
+        const image = imageEl;
+        if (!image) {
+            finish('failed');
+            return;
+        }
+        image.decode().then(() => {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (!active()) return;
+                if (suspended()) {
+                    presentationCheck = null;
+                    return;
+                }
+                try {
+                    const drawable = image === imageEl && image.currentSrc === wp.dataUrl && drawableMedia(imageHost, image);
+                    finish(drawable && image.naturalWidth && image.naturalHeight && hasDecodedPixels(image) ? 'media-ready' : 'failed');
+                } catch {
+                    finish('failed');
+                }
+            }));
+        }).catch(() => finish('failed'));
+    }
+
+    function clearOriginalWallpaper(operationId, nonce) {
+        const target = originalTarget;
+        if (!target || (operationId !== undefined && (operationId !== target.operationId || nonce !== target.nonce))) return;
+        originalTarget = null;
+        target.canvas.width = target.canvas.height = 0;
+        target.host.remove();
+    }
+
+    async function receiveOriginalTexture({ importedSharedTexture }, packet) {
+        const target = originalTarget;
+        try {
+            if (!renderOriginalFrame(target, packet, importedSharedTexture, document.hidden || browserHole())) return;
+            if (!target.drawn) {
+                applyWallpaperLayerStyle(target.wp, target.canvas.style.filter);
+                mountScrim();
+                target.canvas.style.visibility = 'visible';
+                target.drawn = true;
+            }
+        } catch (error) {
+            if (target && originalTarget === target && packet?.operationId === target.operationId &&
+                packet.nonce === target.nonce) rejectOriginalReceiver(target.operationId, target.nonce, error);
+            else console.warn('[Antigravity] Original wallpaper frame could not be released:', error.name);
+        }
+    }
+
+    function rejectOriginalReceiver(operationId, nonce, error) {
+        clearOriginalWallpaper(operationId, nonce);
+        console.warn('[Antigravity] Original wallpaper receiver unavailable:', error.name);
+        wallpaperIpc.invoke('antigravity:wallpaper-presentation', operationId, nonce, 'failed')
+            .catch(failure => console.warn('[Antigravity] Original wallpaper failure could not be reported:', failure.name));
+    }
+
+    function showOriginalWallpaper(wp, sharedTexture) {
+        if (!wp.presentation) return;
+        const { operationId, nonce } = wp.presentation;
+        if (originalTarget?.operationId === operationId && originalTarget.nonce === nonce) return;
+        clearOriginalWallpaper();
+        try {
+            if (!originalTextureReceiverInstalled) {
+                sharedTexture.setSharedTextureReceiver(receiveOriginalTexture);
+                originalTextureReceiverInstalled = true;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 0;
+            canvas.style.filter = wallpaperArtFilter(wp.config || {});
+            canvas.style.visibility = 'hidden';
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Original wallpaper canvas is unavailable');
+            const host = createMediaHost('ag-wallpaper-original', canvas);
+            originalTarget = { wp, operationId, nonce, canvas, context, host, sequence: 0, drawn: false };
+            reportBrowserHole(wp);
+            wallpaperIpc.invoke('antigravity:wallpaper-presentation', operationId, nonce, 'original-receiver-ready')
+                .then(accepted => { if (!accepted) clearOriginalWallpaper(operationId, nonce); })
+                .catch(error => rejectOriginalReceiver(operationId, nonce, error));
+        } catch (error) {
+            rejectOriginalReceiver(operationId, nonce, error);
         }
     }
 
     let lastAppliedWp = null;
-    function applyWallpaper(wp) {
+    function clearWallpaper() {
+        const hadWallpaper = currentWp || imageHost || videoHost || scrimHost || originalTarget;
+        clearOriginalWallpaper();
+        currentWp = lastAppliedWp = analyzeImage.last = presentationCheck = null;
+        browserHoleObserver?.disconnect();
+        browserHoleObserver = null;
+        if (!hadWallpaper) return;
+        unmountVideo();
+        unmountImage();
+        scrimHost?.remove();
+        scrimHost = null;
+        document.getElementById('antigravity-we-style')?.remove();
+        bus.emit('wallpaper:frame', { reset: true, clear: true });
+        bus.emit('wallpaper:effects', { rain: null });
+    }
+
+    function wallpaperArtFilter(cfg) {
+        const blurVal = cfg.blur ? cfg.blur + 'px' : '0px';
+        const contVal = typeof cfg.contrast === 'number' ? cfg.contrast : 105;
+        const satVal = typeof cfg.saturate === 'number' ? cfg.saturate : 110;
+        return 'brightness(var(--ag-wp-bright, .91)) contrast(' + contVal + '%) saturate(' + satVal + '%) blur(' + blurVal + ')';
+    }
+
+    function applyWallpaperLayerStyle(wp, artFilter) {
+        let styleEl = document.getElementById('antigravity-we-style');
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'antigravity-we-style';
+            const head = document.head || document.documentElement;
+            if (head) {
+                const acrylicEl = document.getElementById('antigravity-acrylic-theme');
+                if (acrylicEl && acrylicEl.parentNode === head) {
+                    head.insertBefore(styleEl, acrylicEl);
+                } else {
+                    head.appendChild(styleEl);
+                }
+            }
+        }
+
+        styleEl.textContent = [
+            'html, body {',
+            '  background-color: #05080a !important;',
+            '  overflow: hidden !important;',
+            '  width: 100% !important;',
+            '  height: 100% !important;',
+            '  margin: 0 !important;',
+            '  padding: 0 !important;',
+            '}',
+            ...(${ctx.isV2} ? [] : ['body::before {',
+            '  content: "" !important;',
+            '  position: fixed !important;',
+            '  inset: -10px !important;',
+            '  z-index: 0 !important;',
+            '  pointer-events: none !important;',
+            wp.dataUrl ? '  background: url("' + wp.dataUrl + '") center / cover no-repeat !important;' : '  background: none !important;',
+            '  filter: ' + artFilter + ' !important;',
+            '}']),
+            ...(${ctx.isV2} ? [] : ['body::after {',
+            '  content: "" !important;',
+            '  position: fixed !important;',
+            '  inset: 0 !important;',
+            '  z-index: 0 !important;',
+            '  pointer-events: none !important;',
+            '  background: ' + scrim + ' !important;',
+            '}']),
+            '#root {',
+            '  position: relative !important;',
+            '  z-index: 1 !important;',
+            '  width: 100% !important;',
+            '  height: 100% !important;',
+            '  overflow: hidden !important;',
+            '  background-color: transparent !important;',
+            '}'
+        ].join('\\n');
+    }
+
+    function applyWallpaper(wp, preparedVideo) {
         try {
             if (!wp || !(wp.dataUrl || wp.videoUrl)) return;
             const cfg = wp.config || {};
             if (cfg.enabled === false) return;
+            reportBrowserHole(wp);
+
+            const artFilter = wallpaperArtFilter(cfg);
+
+            const video = wp.type === 'video' && wp.videoUrl;
 
             if (wp !== lastAppliedWp) {
                 lastAppliedWp = wp;
                 bus.emit('wallpaper:frame', { reset: true });
             }
 
-            const blurVal = cfg.blur ? cfg.blur + 'px' : '0px';
-            const contVal = typeof cfg.contrast === 'number' ? cfg.contrast : 105;
-            const satVal = typeof cfg.saturate === 'number' ? cfg.saturate : 110;
-            const artFilter = 'brightness(var(--ag-wp-bright, .91)) contrast(' + contVal + '%) saturate(' + satVal + '%) blur(' + blurVal + ')';
+            applyWallpaperLayerStyle(wp, artFilter);
 
-            let styleEl = document.getElementById('antigravity-we-style');
-            if (!styleEl) {
-                styleEl = document.createElement('style');
-                styleEl.id = 'antigravity-we-style';
-                const head = document.head || document.documentElement;
-                if (head) {
-                    const acrylicEl = document.getElementById('antigravity-acrylic-theme');
-                    if (acrylicEl && acrylicEl.parentNode === head) {
-                        head.insertBefore(styleEl, acrylicEl);
-                    } else {
-                        head.appendChild(styleEl);
-                    }
-                }
-            }
-
-            styleEl.textContent = [
-                'html, body {',
-                '  background-color: #05080a !important;',
-                '  overflow: hidden !important;',
-                '  width: 100% !important;',
-                '  height: 100% !important;',
-                '  margin: 0 !important;',
-                '  padding: 0 !important;',
-                '}',
-                'body::before {',
-                '  content: "" !important;',
-                '  position: fixed !important;',
-                '  inset: -10px !important;',
-                '  z-index: 0 !important;',
-                '  pointer-events: none !important;',
-                wp.dataUrl ? '  background: url("' + wp.dataUrl + '") center / cover no-repeat !important;' : '  background: none !important;',
-                '  filter: ' + artFilter + ' !important;',
-                '}',
-                'body::after {',
-                '  content: "" !important;',
-                '  position: fixed !important;',
-                '  inset: 0 !important;',
-                '  z-index: 0 !important;',
-                '  pointer-events: none !important;',
-                '  background:',
-                '    linear-gradient(180deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .94)) 0, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .41)) 60px, transparent 140px),',
-                '    linear-gradient(0deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * 1.24)) 0, transparent 240px),',
-                '    linear-gradient(90deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .88)) 0, transparent 380px) !important;',
-                '}',
-                '#root {',
-                '  position: relative !important;',
-                '  z-index: 1 !important;',
-                '  width: 100% !important;',
-                '  height: 100% !important;',
-                '  overflow: hidden !important;',
-                '  background-color: transparent !important;',
-                '}'
-            ].join('\\n');
-
-            if (wp.type === 'video' && wp.videoUrl) {
-                mountVideo(wp, artFilter);
+            if (${ctx.isV2}) mountScrim();
+            if (video) {
+                if (wp.dataUrl) mountImage(wp, artFilter);
+                else unmountImage();
+                mountVideo(wp, artFilter, preparedVideo);
             } else {
                 unmountVideo();
-                if (wp !== analyzeImage.last || !document.documentElement.style.getPropertyValue('--ag-glass-a')) {
+                const image = ${ctx.isV2} ? mountImage(wp, artFilter) : null;
+                if ((!${ctx.isV2} || image) &&
+                    (wp !== analyzeImage.last || !document.documentElement.style.getPropertyValue('--ag-glass-a'))) {
                     analyzeImage.last = wp;
-                    analyzeImage(wp);
+                    analyzeImage(wp, image);
                 }
+                checkPresentation(wp);
             }
 
             bus.emit('wallpaper:effects', { rain: (wp.effects && wp.effects.rain) ? wp.effects.rain : null });
@@ -452,12 +884,107 @@ module.exports = {
     setTimeout(() => applyWallpaper(currentWp), 500);
 
     if (${ctx.isV2} && process.isMainFrame) {
-        const ipc = require('electron').ipcRenderer;
-        ipc.on('antigravity:wallpaper-video-revoked', stopVideo);
-        ipc.invoke('antigravity:wallpaper-state').then(wp => {
-            currentWp = wp;
-            applyWallpaper(currentWp);
-        }).catch(error => console.warn('[Antigravity] Wallpaper Engine 状态不可用:', error.name));
+        const { ipcRenderer: ipc, sharedTexture } = require('electron');
+        wallpaperIpc = ipc;
+        let generation = 0;
+        const discardPendingVideo = () => {
+            const discarded = pendingVideo;
+            pendingVideo = null;
+            discarded?.discard();
+            return Boolean(discarded?.startAt);
+        };
+        ipc.on('antigravity:wallpaper-video-revoked', () => {
+            generation++;
+            discardPendingVideo();
+            stopVideo();
+        });
+        window.addEventListener('pagehide', () => clearOriginalWallpaper());
+        ipc.on('antigravity:wallpaper-original-revoked', (_event, operationId, nonce) => {
+            clearOriginalWallpaper(operationId, nonce);
+        });
+        ipc.on('antigravity:wallpaper-unavailable', () => {
+            generation++;
+            discardPendingVideo();
+            clearWallpaper();
+        });
+        const refresh = () => {
+            if (document.readyState === 'loading' && !document.body) {
+                document.addEventListener('DOMContentLoaded', refresh, { once: true });
+                return;
+            }
+            const request = ++generation;
+            ipc.invoke('antigravity:wallpaper-state').then(async wp => {
+                if (request !== generation) return;
+                if (wp?.type === 'original') {
+                    if (discardPendingVideo()) resumeVideo();
+                    showOriginalWallpaper(wp, sharedTexture);
+                    return;
+                }
+                clearOriginalWallpaper();
+                const sameLease = currentWp?.presentation?.nonce &&
+                    currentWp.presentation.nonce === wp?.presentation?.nonce;
+                if (sameLease || !wp) {
+                    if (discardPendingVideo() && wp) resumeVideo();
+                    if (!wp) clearWallpaper();
+                    return;
+                }
+                let preparedVideo;
+                const sameVideo = videoEl && wp.videoPlaybackId && wp.videoPlaybackId === currentWp?.videoPlaybackId &&
+                    wp.videoUrl !== videoEl.getAttribute('src');
+                const startAt = !wp.presentation && sameVideo && Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
+                if (wp.type === 'video' && wp.videoUrl && (wp.presentation || startAt > 0)) {
+                    if (pendingVideo?.nonce !== wp.presentation?.nonce || pendingVideo?.url !== wp.videoUrl) {
+                        const wasSeeking = discardPendingVideo();
+                        if (startAt) videoEl.pause();
+                        else if (wasSeeking) resumeVideo();
+                        pendingVideo = stageVideo(wp, startAt);
+                        observeBrowserHole();
+                        reportBrowserHole(wp);
+                    }
+                    const candidate = pendingVideo;
+                    preparedVideo = await candidate.ready;
+                    if (request !== generation || candidate !== pendingVideo) return;
+                    pendingVideo = null;
+                    if (!preparedVideo || !hasCurrentVideoData(preparedVideo, wp.videoUrl, candidate.startAt)) {
+                        candidate.discard();
+                        if (wp.presentation) {
+                            const { operationId, nonce } = wp.presentation;
+                            await ipc.invoke('antigravity:wallpaper-presentation', operationId, nonce, 'failed');
+                        } else {
+                            resumeVideo();
+                            console.warn('[Antigravity] Wallpaper video could not resume at its previous position.');
+                        }
+                        return;
+                    }
+                } else if (discardPendingVideo()) {
+                    resumeVideo();
+                }
+                if (wp.presentation && wp.type === 'image') {
+                    const image = new Image();
+                    image.src = wp.dataUrl;
+                    try {
+                        await image.decode();
+                    } catch {
+                        if (request === generation) {
+                            const { operationId, nonce } = wp.presentation;
+                            await ipc.invoke('antigravity:wallpaper-presentation', operationId, nonce, 'failed');
+                        }
+                        return;
+                    }
+                    if (request !== generation) return;
+                }
+                presentationCheck = null;
+                currentWp = wp;
+                applyWallpaper(currentWp, preparedVideo);
+            }).catch(error => console.warn('[Antigravity] Wallpaper Engine 状态不可用:', error.name));
+        };
+        const retryVisible = () => { if (currentWp?.presentation) checkPresentation(currentWp); };
+        document.addEventListener('visibilitychange', retryVisible);
+        window.addEventListener('focus', retryVisible);
+        window.addEventListener('resize', retryVisible);
+        ipc.on('antigravity:wallpaper-recheck', retryVisible);
+        ipc.on('antigravity:wallpaper-refresh', refresh);
+        refresh();
     }
 `;
     }
