@@ -12,7 +12,7 @@ $work = if ($CompileOnly) { Join-Path $PSScriptRoot 'build-local' } else {
 $null = New-Item -ItemType Directory -Path $work -Force
 $reportPath = if (-not $CompileOnly) { Join-Path $env:RUNNER_TEMP 'windows-wgc-texture-probe.json' }
 $report = [ordered]@{
-    schemaVersion = $(if ($OfficialComparison) { 3 } else { 2 })
+    schemaVersion = $(if ($OfficialComparison) { 4 } else { 2 })
     commit = $env:GITHUB_SHA
     runnerImage = $env:ImageOS
     runnerImageVersion = $env:ImageVersion
@@ -22,6 +22,8 @@ $report = [ordered]@{
     exitCode = $null
     probe = $null
 }
+$stderr = $null
+if ($OfficialComparison) { $report['diagnosticTrace'] = @() }
 
 try {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -77,6 +79,10 @@ exit /b %errorlevel%
         $process.Dispose()
     }
 
+    if ($OfficialComparison -and $report.exitCode -eq -1073741819) {
+        $report.stage = 'native_access_violation'
+        throw 'Native comparison access violation. See the diagnostic trace and module-relative stack.'
+    }
     $report.stage = 'probe_output'
     $native = Get-Content -LiteralPath $stdout -Raw | ConvertFrom-Json -AsHashtable
     if ($OfficialComparison) {
@@ -160,6 +166,11 @@ exit /b %errorlevel%
     if ($report.status -ceq 'probe_error') { throw 'WGC probe failed its contract or an unexpected API operation.' }
 } finally {
     if (-not $CompileOnly) {
+        if ($OfficialComparison -and $stderr -and (Test-Path -LiteralPath $stderr -PathType Leaf)) {
+            $allowed = '^(wgc-trace [0-9]+ [a-z_]+ [a-z_]+|wgc-av [0-9]+ [1-4] 0xC0000005 [0-9]+|wgc-frame [0-9]{1,2} [A-Za-z0-9_.-]{1,259}\+0x[0-9A-F]{1,16})$'
+            $report['diagnosticTrace'] = @(Get-Content -LiteralPath $stderr -TotalCount 300 |
+                Where-Object { $_ -cmatch $allowed })
+        }
         $json = $report | ConvertTo-Json -Depth 5
         [IO.File]::WriteAllText($reportPath, $json, [Text.UTF8Encoding]::new($false))
         $json
