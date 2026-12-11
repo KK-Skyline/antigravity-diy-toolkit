@@ -12,7 +12,7 @@ $work = if ($CompileOnly) { Join-Path $PSScriptRoot 'build-local' } else {
 $null = New-Item -ItemType Directory -Path $work -Force
 $reportPath = if (-not $CompileOnly) { Join-Path $env:RUNNER_TEMP 'windows-wgc-texture-probe.json' }
 $report = [ordered]@{
-    schemaVersion = $(if ($OfficialComparison) { 4 } else { 2 })
+    schemaVersion = $(if ($OfficialComparison) { 5 } else { 2 })
     commit = $env:GITHUB_SHA
     runnerImage = $env:ImageOS
     runnerImageVersion = $env:ImageVersion
@@ -23,7 +23,10 @@ $report = [ordered]@{
     probe = $null
 }
 $stderr = $null
-if ($OfficialComparison) { $report['diagnosticTrace'] = @() }
+if ($OfficialComparison) {
+    $report['diagnosticTrace'] = @()
+    $report['symbolReceiptSha256'] = $null
+}
 
 try {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -38,12 +41,21 @@ try {
 setlocal EnableExtensions DisableDelayedExpansion
 call "%CI_WGC_DEV_CMD%" -arch=amd64 -host_arch=amd64 -winsdk=10.0.26100.0
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++20 /permissive- /EHsc /utf-8 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 "%CI_WGC_SOURCE%" /link /Brepro /INCREMENTAL:NO User32.lib Gdi32.lib D3D11.lib Dxgi.lib Dwmapi.lib WindowsApp.lib
+if defined CI_WGC_SYMBOLS (
+    where cl.exe > cl-paths.txt
+    if errorlevel 1 exit /b 1
+    where link.exe > link-paths.txt
+    if errorlevel 1 exit /b 1
+    > sdk-version.txt echo %WindowsSDKVersion%
+    set "CI_WGC_MAP=/MAP"
+)
+cl /nologo /std:c++20 /permissive- /EHsc /utf-8 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 "%CI_WGC_SOURCE%" /link /Brepro /INCREMENTAL:NO %CI_WGC_MAP% User32.lib Gdi32.lib D3D11.lib Dxgi.lib Dwmapi.lib WindowsApp.lib
 exit /b %errorlevel%
 '@
     [IO.File]::WriteAllText((Join-Path $work 'build.cmd'), $cmd, [Text.Encoding]::ASCII)
     $env:CI_WGC_DEV_CMD = $developerCmd
     $env:CI_WGC_SOURCE = $source
+    if ($OfficialComparison) { $env:CI_WGC_SYMBOLS = '1' }
     Push-Location -LiteralPath $work
     try {
         if ($CompileOnly) { & $env:ComSpec /d /c build.cmd }
@@ -55,6 +67,34 @@ exit /b %errorlevel%
     } finally {
         Pop-Location
         Remove-Item Env:CI_WGC_DEV_CMD, Env:CI_WGC_SOURCE
+        if ($OfficialComparison) { Remove-Item Env:CI_WGC_SYMBOLS }
+    }
+    if ($OfficialComparison) {
+        $report.stage = 'symbol_artifact'
+        $symbolDir = Join-Path $work 'symbols'
+        $null = New-Item -ItemType Directory -Path $symbolDir -Force
+        $map = Join-Path $work "$stem.map"
+        $mapText = Get-Content -LiteralPath $map -Raw
+        if ($mapText -notmatch '(?m)^\s*Preferred load address is [0-9A-Fa-f]+') { throw 'Missing linker MAP.' }
+        Copy-Item -LiteralPath $exe,$map -Destination $symbolDir
+        $tools = foreach ($name in @('cl','link')) {
+            $path = Get-Content -LiteralPath (Join-Path $work "$name-paths.txt") -TotalCount 1
+            $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).FileVersion
+            [ordered]@{ name = "$name.exe"; version = $version
+                sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+        $products = foreach ($path in @($exe,$map,$source)) {
+            [ordered]@{ name = Split-Path -Leaf $path
+                sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+        $sdk = (Get-Content -LiteralPath (Join-Path $work 'sdk-version.txt') -Raw).Trim().TrimEnd('\')
+        if ($sdk -cnotmatch '^10\.0\.[0-9]+\.[0-9]+$') { throw 'Invalid SDK version.' }
+        $receipt = [ordered]@{ commit = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID
+            runAttempt = $env:GITHUB_RUN_ATTEMPT; runnerImage = $env:ImageOS
+            runnerImageVersion = $env:ImageVersion; sdkVersion = $sdk; tools = @($tools); files = @($products) }
+        $receiptPath = Join-Path $symbolDir 'build-receipt.json'
+        [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+        $report['symbolReceiptSha256'] = (Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     if ($CompileOnly) { return }
 
@@ -167,7 +207,7 @@ exit /b %errorlevel%
 } finally {
     if (-not $CompileOnly) {
         if ($OfficialComparison -and $stderr -and (Test-Path -LiteralPath $stderr -PathType Leaf)) {
-            $allowed = '^(wgc-trace [0-9]+ [a-z_]+ [a-z_]+|wgc-av [0-9]+ [1-4] 0xC0000005 [0-9]+|wgc-frame [0-9]{1,2} [A-Za-z0-9_.-]{1,259}\+0x[0-9A-F]{1,16})$'
+            $allowed = '^(wgc-trace [0-9]+ [a-z_]+ [a-z_]+|wgc-av [0-9]+ [1-4] 0xC0000005 [0-9]+|wgc-frame [0-9]{1,2} [A-Za-z0-9_.-]{1,259}\+0x[0-9A-F]{1,16}|wgc-access target=0x[0-9A-F]{16} rip=0x[0-9A-F]{16}|wgc-gpr( r(ax|bx|cx|dx|si|di|bp|sp|[89]|1[0-5])=[0-9A-F]{16}){16})$'
             $report['diagnosticTrace'] = @(Get-Content -LiteralPath $stderr -TotalCount 300 |
                 Where-Object { $_ -cmatch $allowed })
         }

@@ -109,6 +109,24 @@ void report_stack(const CONTEXT* fault) noexcept {
     }
 }
 
+void report_access(const EXCEPTION_RECORD& record, const CONTEXT& x) noexcept {
+    char line[600]{};
+    if (record.NumberParameters >= 2) {
+        std::snprintf(line, sizeof(line), "wgc-access target=0x%016llX rip=0x%016llX\n",
+            static_cast<unsigned long long>(record.ExceptionInformation[1]), x.Rip);
+        write_trace(line);
+    }
+    // Preserve the address operands without dumping stack or process memory.
+    // 保留地址计算所需寄存器，不转储栈或进程内存。
+    std::snprintf(line, sizeof(line),
+        "wgc-gpr rax=%016llX rbx=%016llX rcx=%016llX rdx=%016llX rsi=%016llX rdi=%016llX"
+        " rbp=%016llX rsp=%016llX r8=%016llX r9=%016llX r10=%016llX r11=%016llX"
+        " r12=%016llX r13=%016llX r14=%016llX r15=%016llX\n",
+        x.Rax, x.Rbx, x.Rcx, x.Rdx, x.Rsi, x.Rdi, x.Rbp, x.Rsp, x.R8, x.R9, x.R10, x.R11,
+        x.R12, x.R13, x.R14, x.R15);
+    write_trace(line);
+}
+
 LONG CALLBACK observe_av(EXCEPTION_POINTERS* fault) noexcept {
     if (fault->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
         InterlockedCompareExchange(&walking_stack, 1, 0) != 0) return EXCEPTION_CONTINUE_SEARCH;
@@ -120,6 +138,7 @@ LONG CALLBACK observe_av(EXCEPTION_POINTERS* fault) noexcept {
         std::snprintf(line, sizeof(line), "wgc-av %lu %ld 0x%08lX %llu\n", GetCurrentThreadId(), ordinal,
                       record->ExceptionCode, static_cast<unsigned long long>(operation));
         write_trace(line);
+        report_access(*record, *fault->ContextRecord);
         report_stack(fault->ContextRecord);
         trace("stack_end");
     }
