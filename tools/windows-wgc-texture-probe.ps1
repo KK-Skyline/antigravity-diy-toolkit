@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$CompileOnly)
+param([switch]$CompileOnly, [switch]$OfficialComparison)
 
 $ErrorActionPreference = 'Stop'
 if (-not $CompileOnly -and ($env:GITHUB_ACTIONS -cne 'true' -or -not $env:RUNNER_TEMP)) {
@@ -12,7 +12,7 @@ $work = if ($CompileOnly) { Join-Path $PSScriptRoot 'build-local' } else {
 $null = New-Item -ItemType Directory -Path $work -Force
 $reportPath = if (-not $CompileOnly) { Join-Path $env:RUNNER_TEMP 'windows-wgc-texture-probe.json' }
 $report = [ordered]@{
-    schemaVersion = 2
+    schemaVersion = $(if ($OfficialComparison) { 3 } else { 2 })
     commit = $env:GITHUB_SHA
     runnerImage = $env:ImageOS
     runnerImageVersion = $env:ImageVersion
@@ -28,8 +28,9 @@ try {
     $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Visual C++ x64 tools unavailable.' }
     $developerCmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
-    $source = Join-Path $PSScriptRoot 'windows-wgc-texture-probe.cpp'
-    $exe = Join-Path $work 'windows-wgc-texture-probe.exe'
+    $stem = if ($OfficialComparison) { 'windows-wgc-bind-comparison' } else { 'windows-wgc-texture-probe' }
+    $source = Join-Path $PSScriptRoot "$stem.cpp"
+    $exe = Join-Path $work "$stem.exe"
     $cmd = @'
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
@@ -78,6 +79,41 @@ exit /b %errorlevel%
 
     $report.stage = 'probe_output'
     $native = Get-Content -LiteralPath $stdout -Raw | ConvertFrom-Json -AsHashtable
+    if ($OfficialComparison) {
+        $names = @('original_popup','popup_without_toolwindow','microsoft_sta_overlapped')
+        if ($native.lanes.Count -ne $names.Count -or $native.allWindowsClosed -isnot [bool] -or
+            $native.status -cnotin @('binding_observed','no_binding','probe_error')) {
+            throw 'Unexpected comparison result.'
+        }
+        $anyBinding = $false
+        $validated = for ($i = 0; $i -lt $names.Count; $i++) {
+            $lane = $native.lanes[$i]
+            if ($lane.name -cne $names[$i] -or $lane.phase -cnotmatch '^[a-z_]+$' -or
+                $lane.apartment -isnot [long] -or $lane.eligible -isnot [bool] -or $lane.closed -isnot [bool] -or
+                $lane.exceptionHresult -cnotmatch '^0x[0-9A-F]{8}$' -or $lane.flush -cnotmatch '^0x[0-9A-F]{8}$') {
+                throw 'Unexpected comparison lane.'
+            }
+            $row = [ordered]@{ name = $lane.name; apartment = $lane.apartment; phase = $lane.phase
+                exceptionHresult = $lane.exceptionHresult; flush = $lane.flush; eligible = $lane.eligible; closed = $lane.closed }
+            foreach ($name in @('original','microsoft')) {
+                $binding = $lane[$name]
+                if ($binding.stage -cnotmatch '^[a-z_]+$' -or $binding.hresult -cnotmatch '^0x[0-9A-F]{8}$' -or
+                    $binding.hasItem -isnot [bool]) { throw 'Unexpected comparison binding.' }
+                if ($binding.hresult -ceq '0x00000000' -and $binding.hasItem) { $anyBinding = $true }
+                $row[$name] = [ordered]@{ stage = $binding.stage; hresult = $binding.hresult; hasItem = $binding.hasItem }
+            }
+            $row
+        }
+        $report.probe = [ordered]@{ allWindowsClosed = $native.allWindowsClosed; lanes = @($validated) }
+        if (($native.status -ceq 'binding_observed') -ne ($anyBinding -and $native.allWindowsClosed) -or
+            (($report.exitCode -eq 0) -ne ($native.status -ceq 'binding_observed'))) {
+            throw 'Comparison status did not match binding and cleanup evidence.'
+        }
+        $report.status = $native.status
+        $report.stage = 'bind_comparison'
+        if ($report.status -cne 'binding_observed') { throw 'No WGC binding was demonstrated or cleanup failed.' }
+        return
+    }
     if ($native.status -cnotin @('capability_pass','runner_unsupported','inconclusive','probe_error') -or
         $native.stage -cnotmatch '^[a-z_]+[0-9_]*$' -or $native.hresult -cnotmatch '^0x[0-9A-F]{8}$') {
         throw 'Unexpected native probe result.'
@@ -128,7 +164,7 @@ exit /b %errorlevel%
         [IO.File]::WriteAllText($reportPath, $json, [Text.UTF8Encoding]::new($false))
         $json
         if ($env:GITHUB_STEP_SUMMARY) {
-            ('WGC stage 2: **{0}** (`{1}`). This is a synthetic single-window capability check.' -f $report.status, $report.stage) |
+            ('WGC diagnostic: **{0}** (`{1}`). Only self-owned windows are in scope.' -f $report.status, $report.stage) |
                 Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
         }
     }
