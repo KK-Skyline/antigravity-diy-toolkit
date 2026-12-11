@@ -208,13 +208,19 @@ function createObsidianOptics(win, doc, configuration) {
         const eligible = node => node && !node.closest?.(COMPOSER_EXCLUDED);
         const visible = node => eligible(node) && !node.closest('[hidden], [aria-hidden="true"], [data-state="closed"]') &&
             node.getClientRects().length;
+        const findComposerScope = node => {
+            const match = node?.closest?.(COMPOSER_INPUT) || null;
+            if (!match || match.matches?.('.agy-floating-composer-pill, [data-mode="collapsed"]') ||
+                match.closest?.('.agy-floating-composer-pill, [data-mode="collapsed"]')) return null;
+            return match;
+        };
         const changes = new Map();
         const layers = new Set();
         let bodyObserver, scopeObserver, layerObserver, editorObserver;
         // Declared before unmark() so the optics cache can be invalidated without depending on declaration order.
         // 先于 unmark() 声明，反标记时才能安全地作废 optics 缓存，不再依赖声明顺序。
         let optics = null;
-        let scope, composer, editor, observedEditor, telemetry, panel, trigger;
+        let scope, composer, editor, observedEditor, telemetry, panel, trigger, activeScope = null;
         // Attributes that can hide an already-open layer; hover relighting never uses them.
         // 能让已打开浮层隐藏的属性；悬停高亮不会使用这些属性。
         const LAYER_VISIBILITY_ATTRS = new Set(['hidden', 'style', 'data-state', 'aria-hidden']);
@@ -713,13 +719,21 @@ function createObsidianOptics(win, doc, configuration) {
         function sync() {
             if (!enabled || document.hidden || !document.body) return;
             for (const node of changes.keys()) if (!node.isConnected) unmark(node);
+            if (activeScope && !activeScope.isConnected) activeScope = null;
             const candidates = qa(COMPOSER_INPUT).filter(node =>
                 visible(node) &&
                 !node.matches?.('.agy-floating-composer-pill, [data-mode="collapsed"]') &&
                 !node.closest?.('.agy-floating-composer-pill, [data-mode="collapsed"]') &&
                 eligible(q(COMPOSER_CARD, node))
             );
-            const next = candidates.find(node => node.id === 'antigravity.agentSidePanelInputBox') || candidates[0];
+            const focused = document.activeElement
+                ? candidates.find(node => node === document.activeElement || node.contains?.(document.activeElement))
+                : null;
+            if (focused) activeScope = focused;
+            const next = focused
+                || (activeScope && candidates.includes(activeScope) ? activeScope : null)
+                || candidates.find(node => node.id === 'antigravity.agentSidePanelInputBox')
+                || candidates[0];
             const card = next && q(COMPOSER_CARD, next);
             if (card !== composer) {
                 close();
@@ -741,6 +755,18 @@ function createObsidianOptics(win, doc, configuration) {
                 }
             }
             if (!composer) return;
+            const activeSecondary = new Set();
+            for (const otherScope of candidates) {
+                if (otherScope === scope) continue;
+                const otherCard = q(COMPOSER_CARD, otherScope);
+                if (otherCard && otherCard !== composer && eligible(otherCard)) {
+                    mark(otherCard, 'data-ob-secondary-composer', '');
+                    activeSecondary.add(otherCard);
+                }
+            }
+            for (const [node, attrs] of changes) {
+                if (attrs.has('data-ob-secondary-composer') && !activeSecondary.has(node)) unmark(node);
+            }
             editor = qa(COMPOSER_EDITOR, composer).find(eligible);
             if (editor) {
                 mark(editor, 'data-ob-composer-editor');
@@ -909,14 +935,28 @@ function createObsidianOptics(win, doc, configuration) {
             bodyObserver = scopeObserver = layerObserver = editorObserver = null;
             panel?.remove();
             telemetry?.remove();
-            panel = telemetry = composer = editor = observedEditor = scope = null;
+            panel = telemetry = composer = editor = observedEditor = scope = activeScope = null;
             trigger = snapshots = null;
         }
 
         document.addEventListener('visibilitychange', queue);
         window.addEventListener('resize', place, { passive: true });
+        document.addEventListener('focusin', event => {
+            if (!enabled) return;
+            const focusedScope = findComposerScope(event.target);
+            if (focusedScope && focusedScope !== scope) {
+                activeScope = focusedScope;
+                queue();
+            }
+        }, true);
         document.addEventListener('pointerdown', event => {
-            if (!enabled || !composer) return;
+            if (!enabled) return;
+            const clickedScope = findComposerScope(event.target);
+            if (clickedScope && clickedScope !== scope) {
+                activeScope = clickedScope;
+                queue();
+            }
+            if (!composer) return;
             if (panel && !panel.hidden && !panel.contains(event.target) && !telemetry?.contains(event.target)) close();
             if (!composer.contains(event.target)) {
                 if (!event.composedPath().some(node => node === panel || layers.has(node))) trigger = null;

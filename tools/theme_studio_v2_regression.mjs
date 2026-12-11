@@ -121,21 +121,31 @@ for (const [label, sheet] of [['theme-acrylic.css', acrylicCss], ['studio.css', 
     assert.match(sheet, /\[data-ob-layer-empty="1"\]::before[\s\S]*?content:\s*none\s*!important;/, `${label} must hide pseudo elements on whitespace-only layer anchors`);
 }
 
-// Regression: primary optical composer card must not inherit theme-acrylic.css white border or 1px focus ring
-assert.match(
+// Regression: no composer card (primary or sub-conversation/subagent) may inherit white top borders or 1px accent focus ring
+assert.doesNotMatch(
     acrylicCss,
-    /\.bg-card:not\(\[data-ob-primary\]\)[^\n]*[\s\S]*?border:\s*1px solid var\(--ag-glass-edge\)\s*!important;/,
-    'theme-acrylic.css composer white border rule must exclude [data-ob-primary]'
+    /border-top-color:\s*rgb\(255 255 255 \/ \.34\)/,
+    'theme-acrylic.css must not paint a 34% white top border on focused composer cards'
+);
+assert.doesNotMatch(
+    acrylicCss,
+    /0 0 0 1px rgb\(var\(--ag-accent\) \/ \.28\)/,
+    'theme-acrylic.css must not paint a 1px accent wrapping ring on focused composer cards'
+);
+assert.doesNotMatch(
+    css,
+    /0 0 0 1px rgb\(var\(--ag-accent\) \/ \.28\)/,
+    'studio.css must not paint a 1px accent wrapping ring on focused composer cards'
 );
 assert.match(
     acrylicCss,
-    /:focus-within\s*>\s*\.bg-card:not\(\[data-ob-primary\]\)[^\n]*[\s\S]*?0 0 0 1px rgb\(var\(--ag-accent\) \/ \.28\)/,
-    'theme-acrylic.css composer 1px focus ring shadow must exclude [data-ob-primary]'
+    /\.bg-card:not\(\[role="listbox"\]\)[^\n]*[\s\S]*?\.surface-composer-card[^\n]*[\s\S]*?--glass-highlight:\s*transparent\s*!important;[\s\S]*?border:\s*1px solid transparent\s*!important;/,
+    'theme-acrylic.css must explicitly force transparent border and --glass-highlight on both .bg-card and .surface-composer-card composer cards'
 );
 assert.match(
-    acrylicCss,
-    /\.bg-card\[data-ob-primary\][\s\S]*?\.surface-composer-card\[data-ob-primary\][\s\S]*?border:\s*1px solid transparent\s*!important;/,
-    'theme-acrylic.css must explicitly force transparent border on both .bg-card[data-ob-primary] and .surface-composer-card[data-ob-primary]'
+    css,
+    /\[data-ob-primary\]\)[\s\S]*?\[data-ob-secondary-composer\]\)[\s\S]*?border:\s*1px solid transparent\s*!important;[\s\S]*?border-top-color:\s*transparent\s*!important;/,
+    'studio.css must force transparent border and border-top-color on both [data-ob-primary] and [data-ob-secondary-composer]'
 );
 
 // 3. Validate studio_runtime.js inside a minimal vm DOM stub
@@ -657,9 +667,18 @@ for (const stop of [
                 while (cur) {
                     if (sel.includes('voice-live-pill') && cur.getAttribute('data-testid') === 'voice-live-pill') return cur;
                     if (sel.includes('holiday-snow-overlay') && cur.getAttribute('data-testid') === 'holiday-snow-overlay') return cur;
+                    if (sel.includes('agentSidePanelInputBox') && (cur.id === 'antigravity.agentSidePanelInputBox' || cur.classList.contains('surface-composer'))) return cur;
                     cur = cur.parentElement;
                 }
                 return null;
+            },
+            contains(target) {
+                let cur = target;
+                while (cur) {
+                    if (cur === el) return true;
+                    cur = cur.parentElement;
+                }
+                return false;
             },
             appendChild(child) {
                 child.parentElement = el;
@@ -769,6 +788,57 @@ for (const stop of [
     // Native baseline cleanly unmounts winter snow overlay
     compApi.setState({ style: 'native-baseline' });
     assert.equal(scope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'native-baseline must unmount snow overlay');
+
+    // 4a-bis. Multi-composer focus switching (main composer vs sub-conversation / subagent composer)
+    {
+        const mainScope = makeEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
+        const mainCard = makeEl('div', { classes: ['surface-composer-card'] });
+        const mainEditor = makeEl('textarea', {});
+        mainCard.appendChild(mainEditor);
+        mainScope.appendChild(mainCard);
+
+        const subScope = makeEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
+        const subCard = makeEl('div', { classes: ['surface-composer-card'] });
+        const subEditor = makeEl('textarea', {});
+        subCard.appendChild(subEditor);
+        subScope.appendChild(subCard);
+
+        const multiRafQueue = new Map();
+        let multiRafSeq = 0;
+        const multiDom = createDomStub();
+        multiDom.sandbox.document.activeElement = null;
+        multiDom.sandbox.document.createElement = (tag) => makeEl(tag);
+        multiDom.sandbox.document.querySelectorAll = (sel) => sel.includes('agentSidePanelInputBox') ? [mainScope, subScope] : [];
+        multiDom.sandbox.window.getComputedStyle = () => ({ position: 'relative' });
+        multiDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++multiRafSeq; multiRafQueue.set(id, cb); return id; };
+        multiDom.sandbox.window.cancelAnimationFrame = (id) => { multiRafQueue.delete(id); };
+        const flushMultiRaf = (ms = 16) => {
+            const cbs = [...multiRafQueue.values()];
+            multiRafQueue.clear();
+            for (const cb of cbs) cb(ms);
+        };
+
+        vm.runInNewContext(runtimeSrc, multiDom.sandbox);
+        multiDom.sandbox.module.exports({});
+        flushMultiRaf(16);
+
+        assert.equal(mainCard.hasAttribute('data-ob-primary'), true, 'Main composer card must initially hold data-ob-primary');
+        assert.equal(mainCard.classList.contains('ob-optical-vessel'), true, 'Main composer card must initially hold ob-optical-vessel');
+        assert.equal(subCard.hasAttribute('data-ob-secondary-composer'), true, 'Secondary composer card must receive data-ob-secondary-composer');
+        assert.equal(subCard.hasAttribute('data-ob-primary'), false, 'Secondary composer card must not hold data-ob-primary');
+        assert.equal(subCard.classList.contains('ob-optical-vessel'), false, 'Secondary composer card must not hold ob-optical-vessel');
+
+        multiDom.sandbox.document.activeElement = subEditor;
+        for (const fn of (multiDom.docListeners.focusin || [])) fn({ target: subEditor });
+        flushMultiRaf(32);
+
+        assert.equal(subCard.hasAttribute('data-ob-primary'), true, 'Focusing subagent editor must move data-ob-primary to subCard');
+        assert.equal(subCard.classList.contains('ob-optical-vessel'), true, 'Focusing subagent editor must move ob-optical-vessel to subCard');
+        assert.equal(subCard.hasAttribute('data-ob-secondary-composer'), false, 'Focused subCard must drop data-ob-secondary-composer');
+        assert.equal(mainCard.hasAttribute('data-ob-secondary-composer'), true, 'Previous mainCard must receive data-ob-secondary-composer');
+        assert.equal(mainCard.hasAttribute('data-ob-primary'), false, 'Previous mainCard must drop data-ob-primary');
+        assert.equal(mainCard.classList.contains('ob-optical-vessel'), false, 'Previous mainCard must drop ob-optical-vessel');
+    }
 }
 
 // 4b. Verify collapsed floating pill exclusion & Lexical mutation/keyup snow puff without native `input` event

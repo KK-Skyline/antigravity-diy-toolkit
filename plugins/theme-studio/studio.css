@@ -588,26 +588,26 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(.settings-modal-b
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [class*="group-data-[pane-unfocused]/pane:opacity-75"] {
   opacity: 1 !important;
 }
-html[data-ag-style]:not([data-ag-style="native-baseline"]) [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
   position: relative !important;
   border-radius: var(--ag-r-lg) !important;
   background: var(--ag-glass-bg) !important;
   -webkit-backdrop-filter: blur(var(--ag-blur-px)) saturate(var(--ag-sat)) !important;
   backdrop-filter: blur(var(--ag-blur-px)) saturate(var(--ag-sat)) !important;
-  border: 1px solid var(--ag-border-hair) !important;
-  border-top-color: var(--ag-edge-top) !important;
+  border: 1px solid transparent !important;
+  border-top-color: transparent !important;
   box-shadow: var(--ag-shadow) !important;
   transition: transform var(--ag-dur-enter) var(--ag-ease-spring),
               background-color 220ms ease,
               border-color 220ms ease,
               box-shadow var(--ag-dur-enter) var(--ag-ease-spring) !important;
 }
-html[data-ag-style]:not([data-ag-style="native-baseline"]) [id="antigravity.agentSidePanelInputBox"]:focus-within > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [id="antigravity.agentSidePanelInputBox"]:focus-within > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
   transform: translateY(calc(-1px * var(--ag-motion-scale))) !important;
   background: var(--ag-glass-bg-hi) !important;
-  box-shadow: var(--ag-shadow), 0 0 0 1px rgb(var(--ag-accent) / .28), 0 14px 48px -12px rgb(var(--ag-accent) / .38) !important;
+  box-shadow: var(--ag-shadow) !important;
 }
-html[data-ag-style="aurora-pulse"] [id="antigravity.agentSidePanelInputBox"]:focus-within > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
+html[data-ag-style="aurora-pulse"] [id="antigravity.agentSidePanelInputBox"]:focus-within > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -770,14 +770,14 @@ html[data-ag-window-inactive="true"] .ag-live-dot {
 
 /* AI Reactive Aura (Off disables pseudo-element rendering) */
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="off"] :is(
-  [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+  [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
   [data-testid="running-items-panel"] > div
 )::after {
   content: none !important;
   display: none !important;
 }
 
-html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="thinking"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="thinking"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -791,7 +791,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][da
   animation: agBeamSpin 3.2s linear infinite;
 }
 
-html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="thinking"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::before {
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="thinking"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::before {
   content: "";
   position: absolute;
   left: 14px;
@@ -803,7 +803,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][da
   background: linear-gradient(90deg, transparent, rgb(56 189 248 / .9), rgb(168 85 247 / .9), transparent);
 }
 
-html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="approval"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="approval"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -813,7 +813,7 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][da
   animation: agAmberDoublePulse 1.8s ease-in-out infinite;
 }
 
-html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="complete"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-aura="on"][data-ag-agent-state="complete"] [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([data-ob-primary]):not([data-ob-secondary-composer]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer])::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -1051,31 +1051,44 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-winter-scope
 /* ---------- 9. Obsidian Composer Unlayered Overrides (Beats Earlier & Acrylic !important) ---------- */
 /* Composer and composer-owned menus share the same optical surfaces. */
 /* 输入舱及其所属菜单共用同一套光学表面。 */
-html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary], [data-ob-primary]) {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary], [data-ob-primary]),
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-secondary-composer], [data-ob-secondary-composer]) {
+  --card-border: transparent !important;
+  --card-edge: transparent !important;
+  --glass-border: transparent !important;
+  --glass-highlight: transparent !important;
   background: var(--ob-composer-bg) !important;
   background-color: var(--ob-composer-bg) !important;
   border: 1px solid transparent !important;
+  border-color: transparent !important;
   border-top-color: transparent !important;
   border-radius: 16px !important;
   box-shadow: var(--ob-shadow-composer) !important;
+  outline: 0 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary], [data-ob-primary]:focus-within) {
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary], [data-ob-primary]:focus-within),
+html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-secondary-composer], [data-ob-secondary-composer]:focus-within) {
+  --card-border: transparent !important;
+  --card-edge: transparent !important;
+  --glass-border: transparent !important;
+  --glass-highlight: transparent !important;
   background: var(--ob-composer-bg-focus) !important;
   background-color: var(--ob-composer-bg-focus) !important;
   border-color: transparent !important;
   border-top-color: transparent !important;
   box-shadow: var(--ob-shadow-composer) !important;
+  outline: 0 !important;
   transform: none !important;
 }
 @media (prefers-contrast: more) {
-  html[data-ag-style]:not([data-ag-style="native-baseline"]) body [data-ob-primary] {
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-primary], [data-ob-secondary-composer]) {
     border-color: rgb(var(--ag-fg) / .38) !important;
   }
 }
 @media (forced-colors: active) {
-  html[data-ag-style]:not([data-ag-style="native-baseline"]) body [data-ob-primary] {
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-primary], [data-ob-secondary-composer]) {
     border-color: CanvasText !important;
   }
 }
