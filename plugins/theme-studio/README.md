@@ -67,6 +67,8 @@
 
 ## 3. 当前视觉与动效契约
 
+> 输入舱边框的全部候选方案、现役版本与“边框上方白线”问题的根因和复现，见 [docs/COMPOSER_BORDER_CANDIDATES.md](../../docs/COMPOSER_BORDER_CANDIDATES.md)。
+
 - **Prompt Composer 常驻 8 秒光学巡航边框**：`[data-ob-primary]` 提示词输入舱的光学巡航光斑保持常驻运行（8 秒顺时针等弧长圆角巡航），只要页面处于可见状态、当前样式不是 `native-baseline` 且系统未启用 `prefers-reduced-motion: reduce` 即持续驱动 `--ob-lx` / `--ob-ly`。`[data-ob-primary]` 与 `cursorGlow: false`、窗口失焦暂停（`data-ag-window-inactive="true"`）以及 `aurora-pulse` 聚焦叠层完全解耦。
 - **输入舱上方常驻冬季飘雪动画**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`translate="no"`），复刻 34 颗雪花飘落、圆角积雪脊与打字/清空喷雪粒子效果；通过 `beforeinput` / `MutationObserver` / `keyup` 追踪 Lexical 编辑器文本变化并排除折叠态悬浮胶囊（`.agy-floating-composer-pill` / `[data-mode="collapsed"]`），支持深浅色自适配，空闲上限 ~30fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画。
 - **纯正色相与运行态零白色波纹**：

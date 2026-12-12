@@ -103,6 +103,7 @@ node tools/agcdp.js shot now.png
 12. **禁止对输入舱/浮层覆写使用 `@layer`，且 `> .bg-card` 须排除浮层**：未分层 `!important` 永远压过 `@layer !important`；2.34+ 的 `/` 与 `@` 命令菜单（`<div role="listbox" data-mention-menu class="... bg-card">`）会经 `portalAnchorRef` 直接挂载为 `#antigravity.agentSidePanelInputBox` 的直接子元素，历史 `> .bg-card` 规则必须加 `:not([role="listbox"]):not([data-mention-menu]):not([data-chat-mention-menu])` 防透明劫持。
 13. **忽略 Lexical 空锚点 `#typeahead-menu:empty`**：输入 `/` 或 `@` 时 `LexicalTypeaheadMenuPlugin` 会在 `document.body` 挂载空 `<div id="typeahead-menu" role="listbox">`（由编辑器 `aria-controls` 指向）；浮层 CSS 与运行时 `isOpenLayer()` 必须要求 `:not(:empty)` / 非空内容，避免在光标下渲染多余黑块。
 14. **禁止向 `<html>` 逐帧写自定义属性或注册光学巡航变量为 `@property`**：见 [docs/COMPOSER_BEAM_PERF.md](docs/COMPOSER_BEAM_PERF.md)；`--ob-lx` / `--ob-ly` / `--ob-sparkle-phase` 必须保留 `.ob-optical-vessel > :not(.ob-optical-vessel)` 子元素重置，防止打开斜杠菜单等大子树时每帧整树重算。
+15. **输入舱卡片不得再画静态白边或顶光描边**：所有 composer 卡片（`[data-ob-primary]` / `[data-ob-secondary-composer]`，含 `.bg-card` 旧 DOM）边框保持 1px 透明占位，可见细边只来自光学伪元素；边框候选清单、“边框上方白线”根因与复现见 [docs/COMPOSER_BORDER_CANDIDATES.md](docs/COMPOSER_BORDER_CANDIDATES.md)。
 
 ---
 
