@@ -12,8 +12,11 @@
 
 给 **Google Antigravity 2.0+（已实测适配至 2.36.0，词库与动态规则已扩展覆盖至 2.37.0 / 2.38.0+ UI）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与顶栏一键选壁纸，支持只换肤不汉化。
 
-- **8 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）与现代界面引擎（`theme-studio`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
+> **2.41.3 验证范围（2026-12-18）**　Windows 上已验证薄纱侧栏、子对话透明、社区汉化和快速反复最小化后的壁纸恢复。下文旧版本范围保留作历史参考。其他版本和平台仍需单独验证，详见 [开发交接](HANDOFF.md)。
+
+- **9 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）、现代界面引擎（`theme-studio`）与可读性遮罩控制（`readability-control`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
   - **Modern UI Studio（`theme-studio`）**：前端切换面板默认**隐藏**（`showSwitcher: false`），不向宿主挂载悬浮切换胶囊；底层样式、动效与配置方式详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
+  - **可读性与遮罩（`readability-control`）**：壁纸换肤时自动启用，右下角 `◐` 或 `Alt+R` 打开独立悬浮窗。四个预设与「画布不透明度／壁纸蒙版强度／面板不透明度」即时生效并只保存在本机；只调整表面与遮罩，不改壁纸像素、亮度滤镜或模糊度。详见 [plugins/readability-control/README.md](plugins/readability-control/README.md)。
 - **顶栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端顶栏「窗口」右侧直接提供同高融合的「壁纸」胶囊按钮（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，兼容 2.36+ 无 `testid` 顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
 - **两套皮肤与常驻输入舱视觉细节**：
   - **亚克力透明主题**：从当前壁纸自动提取主色，穿透 2.34+–2.37+ 的 Shell/Sheet 布局与内置浏览器三层视口（`data-has-browser-hole`），保留透明标题栏与悬浮岛侧栏层次；
@@ -133,7 +136,7 @@ node localization_engine.js --dark-blue
 # 左上角品牌名样式：english / hidden / translated
 node localization_engine.js --brand-title english
 
-# 按插件 ID 精确开关（可用：i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher, theme-studio）
+# 按插件 ID 精确开关（可用：i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher, theme-studio, readability-control）
 node localization_engine.js --enable wallpaper-engine,theme-acrylic --disable fx-rain
 
 # 恢复到已保存基线
@@ -141,7 +144,7 @@ node localization_engine.js --huifu
 node localization_engine.js --huifu --confirm-unverified-baseline
 ```
 
-- **持久化插件配置**：复制 `plugins.config.example.json` 为 `plugins.config.json`（已被 `.gitignore` 忽略），按需修改各插件开关和参数后，直接运行 `node localization_engine.js` 即可生效。命令行开关优先于配置文件：使用 `--wallpaper` 时会自动启用 `wallpaper-hub-launcher`（如需关闭请加 `--disable wallpaper-hub-launcher`）；不使用 `--wallpaper` 时可在 `plugins.config.json` 中单独设为 `true` 启用。`theme-studio` 的前端切换面板默认隐藏（`showSwitcher: false`），完整字段说明见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
+- **持久化插件配置**：复制 `plugins.config.example.json` 为 `plugins.config.json`（已被 `.gitignore` 忽略），按需修改各插件开关和参数后，直接运行 `node localization_engine.js` 即可生效。命令行开关优先于配置文件：使用 `--wallpaper` 时会自动启用 `wallpaper-hub-launcher` 与 `readability-control`（如需关闭请分别加 `--disable wallpaper-hub-launcher` / `--disable readability-control`）；不使用 `--wallpaper` 时可在 `plugins.config.json` 中单独设为 `true` 启用。`theme-studio` 的前端切换面板默认隐藏（`showSwitcher: false`），完整字段说明见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
 - **壁纸选择库入口**：`--wallpaper --only-skin`（`--no-i18n`）同样会启用入口，并在左侧边栏「新建会话 / 自动化 / 插件」下方显示英文 `Wallpaper` 导航项（无侧栏旧布局回退至顶栏右侧）及 `File` 下的 `Wallpaper Hub...` 菜单项；如需完全隐藏入口并保持 `dist/menu.js` 零改动，请加 `--disable wallpaper-hub-launcher`。可在插件配置中分别控制 `showTopLeftButton` 和 `showMenuItem`，或将 `openMode` 设为 `"window"` 在客户端内打开（若希望重启客户端后继续保留网页，请保持默认的 `"browser"` 系统浏览器模式）。
 - **排障回退**：如遇异常可设置环境变量 `AG_DISABLE_FAST_ASAR=1` 回退至全量解包打包模式。
 - **版本更新自检与兼容性核验**：运行 `npm run check:update` 检测新版本，运行 `npm run audit:harness` 进行只读静态锚点与三模式沙箱核验；Agent 自迭代维护流程见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
@@ -150,7 +153,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ## 词典维护与已知限制
 
-- **补充或修改翻译**：界面词典在 `dicts/`（简体）和 `dicts_tw/`（繁体），两边必须 100% 键对齐（`npm run test:dicts` 校验）。最省事的做法是用 AI 助手打开本项目文件夹，发送漏译界面的截图或原文，例如「把这张截图里没汉化的选项补进简体和繁体词典」；改完后退出客户端，重新运行安装命令即可生效。
+- **界面翻译**由[社区引擎](plugins/i18n-zh/README.md)单独处理。简体使用固定的社区词典，繁体使用 `dicts_tw/`。旧简体词典仅保留作对照，修改它不会改变界面。更新后运行 `npm run test:localization`。
 - **手动编辑**：在对应 JSON 中追加 `"Original English Text": "中文翻译"`，`common.json` 放通用词汇，`page_settings.json` 放设置面板，`menu_nav.json` 放菜单。
 - **已知限制**：汉化引擎按界面文案匹配。聊天中与界面完全相同的英文短语可能被显示为中文，发送的内容以原文为准。
 

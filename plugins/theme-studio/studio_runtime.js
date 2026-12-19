@@ -1065,7 +1065,7 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         let state = loadState();
-        let wallpaperDetected = Boolean(opts.initialWallpaper);
+        let wallpaperDetected = opts.initialWallpaper ? true : null;
         let agentState = 'idle';
         let completeResetTimer = null;
         let audioCtx = null;
@@ -1206,7 +1206,9 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         function detectWallpaperActive() {
-            if (wallpaperDetected) return true;
+            // After a lifecycle frame, old wallpaper DOM can outlive the source.
+            // 收到生命周期事件后，旧壁纸 DOM 可能比壁纸源保留得更久。
+            if (wallpaperDetected !== null) return wallpaperDetected;
             if (document.getElementById('ag-wallpaper-video')) return true;
             if (document.body && document.body.dataset && document.body.dataset.agWallpaperActive === 'true') return true;
             try {
@@ -1220,9 +1222,131 @@ function createObsidianOptics(win, doc, configuration) {
 
         const obsidian = mountObsidianComposer(() => state, { showPlaceholderTelemetry });
 
+        function createProjectRowTracker() {
+            const LIST = '[data-testid="conversation-list-sidebar"]';
+            const MARK = 'data-ag-project-row';
+            const SECTION = 'data-ag-project-section';
+            // Native namespaces which can never be project group ids.
+            // 原生保留命名空间，它们不可能是项目组 ID。
+            const reserved = id => id === 'main-section-header' || id === 'section-coordinator' || id === 'pinned' || id === 'standalone' || id === 'all' || id.startsWith('convgroup:') || id.startsWith('status-') || id.startsWith('inbox-') || id.startsWith('location-');
+            const entries = new Map();
+            let discovery = null;
+
+            function reconcile(root) {
+                const entry = entries.get(root);
+                if (!entry) return;
+                let confirmed = false;
+                let foreign = false;
+                let canonical = null;
+                for (const header of root.querySelectorAll('div[data-index][data-sidebar-section-drop-id]')) {
+                    const id = header.getAttribute('data-sidebar-section-drop-id');
+                    if (id === 'main-section-header') {
+                        if (header.querySelector(':scope > [data-testid="section-header"]')) {
+                            if (!canonical) canonical = header;
+                        }
+                        continue;
+                    }
+                    if (id === 'standalone') continue;
+                    // These header namespaces identify native non-project lists.
+                    // 这些原生标题命名空间表示非项目列表。
+                    if (id && (id.startsWith('status-') || id.startsWith('inbox-') || id.startsWith('location-'))) {
+                        foreign = true;
+                        continue;
+                    }
+                    // Only a mounted native project header may confirm its own id for this list.
+                    // 只有已挂载的原生项目组头能为这个列表确认它自己的 ID。
+                    if (!header.querySelector(':scope > [data-testid="project-header-container"]')) continue;
+                    if (id && !reserved(id)) {
+                        entry.projects.add(id);
+                        confirmed = true;
+                    }
+                }
+                for (const row of root.querySelectorAll('div[data-index][data-sidebar-section-id]')) {
+                    const id = row.getAttribute('data-sidebar-section-id');
+                    if (id && (id === 'all' || id.startsWith('status-') || id.startsWith('inbox-') || id.startsWith('location-'))) foreign = true;
+                }
+                if (foreign) {
+                    entry.projectMode = false;
+                    entry.projects.clear();
+                } else if (confirmed || (canonical && canonical.getAttribute('data-sidebar-section-collapsed') === 'true' && !foreign)) {
+                    // A fresh collapsed project list mounts only its collapsed canonical title.
+                    // 新开的项目列表处于收起状态时只挂载收起的主标题，结合非原生列表标记缺失识别项目模式。
+                    entry.projectMode = true;
+                }
+                // Remember only the canonical native title mounted with project evidence.
+                // 只记住与真实项目证据同时挂载的原生标题节点。
+                if (entry.canonical && entry.canonical !== canonical) {
+                    entry.canonical.removeAttribute(SECTION);
+                    entry.canonical = null;
+                }
+                if (entry.projectMode && canonical && !foreign) entry.canonical = canonical;
+                if (entry.canonical && entry.projectMode && root.contains(entry.canonical)) {
+                    entry.canonical.setAttribute(SECTION, '');
+                } else if (entry.canonical) {
+                    entry.canonical.removeAttribute(SECTION);
+                    entry.canonical = null;
+                }
+                if (!entry.projectMode) {
+                    for (const section of root.querySelectorAll(`[${SECTION}]`)) section.removeAttribute(SECTION);
+                }
+                for (const row of root.querySelectorAll('div[data-index][data-sidebar-section-id]')) {
+                    const id = row.getAttribute('data-sidebar-section-id');
+                    if (id && entry.projectMode && entry.projects.has(id) && !reserved(id)) {
+                        if (!row.hasAttribute(MARK)) row.setAttribute(MARK, '');
+                    } else if (row.hasAttribute(MARK)) {
+                        row.removeAttribute(MARK);
+                    }
+                }
+            }
+
+            function attach(root) {
+                if (entries.has(root)) return;
+                const observer = new MutationObserver(() => reconcile(root));
+                entries.set(root, { projects: new Set(), observer, projectMode: false, canonical: null });
+                observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-section-id', 'data-sidebar-section-drop-id'] });
+                reconcile(root);
+            }
+
+            function scan() {
+                for (const [root, entry] of entries) {
+                    if (root.isConnected) continue;
+                    entry.observer.disconnect();
+                    entries.delete(root);
+                }
+                for (const root of document.querySelectorAll(LIST)) attach(root);
+                if (entries.size) {
+                    if (discovery) discovery.disconnect();
+                    discovery = null;
+                    return;
+                }
+                if (!discovery && document.documentElement) {
+                    discovery = new MutationObserver(scan);
+                    discovery.observe(document.documentElement, { childList: true, subtree: true });
+                }
+            }
+
+            return {
+                refresh(active) {
+                    if (typeof MutationObserver !== 'function' || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+                    if (active) { scan(); return; }
+                    for (const [root, entry] of entries) {
+                        entry.observer.disconnect();
+                        for (const row of root.querySelectorAll(`[${MARK}]`)) row.removeAttribute(MARK);
+                        for (const section of root.querySelectorAll(`[${SECTION}]`)) section.removeAttribute(SECTION);
+                        if (entry.canonical) entry.canonical.removeAttribute(SECTION);
+                    }
+                    entries.clear();
+                    if (discovery) discovery.disconnect();
+                    discovery = null;
+                }
+            };
+        }
+        const projectRows = createProjectRowTracker();
+
         function applyStateToDom() {
             const html = document.documentElement;
             if (!html) return;
+            projectRows.refresh(state.style !== 'native-baseline');
             const resolvedAppearance = detectAppearance();
             const resolvedMaterial = state.material === 'auto'
                 ? (detectWallpaperActive() ? 'glass' : 'solid')
@@ -1480,6 +1604,7 @@ function createObsidianOptics(win, doc, configuration) {
         });
 
         const updateInactive = () => {
+            if (!document.documentElement) return;
             const inactive = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
             document.documentElement.setAttribute('data-ag-window-inactive', inactive ? 'true' : 'false');
         };
@@ -1594,9 +1719,11 @@ function createObsidianOptics(win, doc, configuration) {
         if (stateTimer && typeof stateTimer.unref === 'function') stateTimer.unref();
 
         if (opts.bus && typeof opts.bus.on === 'function') {
-            opts.bus.on('wallpaper:frame', () => {
-                wallpaperDetected = true;
-                applyStateToDom();
+            opts.bus.on('wallpaper:frame', (frame) => {
+                if (frame?.reset) wallpaperDetected = false;
+                else if (Array.isArray(frame?.bins)) wallpaperDetected = true;
+                else return;
+                if (state.material === 'auto') applyStateToDom();
             });
         }
 

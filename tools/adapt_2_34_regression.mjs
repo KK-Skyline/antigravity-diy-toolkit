@@ -209,7 +209,8 @@ try {
         assert.ok(preload1.includes('[data-browser-hole], webview'));
         assert.ok(!preload1.includes('[data-testid="builtin-browser-pane"]'), 'builtin-browser-pane must not be isolated');
         assert.ok(preload1.includes('Automations'));
-        assert.ok(preload1.includes("valNorm.endsWith('...')"), 'prefix fallback must require ellipsis truncation');
+        assert.ok(preload1.includes('__agyDomTranslatorInitialized'), 'community localization must be injected');
+        assert.ok(!preload1.includes('CODE_ISOLATION_SELECTOR'), 'the legacy prefix matcher must not be installed');
 
         const dc1 = fs.readFileSync(path.join(inspect1, 'dist/debugConsole.js'), 'utf8');
         assert.match(dc1, /function isDebugConsoleEnabled\(\)\s*\{\s*return true;\s*\}/);

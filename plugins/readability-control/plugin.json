@@ -1,0 +1,10 @@
+{
+  "id": "readability-control",
+  "name": "Readability Veil Control",
+  "version": "1.0.0",
+  "layerOrder": 35,
+  "defaultEnabled": false,
+  "requires": ["wallpaper-engine"],
+  "conflictsWith": [],
+  "settingsSchema": {}
+}

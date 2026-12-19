@@ -1,6 +1,8 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> 当前已验证基线：**Antigravity 2.39.0**（更新于 2026-12-09）。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+> 本页记录主分支的架构和 **Antigravity 2.39.0** 的兼容验证（2026-12-09）。客户端实际安装版本和其他分支的试装结果需分别核对。2.40.0 上的原版 Scene/Web 试装记录仅适用于对应候选，不能据此提升主分支兼容声明。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+
+> **2.41.3 交接（2026-12-18）**　Windows 实测归档摘要前缀为 27B40E9E。挂起期间保留原壁纸状态和冻结帧，修复快速反复最小化后的短暂空窗。原生预览在确认停止后对 EBUSY 做有界重试。界面包含薄纱侧栏、中性标题、子对话透明和社区渲染层汉化。复验时请分别检查[首次选源](docs/FIRST_APPLY.md)、[原生预览](docs/ORIGINAL_PREVIEW_TRUST.md)和恢复后的持续播放。该次验证不覆盖其他版本、多显示器或长期压力测试。
 
 ---
 
@@ -12,11 +14,12 @@
 | `asar_transaction.mjs` | 安装事务与安全护栏：单实例锁、基线来源确认（`--confirm-unverified-baseline`）、单遍 `inspectArchive` SHA-256 校验、崩溃恢复与外置基线仓库 |
 | `core/asar_fast_patch.mjs` | 内存增量 ASAR 引擎：仅解包 `dist/` 并在内存中重写二进制头部与分块 `integrity.blocks`（单次打包约 2s；设 `AG_DISABLE_FAST_ASAR=1` 可回退全量路径） |
 | `core/host_env.js` / `plugin_loader.js` / `injector.js` | 跨平台安装目录探测、插件清单与配置 Schema 校验、按 `layerOrder` 注入与私有 `__agBus` 错误隔离 |
-| `plugins/i18n-zh` | 简繁 UI 翻译运行时（`dicts/` 与 `dicts_tw/` 100% 键对齐）及主进程菜单、托盘、更新弹窗补丁 |
+| `plugins/i18n-zh` | 社区 DOM 引擎负责简繁 UI，主进程仍独立处理菜单、托盘和更新弹窗。运行 `npm run test:localization` 验证。 |
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
 | `plugins/wallpaper-engine` | 从本地 Steam 创意工坊选择视频或封面，按用户保留上次可用选择，由注入的 `agWallpaperVideo.js` 在受信任窗口加载 |
 | `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.39+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞；历史 `> .bg-card` 规则已排除 `[role="listbox"]` / `[data-mention-menu]` / `[data-chat-mention-menu]` 并重置空 `#typeahead-menu:empty`，主输入舱 `[data-ob-primary]` 已排除静态白边与 `:focus-within` 1px 描边环 |
 | `plugins/theme-studio` | 现代界面引擎：`showSwitcher: false` 默认隐藏前端切换器，常驻 8 秒光学输入舱边框、输入舱上方冬季飘雪（`holiday-snow-overlay`）、`Start Voice mode` 官配黑标保护、实色 `#11131A` 附属浮层与空 `#typeahead-menu` 排除；配置与契约见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 与 [输入舱设计规范](design/design.md) |
+| `plugins/readability-control` | 可读性遮罩悬浮窗（layerOrder 35）：消费主题的 `--ag-fg/--ag-ground/--ag-surface` 与表面 tokens，只调画布/表面 alpha、遮罩强度和自身面板透明度；不改壁纸像素、滤镜或 `--ag-blur*`。随 `--wallpaper` 启用，右下 `◐` / `Alt+R`，本机状态键 `ag.readabilityControl.v1`，详见 [plugins/readability-control/README.md](plugins/readability-control/README.md) |
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 左侧边栏导航（「新建会话 / 自动化 / 插件」下方）原生同款「壁纸 / 桌布 / Wallpaper」按钮（无侧栏旧版面回退顶栏） + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
@@ -68,6 +71,7 @@ npm run audit:harness
 npm run test:dicts
 npm run test:hub-i18n
 npm run test:plugin
+npm run test:readability
 npm run test:pre-commit
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher

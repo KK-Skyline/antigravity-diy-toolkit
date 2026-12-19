@@ -709,6 +709,7 @@ html[data-ag-window-inactive="true"] .ag-live-dot {
 @media (prefers-reduced-transparency: reduce) {
   html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
     .bg-sidebar,
+    [data-testid="aux-pane-split"] > :nth-child(3),
     [role="dialog"]:not(:empty),
     [role="menu"]:not(:empty),
     [role="listbox"]:not(:empty),
@@ -729,6 +730,7 @@ html[data-ag-window-inactive="true"] .ag-live-dot {
 @media (prefers-contrast: more) {
   html[data-ag-style]:not([data-ag-style="native-baseline"]) :is(
     .bg-sidebar,
+    [data-testid="aux-pane-split"] > :nth-child(3),
     [role="dialog"]:not(:empty),
     [role="menu"]:not(:empty),
     [role="listbox"]:not(:empty),
@@ -1293,4 +1295,206 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-layer-empty=
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-layer-empty="1"]::after {
   content: none !important;
   display: none !important;
+}
+
+/* === Project-list glass surfaces (native virtualized sidebar) === */
+
+/* Mounted project header wrappers are native markers. The title itself uses
+   the runtime-confirmed marker below; status/location reuse this header type. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index]:has(> [data-testid="project-header-container"]) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card] {
+  color: rgb(var(--ag-fg, 242 245 248)) !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card] {
+  background: var(--ag-glass-bg, var(--ag-glass-tint, rgb(17 22 29 / .32))) !important;
+  background-color: var(--ag-glass-bg, var(--ag-glass-tint, rgb(17 22 29 / .32))) !important;
+  background-image: none !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card]:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--ag-glass-bg-hi, var(--ag-glass-tint-hi, rgb(26 33 44 / .44))) !important;
+  background-color: var(--ag-glass-bg-hi, var(--ag-glass-tint-hi, rgb(26 33 44 / .44))) !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card] .text-muted-foreground {
+  color: rgb(var(--ag-fg, 242 245 248) / .88) !important;
+}
+
+/* Project ids are opaque. studio_runtime.js confirms them from real mounted
+   project headers and keeps data-ag-project-row on their rows while the
+   virtualizer unmounts headers or individual rows. Reserved namespaces and
+   pinned-folder rows remain excluded here as a second guard.
+   Child conversations stay bare on the pane; only hover/selection adds glass. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ag-project-row][data-sidebar-section-id]:not([data-sidebar-row-folder-id]):not([data-sidebar-section-id="main-section-header"]):not([data-sidebar-section-id="section-coordinator"]):not([data-sidebar-section-id="pinned"]):not([data-sidebar-section-id="standalone"]):not([data-sidebar-section-id="all"]):not([data-sidebar-section-id^="convgroup:"]):not([data-sidebar-section-id^="status-"]):not([data-sidebar-section-id^="inbox-"]):not([data-sidebar-section-id^="location-"]) [data-testid="conversation-row-sidebar"] {
+  --row-bg: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ag-project-row][data-sidebar-section-id]:not([data-sidebar-row-folder-id]):not([data-sidebar-section-id="main-section-header"]):not([data-sidebar-section-id="section-coordinator"]):not([data-sidebar-section-id="pinned"]):not([data-sidebar-section-id="standalone"]):not([data-sidebar-section-id="all"]):not([data-sidebar-section-id^="convgroup:"]):not([data-sidebar-section-id^="status-"]):not([data-sidebar-section-id^="inbox-"]):not([data-sidebar-section-id^="location-"]) [data-testid="conversation-row-sidebar"]:is(:hover, [data-selected="true"]) {
+  background-color: var(--ag-glass-bg-hi, var(--ag-glass-tint-hi, rgb(26 33 44 / .44))) !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ag-project-row][data-sidebar-section-id]:not([data-sidebar-row-folder-id]):not([data-sidebar-section-id="main-section-header"]):not([data-sidebar-section-id="section-coordinator"]):not([data-sidebar-section-id="pinned"]):not([data-sidebar-section-id="standalone"]):not([data-sidebar-section-id="all"]):not([data-sidebar-section-id^="convgroup:"]):not([data-sidebar-section-id^="status-"]):not([data-sidebar-section-id^="inbox-"]):not([data-sidebar-section-id^="location-"]) [data-testid="conversation-row-sidebar"] :is(.text-secondary-foreground, .text-muted-foreground) {
+  color: rgb(var(--ag-fg, 242 245 248) / .9) !important;
+}
+
+html[data-ag-appearance="dark"][data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card],
+html[data-ag-appearance="dark"][data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="project-header"][data-project-card] .text-muted-foreground,
+html[data-ag-appearance="dark"][data-ag-style]:not([data-ag-style="native-baseline"]) [data-ag-project-row][data-sidebar-section-id]:not([data-sidebar-row-folder-id]):not([data-sidebar-section-id="main-section-header"]):not([data-sidebar-section-id="section-coordinator"]):not([data-sidebar-section-id="pinned"]):not([data-sidebar-section-id="standalone"]):not([data-sidebar-section-id="all"]):not([data-sidebar-section-id^="convgroup:"]):not([data-sidebar-section-id^="status-"]):not([data-sidebar-section-id^="inbox-"]):not([data-sidebar-section-id^="location-"]) [data-testid="conversation-row-sidebar"] :is(.text-secondary-foreground, .text-muted-foreground) {
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+
+/* === Native-tone glass for Projects and standalone Conversations headers ===
+   The two native headers share T4, but have stable virtual-item drop ids.
+   Projects: expanded is followed by real project headers; collapsed carries
+   data-sidebar-section-collapsed="true". Other section types never match. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) {
+  /* Keep the theme's native surface tone; no decorative project or
+     conversation hue. Opaque here for reduced-transparency fallback. */
+  /* 保留主题原来的表面色，不再给项目或会话标题单独加彩色；此处实色作降透明度回退。 */
+  --ag-section-header-bg: var(--ag-surface, var(--ag-ground, #11161d));
+  --ag-section-header-rim: rgb(var(--ag-fg, 242 245 248) / .14);
+  --ag-section-sheen: rgb(255 255 255 / .14);
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"] {
+  --ag-section-header-rim: rgb(var(--ag-fg, 29 29 31) / .12);
+  --ag-section-sheen: rgb(255 255 255 / .52);
+}
+
+/* The virtual item's outer wrapper paints native bg-sidebar before T4. Clear
+   both opaque ancestors inside the same semantic scopes; never touch layout.
+   Projects use the runtime-confirmed marker below, never a title or :has(). */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-sidebar-section-drop-id="standalone"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Paint only the lightweight semantic wrapper; let the native sticky/
+   translate/height inline styles and the virtualizer's geometry stand. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-sidebar-section-drop-id="standalone"] > [data-testid="section-header"] {
+  color: rgb(var(--ag-fg, 242 245 248)) !important;
+  background-color: var(--ag-section-header-bg) !important;
+  background-image: none !important;
+  border-radius: var(--ag-r-sm, 8px) !important;
+  box-shadow: inset 0 1px 0 var(--ag-section-sheen), inset 0 0 0 1px var(--ag-section-header-rim) !important;
+}
+
+/* T4 still carries native opaque bg-sidebar; clear the paint, not its layout. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-sidebar-section-drop-id="standalone"] > [data-testid="section-header"] > div {
+  color: inherit !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Native T4 dims the heading to 50%; use full theme ink on the glass. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-sidebar-section-drop-id="standalone"] > [data-testid="section-header"] h2 {
+  color: rgb(var(--ag-fg, 242 245 248)) !important;
+}
+
+html[data-ag-appearance="dark"][data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-sidebar-section-drop-id="standalone"] > [data-testid="section-header"] h2 {
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+
+/* The runtime confirms project mode from a mounted native project header.
+   It keeps this marker on the canonical title while project mode persists,
+   even after deep virtual scrolling unloads every project group header. */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-ag-project-section][data-sidebar-section-drop-id="main-section-header"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-ag-project-section][data-sidebar-section-drop-id="main-section-header"] > [data-testid="section-header"] {
+  color: rgb(var(--ag-fg, 242 245 248)) !important;
+  background-color: var(--ag-section-header-bg) !important;
+  background-image: none !important;
+  border-radius: var(--ag-r-sm, 8px) !important;
+  box-shadow: inset 0 1px 0 var(--ag-section-sheen), inset 0 0 0 1px var(--ag-section-header-rim) !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-ag-project-section][data-sidebar-section-drop-id="main-section-header"] > [data-testid="section-header"] > div {
+  color: inherit !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-ag-project-section][data-sidebar-section-drop-id="main-section-header"] > [data-testid="section-header"] h2 {
+  color: rgb(var(--ag-fg, 242 245 248)) !important;
+}
+
+html[data-ag-appearance="dark"][data-ag-style]:not([data-ag-style="native-baseline"]) div[data-index][data-ag-project-section][data-sidebar-section-drop-id="main-section-header"] > [data-testid="section-header"] h2 {
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+
+/* ---------- 10. Luminous Glass Side Panels (Left + Right) ---------- */
+/* Both side panels float above a moving wallpaper. Their native fills are dark
+   and heavy, so paint a lighter veil from the theme surface hue: bright scenes
+   can glow through while the strongest theme ink still clears 4.5:1 over even
+   a pure-white (dark) or pure-black (light) frame. The weight is independent
+   of the readability slider. Do not change geometry, blur, or the wallpaper. */
+/* 两侧面板浮在动态壁纸之上。沿用主题表面色相并减薄蒙版，壁纸的亮度能透出来；
+   主文字改用同主题最强墨色，在最亮或最暗的极端背景上仍有足够对比度。
+   此权重独立于可读性滑条，不改布局、模糊或壁纸。 */
+html[data-ag-style]:not([data-ag-style="native-baseline"]) {
+  --ag-pane-veil-a: 68%;
+  --ag-pane-veil-hi-a: 78%;
+  --ag-pane-veil-tint: var(--ag-surface, var(--ag-ground, #11161d));
+  --ag-pane-veil-bg: color-mix(in srgb, var(--ag-pane-veil-tint) var(--ag-pane-veil-a), transparent);
+}
+
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"] {
+  --ag-pane-veil-a: 64%;
+  --ag-pane-veil-hi-a: 72%;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) {
+    /* Same neutral veil as the panes, so both section bars blend in. */
+    /* 与两侧同用中性薄纱，让两个分区标题融入原来的侧栏色系。 */
+    --ag-section-header-bg: var(--ag-pane-veil-bg);
+  }
+
+  /* The right slot is the third native child in 2.41.3. With the panel closed it
+     remains there at zero width; a trailing overlay can never be painted. */
+  /* 2.41.3 的右侧槽位固定为第三个原生子项；收起时仍存在但宽为零，尾随浮层不会被误涂。 */
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="aux-pane-split"] > :nth-child(3) {
+    background-color: var(--ag-pane-veil-bg) !important;
+    background-image: none !important;
+  }
+
+  /* Match the existing left glass island without replacing its border, shadow,
+     spacing or backdrop blur. */
+  /* 复用左侧玻璃岛的边线、阴影、间距及原生模糊，仅把底色调得更通透。 */
+  /* Include the appearance attribute so this wins in glass mode as well as
+     solid mode over the earlier material-glass fill of equal weight. */
+  /* 带上外观属性使此规则在 glass 与 solid 下都能覆盖先前同权重的材质玻璃底色。 */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"]) .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) {
+    background: var(--ag-pane-veil-bg) !important;
+    /* Project headers and rows inherit the readable glass tokens. Rebind them
+       locally so those nested surfaces thin out with the left pane too. */
+    /* 项目标题与列表行继承可读性玻璃变量；在左栏局部重绑，让内部底色一起减薄。 */
+    --ag-glass-bg: var(--ag-pane-veil-bg);
+    --ag-glass-bg-hi: color-mix(in srgb, var(--ag-pane-veil-tint) var(--ag-pane-veil-hi-a), transparent);
+  }
+
+  /* The thinner veil needs primary ink for secondary labels too. Native
+     utilities do not consume the overridden host token, so target their
+     rendered classes and the search placeholder directly in both panels. */
+  /* 更薄的蒙版需要主墨色承担次级标签。原生工具类不读取宿主变量覆盖，
+     因此直接给两栏的次/弱化文字和搜索占位符提亮，避免透出的亮部淹没灰字。 */
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) :is([data-testid="aux-pane-split"] > :nth-child(3), .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"])) :is(.text-secondary-foreground, .text-muted-foreground) {
+    color: rgb(var(--ag-fg, 242 245 248)) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="aux-pane-split"] > :nth-child(3) :is(input, textarea)::placeholder {
+    color: rgb(var(--ag-fg, 242 245 248)) !important;
+    opacity: 1 !important;
+  }
 }

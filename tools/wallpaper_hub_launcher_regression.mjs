@@ -40,7 +40,10 @@ function setup(dist, enable, settings = {}, cliFlags = {}, isV2 = true) {
 
 function testInjection() {
     const manifests = pluginLoader.discoverPlugins(rootDir);
-    assert.equal(manifests.length, 8);
+    assert.deepEqual(manifests.map(item => item.id).sort(), [
+        'devtools', 'fx-rain', 'i18n-zh', 'readability-control', 'theme-acrylic', 'theme-obsidian-blue',
+        'theme-studio', 'wallpaper-engine', 'wallpaper-hub-launcher'
+    ]);
     const manifest = manifests.find(item => item.id === launcher);
     assert.equal(manifest.layerOrder, 28);
     assert.equal(manifest.defaultEnabled, false);

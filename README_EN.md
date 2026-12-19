@@ -133,7 +133,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ## Translations and known limits
 
-- **Chinese dictionaries** live in `dicts/` (Simplified) and `dicts_tw/` (Traditional) and must keep identical keys (`npm run test:dicts`). The easiest way to fix a missed string is to open this folder with an AI assistant and send a screenshot or the English text; then quit the client and reinstall.
+- **Chinese localization** uses a [single community renderer](plugins/i18n-zh/README.md) with its pinned Simplified dictionary or the Traditional data in `dicts_tw/`. The old Simplified dictionary is retained for comparison only. Run `npm run test:localization` after updates.
 - **Known limit**: the Chinese localization matches interface text, so an English phrase in a chat that exactly matches a UI label may be displayed in Chinese. What you send is unchanged. This does not apply with `--only-skin`.
 
 ---

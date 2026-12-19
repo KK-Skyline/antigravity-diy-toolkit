@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const child_process = require('child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 
 // IMPORTANT: Always call child_process.execFileSync(...) via the module object
 // rather than destructuring at top-level, so test shims (--require) can intercept
@@ -57,19 +58,38 @@ function checkIfAppIsRunning(installDir) {
     return false;
 }
 
-function closeAntigravityProcesses(installDir) {
+async function closeAntigravityProcesses(installDir) {
     console.log("[1] 检测到 Antigravity 客户端正在运行，正在关闭以解除文件锁...");
-    try {
-        if (process.platform === 'win32') {
-            child_process.execFileSync('taskkill', ['/f', '/im', 'Antigravity.exe', '/t'], { stdio: 'ignore', windowsHide: true });
-        } else if (process.platform === 'darwin') {
-            for (const pid of macClientPids(installDir)) process.kill(pid, 'SIGTERM');
+    if (process.platform === 'win32') {
+        const options = { stdio: 'ignore', windowsHide: true, timeout: 5000 };
+        try {
+            child_process.execFileSync('taskkill', ['/im', 'Antigravity.exe'], options);
+        } catch (error) {
+            if (!checkIfAppIsRunning(installDir)) return;
+            console.warn('[Antigravity] Graceful client close request failed:', error.code || error.status || error.name);
         }
-    } catch (e) {
-        // ignore
+        // Allow the renderer and native preview to release resources before using the existing forced close.
+        // 先给渲染进程与原版预览留出资源释放时间，再按原路径强制关闭。
+        const deadline = performance.now() + 10_000;
+        while (performance.now() < deadline) {
+            if (!checkIfAppIsRunning(installDir)) return;
+            await delay(350);
+        }
+        if (!checkIfAppIsRunning(installDir)) return;
+        console.warn('[Antigravity] Graceful client close timed out. Forcing the existing client tree to exit.');
+        try {
+            child_process.execFileSync('taskkill', ['/f', '/im', 'Antigravity.exe', '/t'], options);
+        } catch (error) {
+            if (checkIfAppIsRunning(installDir)) throw error;
+        }
+    } else if (process.platform === 'darwin') {
+        try {
+            for (const pid of macClientPids(installDir)) process.kill(pid, 'SIGTERM');
+        } catch (error) {
+            console.warn('[Antigravity] macOS client close request failed:', error.code || error.name);
+        }
     }
-    const start = Date.now();
-    while (Date.now() - start < 1500) {}
+    await delay(1500);
 }
 
 function detectInstallationDir(manualDir) {

@@ -51,12 +51,38 @@ module.exports = {
         }
         return null;
     }
-    function setAccent(c) {
+    const wallpaperProperties = new Map();
+    function setWallpaperProperty(root, key, value) {
+        const current = root.style.getPropertyValue(key);
+        const priority = root.style.getPropertyPriority(key);
+        const saved = wallpaperProperties.get(key);
+        if (!saved || saved.root !== root || current !== saved.applied || priority) {
+            wallpaperProperties.set(key, { root, current, priority });
+        }
+        root.style.setProperty(key, value);
+        wallpaperProperties.get(key).applied = root.style.getPropertyValue(key);
+    }
+    function clearWallpaperProperties() {
+        for (const [key, { root, current, priority, applied }] of wallpaperProperties) {
+            if (root.style.getPropertyValue(key) !== applied || root.style.getPropertyPriority(key)) continue;
+            if (current) root.style.setProperty(key, current, priority);
+            else root.style.removeProperty(key);
+        }
+        wallpaperProperties.clear();
+    }
+    function setAccent(c, manual = false) {
         const root = document.documentElement;
         if (!root || !c) return;
-        root.style.setProperty('--ag-accent', c.join(' '));
-        root.style.setProperty('--ag-tint-h', String(Math.round(rgb2hsl(c[0], c[1], c[2])[0])));
-        root.style.setProperty('--ag-accent-ink', luminance(c) > 0.35 ? '6 14 16' : '255 255 255');
+        for (const [key, value] of [
+            ['--ag-accent', c.join(' ')],
+            ['--ag-tint-h', String(Math.round(rgb2hsl(c[0], c[1], c[2])[0]))],
+            ['--ag-accent-ink', luminance(c) > 0.35 ? '6 14 16' : '255 255 255']
+        ]) {
+            if (manual) {
+                wallpaperProperties.delete(key);
+                root.style.setProperty(key, value);
+            } else setWallpaperProperty(root, key, value);
+        }
     }
 
     let adaptBase = null, lumEma = null, accentBins = null, accentSamples = 0;
@@ -70,9 +96,9 @@ module.exports = {
         }
         lumEma = lumEma === null ? lum : lumEma * 0.7 + lum * 0.3;
         const t = Math.min(1, Math.max(0, (lumEma - 0.30) / 0.40));
-        root.style.setProperty('--ag-glass-a', (adaptBase.glass + Math.max(0, 0.72 - adaptBase.glass) * t).toFixed(3));
-        root.style.setProperty('--ag-wp-bright', (adaptBase.bright - Math.max(0, adaptBase.bright - 0.6) * t).toFixed(3));
-        root.style.setProperty('--ag-scrim', (adaptBase.scrim + Math.max(0, 0.62 - adaptBase.scrim) * t).toFixed(3));
+        setWallpaperProperty(root, '--ag-glass-a', (adaptBase.glass + Math.max(0, 0.72 - adaptBase.glass) * t).toFixed(3));
+        setWallpaperProperty(root, '--ag-wp-bright', (adaptBase.bright - Math.max(0, adaptBase.bright - 0.6) * t).toFixed(3));
+        setWallpaperProperty(root, '--ag-scrim', (adaptBase.scrim + Math.max(0, 0.62 - adaptBase.scrim) * t).toFixed(3));
     }
 
     bus.on('wallpaper:frame', (frame) => {
@@ -80,8 +106,13 @@ module.exports = {
         if (frame.reset) {
             accentBins = null; accentSamples = 0; lumEma = null;
         }
+        if (frame.clear) {
+            clearWallpaperProperties();
+            adaptBase = null;
+            return;
+        }
         const manual = parseHexAccent(frame.manualAccent);
-        if (manual) setAccent(manual);
+        if (manual) setAccent(manual, true);
         if (typeof frame.lum === 'number') setAdaptive(frame.lum);
         if (frame.bins && !manual) {
             if (frame.isVideoSample) {

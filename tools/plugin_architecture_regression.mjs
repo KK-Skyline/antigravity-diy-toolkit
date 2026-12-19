@@ -54,7 +54,7 @@ function runTests() {
         const payload = injector.buildPreloadPayload(resolved.active, baseCtx);
         assert.ok(payload.includes(injector.SIGNATURE_START), 'SIGNATURE_START must always be present');
         assert.ok(payload.includes(injector.SIGNATURE_END), 'SIGNATURE_END must always be present');
-        assert.ok(!payload.includes('CODE_ISOLATION_SELECTOR'), 'i18n runtime must not be injected when i18n-zh is disabled');
+        assert.ok(!payload.match(/CODE_ISOLATION_SELECTOR|__agyDomTranslatorInitialized/), 'i18n runtime must not be injected when i18n-zh is disabled');
         assert.ok(payload.includes('antigravity-dark-blue-theme'), 'dark blue theme style must be present');
     }
 

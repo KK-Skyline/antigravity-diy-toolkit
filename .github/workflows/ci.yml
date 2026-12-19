@@ -56,6 +56,9 @@ jobs:
       - name: Run desktop wallpaper privacy regression
         run: npm run test:desktop-wallpaper-privacy
 
+      - name: Run first wallpaper application and original session regressions
+        run: node --test tools/first_apply_regression.mjs tools/original_wallpaper_session_regression.mjs
+
       - name: Run plugin architecture regression
         run: node tools/plugin_architecture_regression.mjs
 

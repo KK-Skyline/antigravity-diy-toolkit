@@ -156,6 +156,12 @@ export const GUARD_ROUTES = [
         ]
     },
     {
+        id: 'readability-control',
+        test: (file) => file.startsWith('plugins/readability-control/') ||
+            file === 'tools/readability_control_regression.mjs',
+        commands: [{ label: 'npm run test:readability', kind: 'npm', script: 'test:readability' }]
+    },
+    {
         id: 'core-runtime',
         test: (file) => file === 'localization_engine.js' ||
             file.startsWith('core/') ||

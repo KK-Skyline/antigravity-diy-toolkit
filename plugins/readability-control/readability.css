@@ -1,0 +1,40 @@
+/*
+ * Readability control: change only the alpha of existing surfaces and scrim.
+ * Blur, saturation, wallpaper brightness and wallpaper layers stay untouched.
+ */
+html[data-ag-readability="on"] {
+  --ag-read-surface-a: .78;
+  --ag-read-surface-pct: 78%;
+  --ag-read-scrim-a: .80;
+  --ag-read-scrim-pct: 80%;
+  --ag-read-panel-a: .93;
+
+  /* Keep theme-studio's computed glass surfaces opaque enough to carry text. */
+  --ag-glass-a: var(--ag-read-surface-a) !important;
+  /* Use the themes' own surface hue; replace only its alpha, not the tint. */
+  /* 保留各主题自身的表面色相，只替换透明度；抬升色仍取主题的高亮表面。 */
+  --ag-glass-bg: color-mix(in srgb, var(--ag-surface, var(--ag-ground, #11161d)) var(--ag-read-surface-pct), transparent) !important;
+  --ag-glass-bg-hi: color-mix(in srgb, var(--ag-surface-hi, var(--ag-surface, var(--ag-ground, #171e28))) var(--ag-read-surface-pct), transparent) !important;
+
+  /* wallpaper-engine and theme-acrylic both consume this numeric token. */
+  --ag-scrim: var(--ag-read-scrim-a) !important;
+  transition-duration: 0s !important;
+}
+
+/* Some light themes tint their raised surface darker than the white base. */
+/* 部分亮色主题的抬升色比基础白更暗，玻璃高亮仍取基础白以保留原色相。 */
+html[data-ag-readability="on"][data-ag-style="aurora-pulse"][data-ag-appearance="light"],
+html[data-ag-readability="on"][data-ag-style="monolith-oled"][data-ag-appearance="light"] {
+  --ag-glass-bg-hi: color-mix(in srgb, var(--ag-surface, var(--ag-ground, #fff)) var(--ag-read-surface-pct), transparent) !important;
+}
+
+/* Text-bearing controls keep a readable surface even on bright moving frames. */
+html[data-ag-readability="on"] :is(.monaco-editor, .cm-editor, .xterm) {
+  background-color: color-mix(in srgb, var(--ag-surface, var(--ag-ground, #11161d)) var(--ag-read-surface-pct), transparent) !important;
+}
+
+/* theme-studio hard-codes the light reading veil; route it through the same control. */
+html[data-ag-readability="on"][data-ag-style][data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"] {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) 84%, transparent)
+              center / min(1040px, 100%) 100% no-repeat !important;
+}

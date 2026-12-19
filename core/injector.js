@@ -118,6 +118,9 @@ ${r.code}
                     try { fn(state[evt]); } catch (e) {}
                 }
             },
+            off(evt, fn) {
+                if (listeners[evt]) listeners[evt] = listeners[evt].filter(listener => listener !== fn);
+            },
             emit(evt, data) {
                 state[evt] = data;
                 for (const fn of (listeners[evt] || [])) {

@@ -344,7 +344,7 @@ function runSandboxMode(inputAsar, sandboxRoot, modeConfig) {
             result.assertions.menuUntouched = (menuBefore === null && menuAfter === null) || (menuBefore && menuAfter && menuBefore.equals(menuAfter));
             result.assertions.trayUntouched = (trayBefore === null && trayAfter === null) || (trayBefore && trayAfter && trayBefore.equals(trayAfter));
             result.assertions.updaterUntouched = (updaterBefore === null && updaterAfter === null) || (updaterBefore && updaterAfter && updaterBefore.equals(updaterAfter));
-            result.assertions.noI18nInPreload = !outPreloadText.includes('CODE_ISOLATION_SELECTOR');
+            result.assertions.noI18nInPreload = !outPreloadText.match(/CODE_ISOLATION_SELECTOR|__agyDomTranslatorInitialized/);
             result.assertions.noLauncherInPreload = !outPreloadText.includes('ag-hub-launcher-btn');
         }
 

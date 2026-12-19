@@ -143,7 +143,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ## 詞典維護與已知限制
 
-- **補充或修正翻譯**：介面詞典位於 `dicts/`（簡體）與 `dicts_tw/`（繁體），兩邊必須 100% 鍵對齊（以 `npm run test:dicts` 檢查）。最省事的做法是用 AI 助手開啟本專案資料夾，傳送漏譯畫面的截圖或原文，例如「把這張截圖裡沒有中文化的選項補進簡體與繁體詞典」；改好後結束用戶端，重新執行安裝指令即可生效。
+- **介面翻譯**統一使用[社群引擎](plugins/i18n-zh/README.md)。簡體使用固定的社群詞典，繁體使用 `dicts_tw/`。舊簡體詞典只供比對。更新後執行 `npm run test:localization`。
 - **手動編輯**：在對應的 JSON 中加入 `"Original English Text": "繁體中文翻譯"`；`common.json` 放通用詞彙，`page_settings.json` 放設定面板，`menu_nav.json` 放選單。
 - **已知限制**：中文化引擎依介面文字比對。聊天中與介面完全相同的英文片語，可能被顯示為中文；送出的內容以原文為準。
 

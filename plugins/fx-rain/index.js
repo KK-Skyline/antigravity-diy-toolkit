@@ -81,8 +81,8 @@ module.exports = {
         rainCanvas.id = 'ag-rain-canvas';
         rainCanvas.setAttribute('aria-hidden', 'true');
         rainCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;';
-        const video = document.getElementById('ag-wallpaper-video');
-        document.body.insertBefore(rainCanvas, video ? video.nextSibling : document.body.firstChild);
+        const media = document.getElementById('ag-wallpaper-video') || document.getElementById('ag-wallpaper-image');
+        document.body.insertBefore(rainCanvas, media ? media.nextSibling : document.body.firstChild);
         window.addEventListener('resize', resizeRain);
         resizeRain();
         rainRaf = requestAnimationFrame(drawRain);

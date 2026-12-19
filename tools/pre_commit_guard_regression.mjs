@@ -112,6 +112,10 @@ assert.deepEqual(guard.planCommands(['plugins/wallpaper-hub-launcher/plugin.json
 assert.deepEqual(guard.planCommands(['plugins/theme-studio/plugin.json']).map((command) => command.label),
     ['theme studio regression', 'npm run test:plugin']);
 assert.deepEqual(guard.planCommands(['plugins/fx-rain/index.js']).map((command) => command.label), []);
+assert.deepEqual(guard.planCommands(['plugins/readability-control/readability.css']).map((command) => command.label),
+    ['npm run test:readability']);
+assert.deepEqual(guard.planCommands(['plugins/readability-control/plugin.json']).map((command) => command.label),
+    ['npm run test:readability', 'npm run test:plugin']);
 ok('path to gate routing');
 
 // ---- end-to-end against a real index -----------------------------------------------------------

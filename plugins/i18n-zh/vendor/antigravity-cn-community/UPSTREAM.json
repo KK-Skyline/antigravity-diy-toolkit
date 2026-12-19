@@ -1,0 +1,21 @@
+{
+    "repository":  "https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization",
+    "commit":  "79269b19345345a77b1c1cff1e995f2ead39cf5d",
+    "release":  "v2.42.0",
+    "license":  "MIT",
+    "files":  [
+                  "src/build-injection.js",
+                  "src/dom-translator.js",
+                  "src/dictionary.js",
+                  "LICENSE"
+              ],
+    "scope":  "Renderer DOM translator and dictionary only; consumed through the toolkit i18n-zh preload plugin. Upstream installer, ASAR replacement and main-process patches are not invoked.",
+    "sha256":  {
+                   "LICENSE":  "E4FC6EFFEC01F02F85F758EE2ADB89E6A34E660E09D83A30F76371E76B788C39",
+                   "src/build-injection.js":  "1300ABF1B3ABAE01EA7CF4F569DF1B2B31A3E365672E4B6F93EA0FAB52BA8FCB",
+                   "src/dom-translator.js":  "345C140114F56ED03AC7A705BCFAB6961DB4D2783E7488B57ED17CEB057985DF",
+                   "src/dictionary.js":  "3E7AE0836B5ABF1F21ABFD24E8316D256375FA021847205E6C5B5B296329C2ED",
+                   "dom-translator.upstream.js":  "A1C1ECEA6A67F30C6D20F4C9B5EFCC1F7BF7CEAACC695CBEB56292C3366F1F24"
+               },
+    "localPatch":  "dom-translator.js: honor explicit translate=no and .notranslate opt-outs before traversal, direct text/attribute translation and shadow-root observation, including later mutations; protect data-testid user-input-step and planner-response-text content. Protect workbench commands, browser surfaces, conversation titles, editors and icon labels at the same ancestor boundary. Other upstream engine and dictionary behavior is unchanged."
+}
