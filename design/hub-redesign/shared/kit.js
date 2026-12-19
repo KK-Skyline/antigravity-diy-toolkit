@@ -64,8 +64,42 @@ function hubSession() {
   return SESSION_TOKEN.test(value || '') ? value : null;
 }
 
+// The launcher opens this page directly with a one-time launch ticket in the hash.
+// 启动入口把一次性票据放在地址的 hash 里直达本页；这里换成这个标签页自己的会话。
+// Super-resolution warm-up and the library fetch can start together, so they share one claim.
+// 超清预热与壁纸库拉取会同时启动，所以它们共用同一次票据兑换。
+let launchRedemption = null;
+function redeemLaunchTicket() {
+  if (launchRedemption) return launchRedemption;
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (!params.has('launch')) return Promise.resolve();
+  const ticket = params.get('launch') || '';
+  history.replaceState(null, '', location.pathname + location.search);
+  const claim = claimLaunchTicket(ticket);
+  launchRedemption = claim;
+  return claim;
+}
+
+async function claimLaunchTicket(ticket) {
+  if (!SESSION_TOKEN.test(ticket)) throw new HubError('壁纸入口的启动票据无效：请从客户端重新点击「壁纸」。', 'HUB_SESSION_REQUIRED');
+  let res;
+  try {
+    res = await fetch('/_hub/session', { method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
+      cache: 'no-store', headers: { Authorization: 'Bearer ' + ticket } });
+  } catch {
+    throw new HubError('壁纸入口会话换取失败：请从客户端重新点击「壁纸」。', 'HUB_SESSION_REQUIRED');
+  }
+  if (!res.ok) throw new HubError('壁纸入口会话换取失败（HTTP ' + res.status + '）：请从客户端重新点击「壁纸」。', 'HUB_SESSION_REQUIRED');
+  let session = null;
+  try { ({ session } = await res.json()); } catch { /* invalid JSON is reported below */ }
+  if (!SESSION_TOKEN.test(session || '')) throw new HubError('壁纸入口没有返回可用会话：请从客户端重新点击「壁纸」。', 'HUB_SESSION_REQUIRED');
+  try { sessionStorage.setItem(SESSION_KEY, session); } catch { /* reported below */ }
+  if (hubSession() !== session) throw new HubError('浏览器禁用了标签页存储，无法保持壁纸库会话：请从客户端重新点击「壁纸」。', 'HUB_SESSION_REQUIRED');
+}
+
 export async function hubFetch(route, options = {}) {
   if (!REAL_HUB) return fetch(route, options);
+  await redeemLaunchTicket();
   const session = hubSession();
   if (!session) throw new HubError('还没有壁纸库会话：请先从启动入口打开壁纸库，再在同一标签页进入壁纸选关。', 'HUB_SESSION_REQUIRED');
   const res = await fetch(route, { ...options, cache: 'no-store',
@@ -75,6 +109,9 @@ export async function hubFetch(route, options = {}) {
 }
 
 export async function loadLibrary() {
+  // Delay ticket redemption until the renderer exists, so fallback can still use the original fragment.
+  // 等渲染器就绪再兑换票据，初始化失败时管理页仍能接手原始片段。
+  startPreviewWarmup();
   const res = await hubFetch('/api/wallpapers?refresh=1');
   if (!res.ok) throw new Error('壁纸列表读取失败：HTTP ' + res.status);
   let library = await res.json();
@@ -215,7 +252,10 @@ if (REAL_HUB) setHdSource(async ({ previewId, previewRevision }) => {
 
 // Turning 超清 on asks the Hub to pre-sample the whole library; a card shows progress until every still is ready.
 // 打开「超清」时请 Hub 预采样整个壁纸库；全部就绪前用卡片显示进度。
-if (REAL_HUB) {
+let warmStarted = false;
+function startPreviewWarmup() {
+  if (!REAL_HUB || warmStarted) return;
+  warmStarted = true;
   const WARM_POLL_MS = 2000;
   const DISMISS_KEY = 'ag.preview.hd-warm-dismissed';
   let lastOn = null, timer = 0, card = null, rate = null, request = 0;

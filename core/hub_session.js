@@ -187,7 +187,9 @@ async function requestHubTicket(origin, key, deadline = Date.now() + 1000, scope
 
 function hubLaunchURL(origin, ticket) {
     if (!TOKEN.test(ticket) || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin)) throw new Error('Invalid Hub launch');
-    return origin + '/#launch=' + ticket;
+    // Open the stage page directly; it redeems the ticket for its own tab session instead of passing a dashboard.
+    // 直接打开选关页；由选关页自己把票据兑换成标签页会话，不再经过管理页。
+    return origin + '/candidates/b-select.html#launch=' + ticket;
 }
 
 function launchDirectory(runtimeDir, create = false) {

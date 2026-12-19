@@ -111,7 +111,7 @@ let allWallpapers = [];
         } catch {
           canSelect = false;
         }
-        if (canSelect) return location.replace('/candidates/b-select.html');
+        if (canSelect && location.pathname !== '/library') return location.replace('/candidates/b-select.html');
         await fetchWallpapers();
       } catch {
         if (load === sessionLoad) showLocked();

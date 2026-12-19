@@ -156,10 +156,11 @@ async function startHub(host) {
         server.once('message', file => { clearTimeout(timer); resolve(file); });
         server.once('exit', code => { clearTimeout(timer); reject(new Error('Fixture Hub exited before launch: ' + code)); });
     });
-    const launch = fs.readFileSync(launchFile, 'utf8').match(/location\.replace\("(http:\/\/127\.0\.0\.1:\d+\/#launch=[a-f0-9]{64})"\)/);
+    const launch = fs.readFileSync(launchFile, 'utf8').match(/location\.replace\("(http:\/\/127\.0\.0\.1:\d+\/candidates\/b-select\.html#launch=[a-f0-9]{64})"\)/);
     assert.ok(Boolean(launch), 'The official launch document must supply the session ticket');
     const url = new URL(launch[1]);
     assert.notEqual(url.port, '3210');
+    assert.equal(url.pathname, '/candidates/b-select.html', 'the launcher must open the stage page directly');
     return url;
 }
 
@@ -194,24 +195,24 @@ function applicationResult(status, data) {
     return 'HTTP ' + status + (typeof code === 'string' && /^[A-Z_]+$/.test(code) ? ' ' + code : '');
 }
 
-test('F00: a clean Hub serves the scripts and styles referenced by its page', async t => {
+test('F00: a clean Hub opens the stage page directly with its local scripts', async t => {
     const host = await fixture(t, { omitRuntimeDeps: true });
     const { origin } = await startHub(host);
-    const page = await fetch(origin, { signal: AbortSignal.timeout(5000) });
+    const root = await fetch(origin, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    assert.equal(root.status, 302);
+    assert.equal(root.headers.get('location'), '/candidates/b-select.html');
+    const page = await fetch(origin + '/candidates/b-select.html', { signal: AbortSignal.timeout(5000) });
     assert.equal(page.status, 200);
     const html = await page.text();
-    for (const [asset, attribute, mime] of [
-        ['hub.js', 'src', 'text/javascript'],
-        ['hub.css', 'href', 'text/css'],
-        ['hub_i18n.js', 'src', 'text/javascript'],
-        ['hub_i18n.css', 'href', 'text/css']
-    ]) {
-        assert.ok(html.includes(`${attribute}="/${asset}"`), asset + ' must be referenced by the page');
-        const response = await fetch(origin + '/' + asset, { signal: AbortSignal.timeout(5000) });
+    assert.match(html, /<title>壁纸选关<\/title>/);
+    assert.doesNotMatch(html, /壁纸管理|hub\.js/);
+    assert.ok(html.includes('src="stage-entry.js"'), 'stage-entry.js must be referenced by the page');
+    for (const asset of ['stage-entry.js', 'b-select.js', 'shared/kit.js', 'shared/superres.js', 'vendor/three/three.module.js']) {
+        const response = await fetch(origin + '/candidates/' + asset, { signal: AbortSignal.timeout(5000) });
         assert.equal(response.status, 200, asset);
-        assert.equal(response.headers.get('content-type')?.split(';')[0], mime, asset);
+        assert.equal(response.headers.get('content-type')?.split(';')[0], 'text/javascript', asset);
         const body = Buffer.from(await response.arrayBuffer());
-        assert.ok(body.equals(fs.readFileSync(path.join(repository, asset))), asset);
+        assert.ok(body.equals(fs.readFileSync(path.join(repository, 'design', 'hub-redesign', ...asset.split('/')))), asset);
     }
 });
 
@@ -895,34 +896,93 @@ test('F08: only stage select is served by the real Hub with local scripts', asyn
     installFixture(host, true);
     const url = await startHub(host);
     const get = route => fetch(url.origin + route, { signal: AbortSignal.timeout(10_000) });
-    const script = await (await get('/hub.js')).text();
-    const start = script.indexOf('async function loadSession()');
-    const end = script.indexOf('async function authenticatedFetch', start);
-    assert.ok(start >= 0 && end > start);
-    for (const [storage, graphics] of [[true, true], [true, false], [false, true]]) {
+    const kitText = await (await get('/candidates/shared/kit.js')).text();
+    const kitStart = kitText.indexOf("const SESSION_KEY = 'wallpaper-hub-session'");
+    const kitEnd = kitText.indexOf('export async function loadLibrary', kitStart);
+    assert.ok(kitStart >= 0 && kitEnd > kitStart);
+    const kitSource = kitText.slice(kitStart, kitEnd).replace(/\bexport /g, '');
+    const openStage = async ({ hash = '#launch=' + 'b'.repeat(64), stored = null } = {}) => {
         const actions = [];
         const session = 'a'.repeat(64);
-        const load = runInNewContext('(' + script.slice(start, end).trim() + ')', {
-            URLSearchParams, location: { hash: '#launch=' + 'b'.repeat(64), pathname: '/', search: '',
-                replace: target => actions.push(target) },
-            history: { replaceState() {} }, showLocked() {}, tokenPattern: /^[0-9a-f]{64}$/, sessionLoad: 0,
-            fetch: async () => ({ ok: true, json: async () => ({ session }) }),
-            saveSession: value => actions.push(value === session ? 'stored' : 'invalid'),
-            sessionStorageKey: 'test', sessionStorage: { getItem: () => storage ? session : null },
-            document: { createElement: () => ({ getContext: type => graphics && type === 'webgl2' }) },
-            fetchWallpapers: () => actions.push('manage')
-        });
-        await load();
-        assert.deepEqual(actions, ['stored', storage && graphics ? '/candidates/b-select.html' : 'manage']);
+        const context = {
+            URLSearchParams, REAL_HUB: true, console,
+            location: { hash, pathname: '/candidates/b-select.html', search: '' },
+            history: { replaceState: (_state, _title, value) => { actions.push(['replace', value]); context.location.hash = ''; } },
+            sessionStorage: {
+                getItem: () => stored,
+                setItem: (_key, value) => { stored = value; actions.push(['store', value === session]); }
+            },
+            fetch: async (route, options = {}) => {
+                actions.push(['fetch', route, options.method || 'GET', options.headers?.Authorization]);
+                return { ok: true, status: 200, json: async () => ({ session }) };
+            }
+        };
+        runInNewContext(kitSource + '\n;globalThis.kit = { hubSession, hubFetch };', context);
+        return { context, actions, session };
+    };
+    {
+        const { context, actions, session } = await openStage();
+        const response = await context.kit.hubFetch('/api/wallpapers?refresh=1');
+        assert.equal(response.status, 200);
+        assert.deepEqual(actions, [
+            ['replace', '/candidates/b-select.html'],
+            ['fetch', '/_hub/session', 'POST', 'Bearer ' + 'b'.repeat(64)],
+            ['store', true],
+            ['fetch', '/api/wallpapers?refresh=1', 'GET', 'Bearer ' + session]
+        ]);
+        assert.equal(context.location.hash, '');
+    }
+    {
+        // superRes warm-up fires while loadLibrary is still redeeming the ticket.
+        // 超清预热会在 loadLibrary 还在兑换票据时发出请求。
+        const { context, actions, session } = await openStage();
+        const library = context.kit.hubFetch('/api/wallpapers?refresh=1');
+        const warm = context.kit.hubFetch('/api/preview-hd/warm');
+        const responses = await Promise.all([library, warm]);
+        assert.deepEqual(responses.map(response => response.status), [200, 200]);
+        assert.deepEqual(actions, [
+            ['replace', '/candidates/b-select.html'],
+            ['fetch', '/_hub/session', 'POST', 'Bearer ' + 'b'.repeat(64)],
+            ['store', true],
+            ['fetch', '/api/wallpapers?refresh=1', 'GET', 'Bearer ' + session],
+            ['fetch', '/api/preview-hd/warm', 'GET', 'Bearer ' + session]
+        ]);
+    }
+    {
+        const { context, actions } = await openStage({ hash: '#launch=not-a-ticket' });
+        await assert.rejects(context.kit.hubFetch('/api/wallpapers?refresh=1'), error => error.code === 'HUB_SESSION_REQUIRED');
+        assert.deepEqual(actions, [['replace', '/candidates/b-select.html']]);
+    }
+    {
+        const { context, actions } = await openStage({ hash: '', stored: null });
+        await assert.rejects(context.kit.hubFetch('/api/wallpapers?refresh=1'),
+            error => error.code === 'HUB_SESSION_REQUIRED' && /还没有壁纸库会话/.test(error.message));
+        assert.deepEqual(actions, []);
+    }
+    {
+        const { context, actions, session } = await openStage({ hash: '', stored: 'a'.repeat(64) });
+        await context.kit.hubFetch('/api/wallpapers?refresh=1');
+        assert.deepEqual(actions, [['fetch', '/api/wallpapers?refresh=1', 'GET', 'Bearer ' + session]]);
     }
     const landing = await get('/candidates/');
     assert.equal(landing.status, 200);
     assert.equal(new URL(landing.url).pathname, '/candidates/b-select.html');
     assert.match(await landing.text(), /<title>壁纸选关<\/title>/);
+    {
+        const library = await get('/library');
+        assert.equal(library.status, 200);
+        assert.equal(library.headers.get('cache-control'), 'no-store');
+        assert.match(library.headers.get('content-security-policy'), /script-src 'self'/);
+        const libraryHtml = await library.text();
+        assert.match(libraryHtml, /<title[^>]*>壁纸选择库/);
+        assert.match(libraryHtml, /src="\/hub\.js"/);
+        assert.match(libraryHtml, /href="\/hub\.css"/);
+        assert.match(libraryHtml, /href="\/candidates\/b-select\.html"/, 'the library page links back to stage select');
+    }
     for (const page of ['a-gallery', 'b2-type', 'c-projector', 'd-obsidian']) {
         for (const ext of ['.html', '.js']) assert.equal((await get('/candidates/' + page + ext)).status, 404);
     }
-    for (const file of ['b-select.js', 'shared/superres.js', 'vendor/three/three.module.js']) {
+    for (const file of ['stage-entry.js', 'b-select.js', 'shared/superres.js', 'vendor/three/three.module.js']) {
         assert.equal((await get('/candidates/' + file)).status, 200, file);
     }
     {
@@ -938,7 +998,67 @@ test('F08: only stage select is served by the real Hub with local scripts', asyn
         assert.equal(csp, "default-src 'self'; script-src 'self' 'sha256-" + hash + "'; style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     }
+    const entry = await (await get('/candidates/stage-entry.js')).text();
+    assert.ok(entry.includes("import('./b-select.js')"));
+    const library = await (await get('/hub.js')).text();
+    const calls = [];
+    for (const mode of ['normal', 'webgl', 'storage']) {
+        const redirects = [];
+        const hash = '#launch=' + 'b'.repeat(64);
+        const location = { pathname: '/candidates/b-select.html', hash, replace: url => redirects.push(url) };
+        const storage = new Map();
+        const sessionStorage = {
+            getItem: key => storage.get(key),
+            setItem(key, value) {
+                if (mode === 'storage') throw new Error('Storage disabled');
+                storage.set(key, value);
+            },
+            removeItem: key => storage.delete(key)
+        };
+        let loads = 0;
+        const launch = runInNewContext(entry.slice(0, entry.indexOf('openStage(() =>')) + 'openStage', {
+            location, sessionStorage, crypto: { randomUUID: () => 'probe' }, console
+        });
+        await launch(async () => {
+            loads++;
+            if (mode === 'webgl') {
+                const warm = kitText.slice(kitText.indexOf('let warmStarted'), kitText.indexOf('// Pages call this'));
+                const renderer = kitText.slice(kitText.indexOf('export function createStage'), kitText.indexOf('  stageRenderer = renderer;'));
+                assert.match(warm, /syncWarm\(true\)/);
+                assert.match(renderer, /new THREE\.WebGLRenderer/);
+                const context = { REAL_HUB: true, superRes: { on: true, subscribe() {} },
+                    hubFetch: () => calls.push('warm'), THREE: { WebGLRenderer: class {
+                        constructor() { calls.push('renderer'); throw new Error('WebGL unavailable'); }
+                    } } };
+                runInNewContext(warm + renderer.replace('export ', '') + '}\ncreateStage()', context);
+            }
+        });
+        if (mode === 'webgl') assert.deepEqual(calls, ['renderer']);
+        assert.equal(loads, mode === 'storage' ? 0 : 1);
+        assert.equal(storage.size, 0);
+        if (mode === 'normal') {
+            assert.deepEqual(redirects, []);
+            continue;
+        }
+        assert.deepEqual(redirects, ['/library' + hash]);
+        location.pathname = '/library';
+        let claims = 0, catalogues = 0;
+        const source = library.slice(library.indexOf('async function loadSession()'),
+            library.indexOf('async function authenticatedFetch('));
+        await runInNewContext(source + 'loadSession()', {
+            location, sessionStorage, URLSearchParams, sessionLoad: 0, sessionStorageKey: 'session',
+            history: { replaceState: () => { location.hash = ''; } }, showLocked() {},
+            tokenPattern: /^[0-9a-f]{64}$/, document: { createElement: () => ({ getContext: () => ({}) }) },
+            fetch: async () => { claims++; return { ok: true, json: async () => ({ session: 'a'.repeat(64) }) }; },
+            saveSession(value) { if (mode !== 'storage') storage.set('session', value); },
+            fetchWallpapers() { catalogues++; }
+        });
+        assert.deepEqual([claims, catalogues, location.hash, redirects.length], [1, 1, '', 1]);
+    }
     const stage = await (await get('/candidates/b-select.js')).text();
+    assert.match(stage, /进入壁纸库/, 'stage select keeps the library entry in its top-left HUD');
+    assert.match(stage, /location\.href = '\/library'/);
+    assert.match(stage, /if \(REAL_HUB\) \{[\s\S]{0,600}进入壁纸库/, 'the library pill belongs to the real Hub only');
     let onKey;
     let entered = 0;
     const first = stage.indexOf("addEventListener('keydown'");
@@ -953,18 +1073,24 @@ test('F08: only stage select is served by the real Hub with local scripts', asyn
         assert.equal(prevented, !link);
         assert.equal(entered, link ? 0 : 1);
     }
-    const kit = await get('/candidates/shared/kit.js');
-    assert.equal(kit.status, 200);
-    assert.match(kit.headers.get('content-type'), /^text\/javascript/);
-    assert.match(await kit.text(), /export const REAL_HUB = location\.pathname\.startsWith\('\/candidates\/'\)/);
+    const kitResponse = await get('/candidates/shared/kit.js');
+    assert.equal(kitResponse.status, 200);
+    assert.match(kitResponse.headers.get('content-type'), /^text\/javascript/);
+    assert.match(kitText, /export const REAL_HUB = location\.pathname\.startsWith\('\/candidates\/'\)/);
     for (const blocked of ['/candidates/proto_server.mjs', '/candidates/hd_source.py', '/candidates/README.md',
         '/candidates/%2e%2e/wallpaper_config.json', '/candidates/../wallpaper_config.json', '/candidates/index.html',
         '/candidates/shared/../../wallpaper_hub_server.js', '/candidates/vendor/three/other.js']) {
         const response = await get(blocked);
         assert.ok([403, 404].includes(response.status), blocked + ' → ' + response.status);
     }
-    const root = await get('/');
-    assert.equal(root.headers.get('content-security-policy').includes("script-src 'self';"), true, 'the Hub page keeps its strict policy');
+    for (const route of ['/', '/index.html']) {
+        const root = await fetch(url.origin + route, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+        assert.equal(root.status, 302, route);
+        assert.equal(root.headers.get('location'), '/candidates/b-select.html', route);
+    }
+    const stageHtml = await (await get('/candidates/b-select.html')).text();
+    assert.doesNotMatch(stageHtml, /壁纸管理|href="\/"|hub\.js/,
+        'the stage HTML stays a canvas shell; the library entry is drawn in HUD code');
 });
 
 test('F05: promoting a presented video keeps its playing grant until the page reads the steady state', async t => {

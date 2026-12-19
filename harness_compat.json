@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "lastVerifiedVersion": "2.39.0",
-  "lastVerifiedDate": "2026-12-09",
+  "lastVerifiedVersion": "2.42.0",
+  "lastVerifiedDate": "2026-12-18",
   "changelogUrl": "https://antigravity.google/changelog",
   "hookAnchors": [
     { "id": "preload-exists", "file": "dist/preload.js", "plugin": "core", "required": true, "type": "exists" },
@@ -43,6 +43,12 @@
       "verifiedAt": "2026-12-09",
       "status": "adapted",
       "summary": "Adapted dist/tray.js formatRunningAgentsLabel(count) helper extraction in i18n-zh and i18n-tray-count compat anchor on 2.39.0"
+    },
+    {
+      "version": "2.42.0",
+      "verifiedAt": "2026-12-18",
+      "status": "compatible",
+      "summary": "Official 2.42.0 asar: 14/14 hook anchors pass, default-i18n / wallpaper-full / skin-only sandbox PASS; re-injected with --confirm-unverified-baseline and launch re-checked (Chinese UI, live wallpaper). No code change; full regression and --cdp runtime probe not run."
     }
   ]
 }

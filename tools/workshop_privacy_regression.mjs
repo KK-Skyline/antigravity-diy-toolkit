@@ -271,6 +271,9 @@ http.createServer = (...args) => {
 
     const source = fs.readFileSync(new URL('../wallpaper_hub_server.js', import.meta.url), 'utf8');
     assert.match(source, /const PORT = 3210;/);
+    const stageDir = path.join(root, 'design', 'hub-redesign');
+    fs.mkdirSync(stageDir, { recursive: true });
+    fs.copyFileSync(new URL('../design/hub-redesign/b-select.html', import.meta.url), path.join(stageDir, 'b-select.html'));
     const serverPath = path.join(root, 'wallpaper_hub_server.js');
     fs.writeFileSync(serverPath, source
         .replace('const PORT = 3210;', 'let PORT = 0;')

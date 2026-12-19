@@ -54,6 +54,12 @@ function prepareFixture() {
         fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
     }
     fs.cpSync(path.join(__dirname, 'core'), path.join(fixture, 'core'), { recursive: true });
+    for (const asset of ['b-select.html', 'stage-entry.js', 'b-select.js', 'shared/kit.js',
+        'shared/superres.js', 'vendor/three/three.module.js']) {
+        const file = path.join('design', 'hub-redesign', asset);
+        fs.mkdirSync(path.dirname(path.join(fixture, file)), { recursive: true });
+        fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
+    }
     // Use the real catalogue and resolver against only the temporary Steam library.
     // 真实目录和资源解析器只读取临时 Steam 库。
     fs.appendFileSync(path.join(fixture, 'core', 'wallpaper_paths.js'),
@@ -212,16 +218,24 @@ async function main() {
     assert.strictEqual(configResponse.headers['cache-control'], 'no-store');
     assert.doesNotMatch(configResponse.text, /privateMarker|FIXTURE_CONFIG_PRIVATE|caretColor|monitor/);
     const page = await request('/');
-    assert.strictEqual(page.status, 200);
+    assert.strictEqual(page.status, 302);
+    assert.strictEqual(page.headers.location, '/candidates/b-select.html');
     assert.match(page.headers['content-security-policy'], /script-src 'self'/);
     assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
     assert.strictEqual(page.headers['x-frame-options'], 'DENY');
-    assert.match(page.text, /src="\/hub\.js"/);
-    assert.match(page.text, /href="\/hub\.css"/);
-    assert.doesNotMatch(page.text, /id="chkAutoRestart"/);
-    assert.doesNotMatch(page.text, /cdn\.tailwindcss|<script>|\sonclick=|\soninput=|\sonerror=/);
+    const stage = await request('/candidates/b-select.html');
+    assert.strictEqual(stage.status, 200);
+    assert.match(stage.text, /<title>壁纸选关<\/title>/);
+    assert.doesNotMatch(stage.text, /壁纸管理|href="\/"/);
+    assert.doesNotMatch(stage.text, /cdn\.tailwindcss|<script>|\sonclick=|\soninput=|\sonerror=/);
     assert.strictEqual((await request('/hub.css')).status, 200);
     assert.strictEqual((await request('/hub.js')).status, 200);
+    const libraryPage = await request('/library');
+    assert.strictEqual(libraryPage.status, 200);
+    assert.match(libraryPage.text, /<title[^>]*>壁纸选择库/);
+    assert.match(libraryPage.headers['content-security-policy'], /frame-ancestors 'none'/);
+    assert.strictEqual(libraryPage.headers['x-frame-options'], 'DENY');
+    assert.strictEqual((await request('/library', { headers: { Host: 'evil.example' } })).status, 403);
 
     const list = await request('/api/wallpapers');
     assert.strictEqual(list.status, 200);
@@ -252,7 +266,7 @@ async function main() {
     assert.strictEqual(badHost.headers['x-frame-options'], 'DENY');
     assert.strictEqual((await request('/', { headers: { Origin: 'https://evil.example' } })).status, 403);
     assert.strictEqual((await request('/', { headers: { Origin: 'null' } })).status, 403);
-    assert.strictEqual((await request('/', { headers: { Host: 'localhost:' + fixturePort, Origin: 'http://localhost:' + fixturePort } })).status, 200);
+    assert.strictEqual((await request('/', { headers: { Host: 'localhost:' + fixturePort, Origin: 'http://localhost:' + fixturePort } })).status, 302);
     assert.strictEqual((await request('/api/apply', { method: 'POST',
         headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
         body: '{"workshopId":"123"}' })).status, 403);
@@ -361,7 +375,7 @@ async function main() {
     const conflictingExit = await waitForExit(competingServer);
     assert.strictEqual(conflictingExit, 1);
     assert.ok(competingServer.output.stderr.includes('端口 127.0.0.1:' + fixturePort + ' 已被占用'));
-    assert.strictEqual((await request('/')).status, 200);
+    assert.strictEqual((await request('/')).status, 302);
 
     browserEntrypoint = spawnHub(fixturePort, true);
     assert.strictEqual(await waitForExit(browserEntrypoint), 0, browserEntrypoint.output.stderr);

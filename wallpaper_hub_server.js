@@ -1038,10 +1038,17 @@ const server = http.createServer((req, res) => {
         return;
     }
 
-    // 6. 默认页面：主交互式 Web 控制台
-    if (pathname === '/' || pathname === '/index.html') {
+    // 6. 管理用壁纸库：选关页左上角的「进入壁纸库」从这里回来；默认入口仍然直达选关
+    if (pathname === '/library') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(renderDashboardHtml(installedUiLocale()));
+        return;
+    }
+
+    // 7. 默认入口直达选关页，旧管理页不再作为跳板出现
+    if (pathname === '/' || pathname === '/index.html') {
+        res.writeHead(302, { Location: '/candidates/' + STAGE_PAGE, 'Cache-Control': 'no-store' });
+        res.end();
         return;
     }
 
@@ -1267,7 +1274,7 @@ async function serveHdPreview(resourceId, revision, context) {
 // 候选前端在正式 Hub 上只加载本地脚本；唯一的内联脚本是导入映射，按哈希放行。
 const CANDIDATE_DIR = path.join(__dirname, 'design', 'hub-redesign');
 const STAGE_PAGE = 'b-select.html';
-const STAGE_SCRIPTS = new Set(['b-select.js', 'shared/kit.js', 'shared/superres.js', 'vendor/three/three.module.js']);
+const STAGE_SCRIPTS = new Set(['stage-entry.js', 'b-select.js', 'shared/kit.js', 'shared/superres.js', 'vendor/three/three.module.js']);
 const CANDIDATE_IMPORTS = JSON.stringify({ imports: { three: '/candidates/vendor/three/three.module.js' } });
 const CANDIDATE_IMPORT_MAP = /<script type="importmap">[\s\S]*?<\/script>/;
 const HUB_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

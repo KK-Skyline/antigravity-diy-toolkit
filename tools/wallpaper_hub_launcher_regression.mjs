@@ -538,7 +538,7 @@ async function testMainProcess() {
     };
     const isLaunchUrl = target => {
         const full = new URL(target);
-        return full.origin === hubOrigin && full.pathname === '/' &&
+        return full.origin === hubOrigin && full.pathname === '/candidates/b-select.html' &&
             full.search === '' && /^#launch=[a-f0-9]{64}$/.test(full.hash);
     };
     const isLaunchFile = target => {

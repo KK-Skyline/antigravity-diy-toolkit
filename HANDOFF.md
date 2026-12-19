@@ -1,6 +1,8 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> 本页记录主分支的架构和 **Antigravity 2.39.0** 的兼容验证（2026-12-09）。客户端实际安装版本和其他分支的试装结果需分别核对。2.40.0 上的原版 Scene/Web 试装记录仅适用于对应候选，不能据此提升主分支兼容声明。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+> 本页记录主分支的架构；最近一次兼容验证是 **Antigravity 2.42.0**（2026-12-18），此前为 2.39.0（2026-12-09）。客户端实际安装版本和其他分支的试装结果需分别核对。2.40.0 上的原版 Scene/Web 试装记录仅适用于对应候选，不能据此提升主分支兼容声明。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+
+> **2.42.0 更新核验（2026-12-18 晚）**　自动更新把 2.41.3 的注入覆盖成了官方原版。官方 2.42.0 `app.asar`（`BBF8E02C…961D05`）经只读审计为 `COMPATIBLE`（14/14 锚点、三模式沙箱 PASS，未开 CDP），未改代码；以 `--wallpaper --confirm-unverified-baseline` 重注入后实测中文界面与场景壁纸正常。重注入产物 `0B519CFC…75E17`（10,323,991 B）。完整记录与未验证边界见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)。
 
 > **2.41.3 交接（2026-12-18）**　Windows 实测归档摘要前缀为 27B40E9E。挂起期间保留原壁纸状态和冻结帧，修复快速反复最小化后的短暂空窗。原生预览在确认停止后对 EBUSY 做有界重试。界面包含薄纱侧栏、中性标题、子对话透明和社区渲染层汉化。复验时请分别检查[首次选源](docs/FIRST_APPLY.md)、[原生预览](docs/ORIGINAL_PREVIEW_TRUST.md)和恢复后的持续播放。该次验证不覆盖其他版本、多显示器或长期压力测试。
 

@@ -3,7 +3,7 @@
 import {
   THREE, TYPE_LABEL, FONT, loadLibrary, shuffle, matches, previewTexture, createStage, damp, reducedMotion,
   Panel, roundRect, fitText, drawSliders, Pointer, createHud, createCanvasSearch, createEditorPreview, wallpaperMaterial,
-  setWallpaper, setLook, defaultParams, applyWallpaper, createToast, NEUTRAL, keepProgram,
+  setWallpaper, setLook, defaultParams, applyWallpaper, createToast, NEUTRAL, keepProgram, REAL_HUB,
 } from './shared/kit.js';
 import { superRes, noteLargeView, prefetch } from './shared/superres.js';
 
@@ -423,10 +423,27 @@ function keycap(ctx, x, y, label) {
   return w;
 }
 
-const topPanel = new Panel(760, 64, {
+const topPanel = new Panel(860, 64, {
   draw(ctx, p) {
     ctx.textBaseline = 'middle';
     let x = 28;
+    // The original library exists only on the real Hub; prototype previews keep their original top-left layout.
+    // 只有正式 Hub 有最初的壁纸库路由，原型预览保持原来的左上角布局。
+    if (REAL_HUB) {
+      const label = '← 进入壁纸库';
+      ctx.font = '600 15px ' + F.ui;
+      const w = ctx.measureText(label).width;
+      roundRect(ctx, x, 12, w + 26, 40, 20);
+      ctx.fillStyle = p.hover?.key === 'library' ? 'rgba(255,255,255,0.18)' : 'rgba(12,12,15,0.55)';
+      ctx.fill();
+      ctx.strokeStyle = p.hover?.key === 'library' ? accentCss() : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = p.hover?.key === 'library' ? '#fff' : 'rgba(255,255,255,0.82)';
+      ctx.fillText(label, x + 13, 32);
+      p.region(x, 12, w + 26, 40, { key: 'library', onClick: () => { location.href = '/library'; } });
+      x += w + 26 + 20;
+    }
     x += keycap(ctx, x, 32, 'Q') + 18;
     ctx.font = '18px ' + F.num;
     for (const [k, name] of FILTERS) {
@@ -736,5 +753,5 @@ loadLibrary().then(lib => {
   all = lib.items; activeId = lib.activeId;
   for (const [k] of FILTERS) typeCount[k] = k === 'all' ? all.length : all.filter(w => w.type === k).length;
   rebuildPool(); buildCards(); topPanel.redraw(); hint.redraw();
-}).catch(e => toast.show(e.message + '。确认原型服务已启动。', 8000));
+}).catch(e => toast.show(e.message + (REAL_HUB ? '' : '。确认原型服务已启动。'), 8000));
 frame();

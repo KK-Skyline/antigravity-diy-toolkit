@@ -10,7 +10,7 @@
 
 ## What it does
 
-A visual toolkit for **Google Antigravity 2.0+** (tested through 2.36.0; UI rules extended to 2.37.0 / 2.38.0+). It patches `app.asar` incrementally to add a translucent acrylic skin, Wallpaper Engine backgrounds with a one-click Wallpaper Hub, an obsidian prompt composer, and optional Simplified or Traditional Chinese localization.
+A visual toolkit for **Google Antigravity 2.0+** ([2.42.0 startup and compatibility checks](docs/VERIFY-2.42.0.md)). It patches `app.asar` incrementally to add a translucent acrylic skin, Wallpaper Engine backgrounds with a one-click Wallpaper Hub, an obsidian prompt composer, and optional Simplified or Traditional Chinese localization.
 
 **You do not need the Chinese localization.** Install with `--only-skin` and Antigravity keeps its English interface while you get the wallpaper and skin.
 

@@ -10,14 +10,16 @@
 
 ## 这是什么
 
-给 **Google Antigravity 2.0+（已实测适配至 2.36.0，词库与动态规则已扩展覆盖至 2.37.0 / 2.38.0+ UI）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与顶栏一键选壁纸，支持只换肤不汉化。
+给 **Google Antigravity 2.0+（2.42.0 已核验启动与兼容性，验证范围见 [HANDOFF](HANDOFF.md)）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与侧栏一键选壁纸，支持只换肤不汉化。
 
+> **2.42.0 更新核验（2026-12-18 晚）**　自动更新覆盖注入后，官方 2.42.0 只读审计 `COMPATIBLE`（14/14 锚点、三模式沙箱 PASS）；以 `--confirm-unverified-baseline` 重注入并实机确认中文界面与场景壁纸恢复，产物 `0B519CFC…75E17`。未开 CDP、未重跑全量回归，新 UI 文案未逐条核；详见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)。
+>
 > **2.41.3 验证范围（2026-12-18）**　Windows 上已验证薄纱侧栏、子对话透明、社区汉化和快速反复最小化后的壁纸恢复。下文旧版本范围保留作历史参考。其他版本和平台仍需单独验证，详见 [开发交接](HANDOFF.md)。
 
 - **9 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）、现代界面引擎（`theme-studio`）与可读性遮罩控制（`readability-control`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
   - **Modern UI Studio（`theme-studio`）**：前端切换面板默认**隐藏**（`showSwitcher: false`），不向宿主挂载悬浮切换胶囊；底层样式、动效与配置方式详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
   - **可读性与遮罩（`readability-control`）**：壁纸换肤时自动启用，右下角 `◐` 或 `Alt+R` 打开独立悬浮窗。四个预设与「画布不透明度／壁纸蒙版强度／面板不透明度」即时生效并只保存在本机；只调整表面与遮罩，不改壁纸像素、亮度滤镜或模糊度。详见 [plugins/readability-control/README.md](plugins/readability-control/README.md)。
-- **顶栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端顶栏「窗口」右侧直接提供同高融合的「壁纸」胶囊按钮（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，兼容 2.36+ 无 `testid` 顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
+- **侧栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端顶栏「窗口」右侧直接提供同高融合的「壁纸」胶囊按钮（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，兼容 2.36+ 无 `testid` 顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
 - **两套皮肤与常驻输入舱视觉细节**：
   - **亚克力透明主题**：从当前壁纸自动提取主色，穿透 2.34+–2.37+ 的 Shell/Sheet 布局与内置浏览器三层视口（`data-has-browser-hole`），保留透明标题栏与悬浮岛侧栏层次；
   - **蓝黑深色主题**：低对比度深蓝黑配色，可单独使用或与壁纸叠加；
