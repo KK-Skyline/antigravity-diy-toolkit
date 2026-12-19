@@ -170,5 +170,6 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 ## 致谢与反馈
 
 - 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分词典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。两者均采用 MIT；本项目保留其版权和许可声明。
+- 社区汉化、壁纸选关与原生预览的来源见[项目来源与设计参考](docs/PROJECT_REFERENCES.md)和[原生构建说明](native-src/README.md)。
 - 本仓库不包含 Google Antigravity 或 Wallpaper Engine 的任何安装文件，相关商标归各自权利人所有。
 - Bug 或建议请在 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 反馈。
