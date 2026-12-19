@@ -1,6 +1,6 @@
 # Antigravity Localization and Skin Toolkit
 
-> License: the source code of this toolkit is available under the [MIT](LICENSE). Third-party content and assets do not receive any additional rights from this repository's license. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+> License: original source code and project documentation in this toolkit are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), for noncommercial use only. Commercial use is not permitted under this license and requires a separate grant. Third-party code, dictionaries and assets remain under their own licenses, including MIT; see [Third-party notices](THIRD_PARTY_NOTICES.md) for the full scope.
 >
 > Worth knowing before you start: this tool modifies Google Antigravity's `app.asar`. Google's general terms prohibit modifying its software, and a private repository does not change that. See the [Google Antigravity Additional Terms](https://antigravity.google/terms) and the [Google general terms](https://policies.google.com/terms) they reference.
 

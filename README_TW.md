@@ -1,6 +1,6 @@
 # Antigravity 漢化與換膚工具
 
-> 授權：本工具包的原始碼採 [MIT](LICENSE)；第三方內容與素材不因本倉庫的授權而取得額外權利。請參閱[第三方聲明](THIRD_PARTY_NOTICES.md)。
+> 授權：本工具包中的原創原始碼與專案文件採用 [PolyForm Noncommercial License 1.0.0](LICENSE)，僅限非商業用途；商業使用不在本授權範圍內，須另行取得授權。第三方程式碼、詞典與素材仍適用各自的原授權條款，包括 MIT；完整說明見[第三方聲明](THIRD_PARTY_NOTICES.md)。
 >
 > 使用界線：本工具會修改 Google Antigravity 的 `app.asar`。Google 通用條款禁止修改其軟體；私有倉庫不會改變這項條款。參見 [Google Antigravity 附加條款](https://antigravity.google/terms)及其引用的 [Google 通用條款](https://policies.google.com/terms)。
 
