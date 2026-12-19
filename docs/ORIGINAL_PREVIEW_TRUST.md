@@ -90,6 +90,6 @@
 | `core/wallpaper_original_native.js` | `signatureVerifier()`，把 `verifyFileAsync` 接给上层 |
 | `core/wallpaper_original_windows.js` | 引擎启动、吊销未查告警、StageLock |
 | `tools/original_runtime_inventory_regression.mjs` | 名单与 near-miss 的回归断言 |
-| `native-src/` | 原生源码与 `build.cmd`；本仓库只带构建好的 `core/wallpaper_original_capture.node`，源码在交接包 `native-src/`（15 个文件） |
+| [native-src/](../native-src/README.md) | Windows 原生预览模块的构建输入、脚本及摘要。预编译模块位于 `core/wallpaper_original_capture.node`。 |
 
-重建原生模块：在任意工作目录复制一份 `native-src/`，在 VS2022 BuildTools + Windows SDK 10.0.26100 + Node 头文件（默认 `%LOCALAPPDATA%\node-gyp\Cache\24.13.0`，可用 `W2_NODE_SDK` 覆盖）环境里执行 `build.cmd`，产物 `driver.node` 覆盖 `core/wallpaper_original_capture.node`。脚本用 `/Brepro` 构建，PE 头里没有时间戳，两次构建只应差 debug 目录里的 PDB GUID 与匿名命名空间名。仅改 JS 侧名单不需要重建。
+按[隔离构建与比对说明](../native-src/README.md)复编。第六版两次复编的机器码与仓库模块一致，完整文件存在已记录的差异。仅修改 JS 侧名单无需重建原生模块。

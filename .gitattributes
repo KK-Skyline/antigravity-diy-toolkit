@@ -3,3 +3,7 @@
 .githooks/* text eol=lf
 plugins/i18n-zh/vendor/antigravity-cn-community/src/*.js -text
 plugins/i18n-zh/vendor/antigravity-cn-community/LICENSE -text
+native-src/*.cpp -text whitespace=cr-at-eol
+native-src/*.h -text whitespace=cr-at-eol
+native-src/build.cmd -text
+native-src/SHA256SUMS text eol=lf
