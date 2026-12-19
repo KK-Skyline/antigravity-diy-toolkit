@@ -212,6 +212,14 @@ The nine plugin IDs are `i18n-zh` (Simplified/Traditional interface translation)
 
 ---
 
+## License and scope
+
+Original source code and project documentation in the current version of this toolkit are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), for noncommercial use only. The license makes the source available for personal study, research, and other noncommercial projects; commercial use is not granted under this license and requires separate authorization. Whether a particular use is commercial is determined by the [full license text](LICENSE).
+
+People who received an earlier release under the MIT License retain the rights granted to them at that time. Upstream projects, dictionaries, dependencies, and assets also remain under their own licenses; the project's change of license does not relicense them. See the [third-party notices](THIRD_PARTY_NOTICES.md) for the full explanation. The old MIT text and copyright notices are preserved in [LICENSES/MIT.txt](LICENSES/MIT.txt).
+
+---
+
 ## Credits and feedback
 
 - Derived from [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn), with some dictionary material from [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese). Interface translation now also uses the rendering engine and dictionaries from [antigravity-cn-community/Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization), pinned at `79269b1` for its v2.42.0. Its copyright and license notices are retained; [third-party notices](THIRD_PARTY_NOTICES.md) has the full sources, versions and hashes.

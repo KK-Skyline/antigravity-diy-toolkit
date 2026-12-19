@@ -214,6 +214,14 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ---
 
+## 许可与使用范围
+
+本项目当前版本中的原创源代码与项目文档采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，仅限非商业用途。它为个人学习、研究和其他非商业项目提供源代码；商业使用不在本许可的授权范围内，需要另行取得授权。是否属于商业使用，以[许可证全文](LICENSE)为准。
+
+此前按 MIT 许可发布的版本，其使用者仍享有当时获得的授权；上游项目、词典、依赖与素材也继续适用各自的原许可，不因本项目更换许可而改授。完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)，旧 MIT 许可全文与原版权声明保存在 [LICENSES/MIT.txt](LICENSES/MIT.txt)。
+
+---
+
 ## 致谢与反馈
 
 - 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分词典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。现在的界面翻译还使用了 [antigravity-cn-community/Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization) 的渲染引擎与词典（固定到 `79269b1`，对应其 v2.42.0），其版权与许可声明都保留着；完整的来源、版本和哈希见[第三方声明](THIRD_PARTY_NOTICES.md)。
