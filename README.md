@@ -1,8 +1,8 @@
-# Antigravity 汉化与换肤工具
+# Antigravity 前端美化——接近完美版
 
 > 许可：本工具包的源代码按 [MIT](LICENSE) 提供；第三方内容和素材不因本仓库的许可证而获得额外授权。参见 [第三方声明](THIRD_PARTY_NOTICES.md)。
 >
-> 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
+> 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
 
 **简体中文** | [繁體中文](README_TW.md) | [English](README_EN.md)
 
@@ -10,9 +10,17 @@
 
 ## 这是什么
 
-给 **Google Antigravity 2.0+（已实测适配至 2.36.0，词库与动态规则已扩展覆盖至 2.37.0 / 2.38.0+ UI）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与顶栏一键选壁纸，支持只换肤不汉化。
+这是一块足以耗尽作者token、金钱（虽然后期加入了dsh进行辅助开发，但是成本仍然高居不下）、精神（看着AI自己跑，常常要到夜里，我很担心它突然自己就停下了）的一款给Antigravity定制的壁纸插件，它可以把你wallpaper engine里面订阅过的壁纸全部同步过来，在Antigravity里面播放，同时为了让代码、文字的可读性更高，我做了底部蒙版和快捷的调整透明度的插件放在前台，用来快速调节。同时，壁纸选择库那边也做了不少候选，最终先放出来一个，原版的那个蓝色的太寡淡了。
 
-- **8 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）与现代界面引擎（`theme-studio`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
+## 作者的开发
+
+虽然是纯自然语言开发，但是我觉得最起码作为指挥AI进行vibe的人类，我也付出了劳动（叉腰）。
+技术细节全部都由Gemini 4 Neon进行整理，我看不懂，我是原始人，一般只负责复现qxc的“咆哮式编程”。不过很显然，在我烧光GPT Pro 200美元的百分之九十的额度后，我终于还是用上了Deepseek——没错，那个缓存命中很高而且慷慨大方的模型。但就是这样，我仍然充了七十块钱用来购买足够的token用于完成后续的开发。
+之前是本着随便开发一个，能用就行，但是抖音（陆抖）上面有大约十几个收藏吧，虽然没有收获任何一个星星（是的，唯一一个是我自己点的），但是最起码有人克隆到本地用过吧？（或许？）所以还是下定决心为爱发电把剩下的内容全部做完，应该还是有一些小瑕疵的，我个人的开发经验不太足，如果有问题，请直接在issue里面反馈。有能力的各位用户，顺手提交一个pr，我空了就马上看看，没问题就合入主目录就行.....（下跪）
+
+
+本次的
+ **8 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、顶栏壁纸选择库入口（`wallpaper-hub-launcher`）与现代界面引擎（`theme-studio`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
   - **Modern UI Studio（`theme-studio`）**：前端切换面板默认**隐藏**（`showSwitcher: false`），不向宿主挂载悬浮切换胶囊；底层样式、动效与配置方式详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
 - **顶栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端顶栏「窗口」右侧直接提供同高融合的「壁纸」胶囊按钮（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，兼容 2.36+ 无 `testid` 顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
 - **两套皮肤与常驻输入舱视觉细节**：
