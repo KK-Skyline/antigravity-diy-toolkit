@@ -10,24 +10,9 @@
 
 ## 这是什么
 
-给 **Google Antigravity 2.0+（2.42.0 已核验启动与兼容性，验证范围见 [HANDOFF](HANDOFF.md)）** 用的中文汉化、动态壁纸换肤与 AI 自愈工具。通过向 `app.asar` 增量注入脚本与样式，实现简繁汉化、双主题与深空黑曜输入舱换肤、Wallpaper Engine 动态背景与侧栏一键选壁纸，支持只换肤不汉化。
+这是一个给 Antigravity 做的汉化、壁纸和界面美化项目。它能把你在 Wallpaper Engine 里订阅、已经下载到本地的壁纸接进来播放。壁纸好看了，代码和文字也得看得清，于是我又做了底部蒙版和可读性小面板，界面透明度、蒙版强度都能随手调。壁纸选择库的界面也试过不少方案，最后先放出来一版——原来那个蓝色太寡淡了，我想让它更顺眼一点。
 
-> **2.42.0 更新核验（2026-12-18 晚）**　自动更新覆盖注入后，官方 2.42.0 只读审计 `COMPATIBLE`（14/14 锚点、三模式沙箱 PASS）；以 `--confirm-unverified-baseline` 重注入并实机确认中文界面与场景壁纸恢复，产物 `0B519CFC…75E17`。未开 CDP、未重跑全量回归，新 UI 文案未逐条核；详见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)。
->
-> **2.41.3 验证范围（2026-12-18）**　Windows 上已验证薄纱侧栏、子对话透明、社区汉化和快速反复最小化后的壁纸恢复。下文旧版本范围保留作历史参考。其他版本和平台仍需单独验证，详见 [开发交接](HANDOFF.md)。
-
-- **9 模块插件化结构**：简繁汉化（`i18n-zh`）、DevTools 解锁（`devtools`）、蓝黑深色主题（`theme-obsidian-blue`）、Wallpaper Engine 壁纸（`wallpaper-engine`）、亚克力透明层（`theme-acrylic`）、雨滴画布（`fx-rain`）、侧栏壁纸选择库入口（`wallpaper-hub-launcher`）、现代界面引擎（`theme-studio`）与可读性遮罩控制（`readability-control`）全部拆为 `plugins/*` 独立插件，可按需开关，支持 `--only-skin` / `--no-i18n` 纯换肤模式。
-  - **Modern UI Studio（`theme-studio`）**：前端切换面板默认**隐藏**（`showSwitcher: false`），不向宿主挂载悬浮切换胶囊；底层样式、动效与配置方式详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
-  - **可读性与遮罩（`readability-control`）**：壁纸换肤时自动启用，右下角 `◐` 或 `Alt+R` 打开独立悬浮窗。四个预设与「画布不透明度／壁纸蒙版强度／面板不透明度」即时生效并只保存在本机；只调整表面与遮罩，不改壁纸像素、亮度滤镜或模糊度。详见 [plugins/readability-control/README.md](plugins/readability-control/README.md)。
-- **侧栏一键选壁纸与 Wallpaper Hub**：自动读取本地 Steam 创意工坊订阅壁纸（支持视频壁纸直放、场景壁纸提取高清图与雨滴粒子）；在客户端左侧栏提供「壁纸」入口（兼顾「文件」菜单与 `Ctrl+Alt+W` / `Cmd+Alt+W` 快捷键，无侧栏的旧布局回退至顶栏），按需后台拉起并打开 `http://127.0.0.1:3210` 浏览、搜索并微调透明度、模糊、亮度、对比度与饱和度，跨客户端重启或升级后后台服务仍可保持运行。
-- **两套皮肤与常驻输入舱视觉细节**：
-  - **亚克力透明主题**：从当前壁纸自动提取主色，穿透 2.34+–2.37+ 的 Shell/Sheet 布局与内置浏览器三层视口（`data-has-browser-hole`），保留透明标题栏与悬浮岛侧栏层次；
-  - **蓝黑深色主题**：低对比度深蓝黑配色，可单独使用或与壁纸叠加；
-  - **输入舱常驻光学边框、冬季动画与语音按钮图标保护**：`Prompt Composer` 保持常驻 8 秒光学巡航边框（AI 运行态纯正色相且零白色波纹泛白），输入舱上方常驻挂载 Antigravity 冬季风格雪景动画（自动尊重 `prefers-reduced-motion: reduce` 并在页面隐藏时暂停、`pointer-events: none`），同时排除并完整保留 `Start voice mode` 按钮的官方背景填充与黑色图标。
-- **简繁中文汉化（8,000+ 键对齐词条）**：覆盖主界面（含设置、智能体/Swarm、语音模式、内置浏览器数据与 Cookie/Chrome 导入、MCP 与官方插件市场、知识库、自动化、环境变量与网络密钥、上下文与额度提示、远程/WSL、扩展市场与底部终端）、顶部菜单、系统托盘（含动态 WSL 项）与更新弹窗；自动跳过代码块、编辑器、图标字体、对话正文与内置浏览器区域。
-- **8× 极速内存增量写入与基线备份**：单遍扫描 + 内存直写 `dist/` 变更（单次写入约 2 秒）。壁纸由受信任的客户端窗口在运行时加载。安装前保留带 SHA-256 校验的外置版本化基线备份，可随时恢复到已保存基线。
-  > 说明：基线 pointer 中的元数据摘要可用于发现文件不一致，但不能证明官方签名，也不能抵抗可同时改写本地文件的攻击者。
-- **更新后 AI 自助检查与自愈**：内置只读更新检测（`npm run check:update`）、14 锚点 + 三模式沙箱兼容审计（`npm run audit:harness`）与根目录 [AGENTS.md](AGENTS.md)，客户端升级覆盖 `app.asar` 后可直接让 AI 核验兼容性并一键恢复或自动修补钩子。
+说起来，它也是个能把作者的 token、钱包和精神一起耗干的家伙：虽然后期请了 DSH 来搭把手，成本依然居高不下；常常是 AI 自己跑着，我守到深夜，还总担心它突然就停了。好在折腾了这么久，它已经能在我的 Antigravity 里跑起来了。至于离“完美”还差多少，或许得你装上试试才知道。
 
 ## 作者的开发
 
@@ -47,23 +32,25 @@
 
 **九个插件，各管一层。** `plugins/*` 里现在有九个独立插件：简繁汉化、DevTools 解锁、蓝黑深色主题、亚克力透明主题、雨滴、现代界面、Wallpaper Engine 壁纸、壁纸库入口和可读性控制。每个插件都有自己的清单、开关和层级顺序，样式与运行时从 `dist/preload.js` 注入；菜单、托盘、更新弹窗这些不在网页里的地方，则由对应的主进程补丁处理。它们按 `layerOrder` 依次加载，错误也尽量隔离在各自的插件里。想保留英文界面，用 `--only-skin` 只换肤即可，不必连带汉化。
 
-**界面不是一张大贴纸。** 从下往上，是静态壁纸帧或原生 `<video>`、可选的雨滴 Canvas、边缘暗角和 React 主界面，最后才是带毛玻璃效果的表面。亚克力主题用的是 Chromium 的 `backdrop-filter`，不会把整张界面截成一张背景图；配色会从当前壁纸里取，视频换了画面就重新采样，再平滑地过渡到新的强调色。右下角的 `◐` 或 `Alt+R` 打开 `readability-control`，它只调画布和表面的透明度、蒙版强度以及面板自身的透明度，不改壁纸的像素、亮度滤镜和模糊度。背景要多透、文字要多稳，这个选择权留给坐在屏幕前的人。
+**界面不是一张大贴纸。** 从下往上，是静态壁纸帧或原生 `<video>`、可选的雨滴 Canvas、边缘暗角和 React 主界面，最后才是带毛玻璃效果的表面。亚克力主题用的是 Chromium 的 `backdrop-filter`，不会把整张界面截成一张背景图；配色会从当前壁纸里取，视频换了画面就重新采样，再平滑地过渡到新的强调色。`theme-studio` 还在输入舱上藏了点小心思：外沿有一圈 8 秒一轮的光学边框，上方常驻冬季雪景动画。页面切到后台时雪会停，系统开了“减少动态效果”时它会尊重这个选择，雪花也不会抢走鼠标点击；`Start voice mode` 按钮则特意保留官方背景填充和黑色图标。右下角的 `◐` 或 `Alt+R` 打开 `readability-control`，它只调画布和表面的透明度、蒙版强度以及面板自身的透明度，不改壁纸的像素、亮度滤镜和模糊度。背景要多透、文字要多稳，这个选择权留给坐在屏幕前的人。
 
-**翻译只翻译该翻译的地方。** 界面里的简繁文字主要交给固定版本的社区 DOM 翻译引擎和词典；主进程的菜单、托盘与更新弹窗另走一套补丁。代码块、编辑器、对话正文和内置浏览器内容会被避开，免得把用户自己的字也一起“汉化”了。繁体中文有单独对齐的词库，安装时也可以明确选择不要汉化。
+**翻译只翻译该翻译的地方。** 界面里的简繁文字主要交给固定版本的社区 DOM 翻译引擎和词典，简繁各有一套八千多条的词库，键名已经对齐；主进程的菜单、托盘与更新弹窗另走一套补丁。代码块、编辑器、对话正文和内置浏览器内容会被避开，免得把用户自己的字也一起“汉化”了。繁体中文用独立词库，安装时也可以明确选择不要汉化。
 
-**壁纸走本机，不绕远路。** `wallpaper_hub_server.js` 是个只监听 `127.0.0.1:3210` 的本地小管家，负责读取 Steam 的库配置和已经下载到本地的创意工坊项目，再把浏览器里的选择交给安装器，在锁内写入壁纸设置。客户端左侧栏的「壁纸」只是把它按需叫起来；客户端退了，它仍可以留在后台。服务只认带身份密钥的会话，并校验 Host、Origin 与 CSP；首次访问请从客户端打开。默认进入「壁纸选关」，左上角可切回壁纸库。无法使用 WebGL 或标签页存储时，直接进入管理页。
+**壁纸走本机，不绕远路。** `wallpaper_hub_server.js` 是个只监听 `127.0.0.1:3210` 的本地小管家，负责读取 Steam 的库配置和已经下载到本地的创意工坊项目，再把浏览器里的选择交给安装器，在锁内写入壁纸设置。客户端左侧栏的「壁纸」只是把它按需叫起来；客户端退了，它仍可以留在后台。服务只认带身份密钥的会话，并校验 Host、Origin 与 CSP；首次访问请从客户端入口打开。
 
-图片可以直接铺底；MP4/WebM 则由主进程给受信任的顶层窗口提供带 Range 的本机流，让原生 `<video>` 按需读取，不把整个视频一股脑塞进内存。Scene/Web 作品的兼容性还取决于原版 Wallpaper Engine 和具体作品，单个场景的实测结果不能代表整个创意工坊。
+打开 Hub 后，默认落在新的「壁纸选关」页：一排壁纸卡片、全屏焦点预览、分类与搜索，加上一个能实时调参的编辑区，画面由 Three.js r170 负责渲染。左上角「← 进入壁纸库」会回到 `/library` 的管理页；同一个本地服务，这里负责挑选和微调，管理页保留列表、管理控制和语言切换。**目前只有管理页支持简、繁、EN；新的选关页固定为简体中文。** 如果浏览器用不了 WebGL 或标签页存储，就直接留在管理页。
+
+图片可以直接铺底；MP4/WebM 则由主进程给受信任的顶层窗口提供带 Range 的本机流，让原生 `<video>` 按需读取，不把整个视频一股脑塞进内存。Scene/Web 作品能不能用，还得看原版 Wallpaper Engine 和具体作品；某一个场景跑通了，也不代表整个创意工坊都能直接搬进来。
 
 **最后，给客户端更新留一盏灯。** Antigravity 一升级，常常会把 `app.asar` 换回官方原版，之前注入的东西自然就不见了。`npm run check:update` 只读检查版本，`npm run audit:harness` 用 14 个主进程钩子锚点和三套插件组合环境做兼容审计。若结论是兼容，重新建立基线再装一次就行；若不兼容，它会指出失效位置，交给人或 AI 按插件去修。工具不保证永远跟得上新版客户端，但它尽量让“哪里断了”变成一件看得见的事。
 
 ---
 
-## 效果预览
+## 先说说现在的版本边界
 
-| 简体中文主界面 | 简体中文菜单 |
-| :---: | :---: |
-| ![简体中文界面](showimg/showmain.png) | ![简体中文菜单](showimg/showmenu.png) |
+最近一轮公开记录停在 **Antigravity 2.42.0**：14/14 个锚点通过，三种插件组合的沙箱审计通过；重新注入后，实机确认中文界面和场景壁纸恢复。这轮没有开 CDP，没有重跑全量回归，2.42.0 新增的界面文案也没有逐条核对。更早的 2.41.3 做过更完整的功能验收，但那些结论不会自动算到 2.42.0 头上。想看具体做了什么、哪些没做，见 [2.42.0 更新核验](docs/VERIFY-2.42.0.md)和[开发交接](HANDOFF.md)。
+
+Antigravity 以后还会更新。先按下面的自检跑一遍，再决定是重新注入，还是修锚点。
 
 ---
 
@@ -71,20 +58,22 @@
 
 ### 1. 环境准备
 
-- 安装 **Node.js >= 22.12.0**（处理部分场景壁纸还需本机有 Python 和 Wallpaper Engine）。
-- 克隆仓库或下载 ZIP 解压后，在项目根目录安装依赖（运行时不会联网下载 ASAR 工具）：
+- 安装 **Node.js >= 22.12.0**。播放和挑选 Wallpaper Engine 壁纸，需要本机已安装 Wallpaper Engine，并有已经下载到本地的订阅内容。
+- 部分场景壁纸的处理和「超清」静态图会调用本机 Python 脚本，用到时还需要 Pillow；视频高清静帧的处理还会用 PyAV。不需要这些功能的话，可以先把它们放一边。
+- 克隆仓库或下载 ZIP 解压后，在项目根目录安装依赖：
+
   ```powershell
   git clone https://github.com/KK-Skyline/antigravity-diy-toolkit.git
   cd antigravity-diy-toolkit
   npm ci --omit=dev
   ```
 
-### 2. 首次安装（建立当前版本基线）
+### 2. 首次安装（建立当前版本的基线）
 
-首次使用，或 Antigravity 刚更新新版本后，先退出 Antigravity，核对本机 `app.asar` 来源无误后，在项目根目录执行一次带 `--confirm-unverified-baseline` 的安装命令：
+第一次使用，或 Antigravity 刚更新新版本后，先退出 Antigravity，核对本机 `app.asar` 的来源，再在项目根目录执行一次带 `--confirm-unverified-baseline` 的安装命令：
 
 ```powershell
-# 汉化 + 壁纸换肤
+# 简体中文 + 壁纸换肤
 node localization_engine.js --wallpaper --confirm-unverified-baseline
 
 # 只要壁纸换肤，不装汉化
@@ -94,112 +83,141 @@ node localization_engine.js --wallpaper --only-skin --confirm-unverified-baselin
 node localization_engine.js --confirm-unverified-baseline
 ```
 
-> 该命令会建立当前版本的基线备份并同时完成本次注入（不是仅备份）；确认标志不代表工具验证了官方签名。未建立基线前，直接运行脚本或网页应用都会停止。
+> 这条命令会建立当前版本的基线备份，并同时完成本次注入，不是只备份。确认标志只是说明你确认了安装包的来源，不代表工具验证过 Google 的签名。还没有基线时，脚本和网页应用都会停下来。
 
-### 3. 打开网页选壁纸（Wallpaper Hub）
+### 3. 挑一张壁纸：先去选关，想细看再进壁纸库
 
-建好基线后，可以通过本地网页挑选和微调 Wallpaper Engine 壁纸。
+用 `--wallpaper` 安装后，可以从客户端左侧栏「新建会话 / 自动化 / 插件」下方的「壁纸」进入；英文界面里它叫 `Wallpaper`。另有「文件」菜单里的入口，以及 Windows 的 `Ctrl+Alt+W`、macOS 的 `Cmd+Alt+W`。没有侧栏的旧版界面会退回顶栏按钮。入口只负责按需叫醒本地服务；从终端或批处理启动时，关掉窗口或按 `Ctrl+C` 即可退出，从客户端叫起来的服务则可以在客户端重启后继续留在后台。
 
-- **客户端入口（Antigravity 2.x）**：用 `--wallpaper` 安装后，点击左侧栏的「壁纸」按钮（旧布局在顶栏），或在「文件」菜单选择「壁纸选择库」。快捷键为 Windows 的 `Ctrl+Alt+W` 或 macOS 的 `Cmd+Alt+W`。入口会按需启动 Hub，并在系统浏览器打开 `http://127.0.0.1:3210`。
-- **Windows 双击**：在仓库目录直接双击 **`双击打开-壁纸选择库.bat`**，会自动拉起本地服务并在默认浏览器中建立会话。
-- **命令行启动**：在仓库根目录运行：
-  ```powershell
-  node wallpaper_hub_server.js --open-browser
-  ```
-  服务通过本机身份验证后会打开默认浏览器。手动输入地址只能打开空页面。
+也可以手动启动：Windows 双击 `双击打开-壁纸选择库.bat`，或在仓库根目录运行：
 
-**界面语言**：选择库支持简体中文、繁体中文和英文。首次打开时跟随客户端的安装语言（`--tw` 为繁体，`--only-skin` 为英文），也可以用右上角的 `简 / 繁 / EN` 随时切换，选择会被记住。
+```powershell
+node wallpaper_hub_server.js --open-browser
+```
+
+服务通过本机身份验证后才会打开默认浏览器。自己往地址栏里输入 `http://127.0.0.1:3210` 只会看到空页。
+
+- **选关页**：现在打开后会直接进入新的壁纸选关页。点顶部标签或按 `Q` / `E`，在全部、场景、视频、网页之间切换；按 `/` 搜索名称、标签或工坊 ID；方向键移动，`Home` / `End` 到首尾，`Enter` 进入当前壁纸，滚轮可以翻看这一整排。焦点壁纸的色调会被界面借去当强调色。
+- **调参并应用**：进入一张壁纸后，右侧面板可以调透明度（15–100%，默认 68%）、模糊（0–25，默认 0）、亮度（50–150，默认 105）、对比度（50–160，默认 110）、饱和度（30–180，默认 110）和暗角（0–50，默认 18）。下面还有「帧率」：跟随 Wallpaper Engine、30 帧或 60 帧；它只影响原版播放，而且只对场景壁纸生效。「超清」会试着取一张真正的高清静帧，没有更好的来源就在原图上重采样。调好后按「就用这张」，工具会保存设置、重启客户端，并等到工作台确认壁纸真的显示出来才报成功；不顺利时会把原因带回来。想退出编辑，按 `Esc` 或「返回选关」。
+- **想换回列表和语言设置？** 点选关页左上角「← 进入壁纸库」，会回到 `/library` 里的管理页。那里仍是列表加侧栏的老派界面，右上角可在 `简 / 繁 / EN` 之间切换，并记住选择；点「壁纸选关」可以再回来。注意，**新的选关页目前只有简体中文文案**，语言切换只作用于管理页，不会把选关页也翻过去。
 
 **使用与排查**：
-- 点任意壁纸卡片展开右侧面板，调好参数点 **「应用」**（勾选自动重启可一键重启客户端生效）；
-- 网页应用沿用 Hub 的自动安装目录查找和默认安装选项。从纯换肤模式进入后，应用可能重新启用汉化，也可能重置 `--tw` 和临时插件开关。若安装只能通过 `--install-dir` 定位，网页应用会失败。
-- 若提示 `3210` 端口被占用，先确认监听该端口的服务，再处理冲突；
-- 从终端或批处理启动时，关闭终端或按 `Ctrl+C` 可退出服务。从客户端启动时，Hub 在后台运行，客户端重启后仍可访问。
 
-### 4. Antigravity 更新后汉化或壁纸消失了？（AI 自助检查与修复）
+- 从网页套用壁纸会重新走一次带 `--wallpaper` 的安装流程，用的是默认选项。也就是说，`--tw`、`--only-skin` 以及你临时加过的插件开关可能被重置，界面语言也可能回到默认的简体中文。套用完记得回到命令行补上自己想要的语言和选项；这一步也会重新探测安装目录。
+- 若安装只能通过 `--install-dir` 找到，网页应用会报错。先用同样的 `--install-dir` 运行安装，再从客户端入口重新打开壁纸库。
+- 如果提示 `3210` 端口已被占用，先确认是哪个服务在用它，再处理冲突。工具只监听本机回环地址，但没验证过的程序占了端口，也不该随手放过去。
 
-Google 更新 Antigravity 客户端时会覆盖 `app.asar`，导致之前的汉化和壁纸暂时消失。仓库已内置只读兼容核验工具与根目录 [AGENTS.md](AGENTS.md)，任何用户都可以直接用 AI 助手自助处理：
+### 4. Antigravity 更新后汉化或壁纸不见了？
 
-1. 用 Antigravity（或 Claude Code / Cursor / Codex）打开本项目文件夹；
-2. 直接对 AI 发送：
+Google 更新 Antigravity 时会覆盖 `app.asar`，之前的汉化和壁纸自然就不见了。仓库里放了只读的兼容性检查工具和给 AI 助手看的 [AGENTS.md](AGENTS.md)。我没有把“点一下永远修好”写成承诺；更实在的做法，是让工具先把哪里断了说清楚。
+
+1. 用 Antigravity（或 Claude Code、Cursor、Codex）打开本项目的文件夹。
+2. 对 AI 助手说一句：
+
    > `Antigravity 更新了，帮我按 AGENTS.md 检查新版本兼容性；如果兼容就给我重注入命令，如果有失效请先在本地修好并跑通回归测试。`
-3. AI 会自动运行只读核验（`npm run check:update` + `npm run audit:harness`）：
-   - **绝大多数小版本更新**（仅覆盖文件、钩子未变）：直接确认 `COMPATIBLE`，退出客户端执行一次 `--confirm-unverified-baseline` 即可 2 秒恢复；
-   - **大版本改了界面壳层或钩子**：AI 会按报错锚点在本地自动修复并跑通全套回归测试，验证通过后即可恢复使用（也欢迎脱敏后提 PR 帮其他用户一起更新，详细规程见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)）。
+
+3. 助手会先用 `npm run check:update` 和 `npm run audit:harness` 做只读检查：
+   - **只是换了文件、钩子没变**：若核验结论是 `COMPATIBLE`，退出客户端，再跑一次第 2 步里带 `--confirm-unverified-baseline` 的安装命令；
+   - **界面壳层或钩子真的变了**：按失效的锚点逐个插件修，补好对应的测试，再由你决定是否重装。脱敏后的修复也很欢迎提 PR，具体流程在 [维护与自迭代手册](docs/SELF_ITERATION_RUNBOOK.md) 里。
 
 ---
 
-## 常用脚本（Windows）
+## 双击脚本都在做什么
 
-| 脚本文件 | 说明 |
+这些脚本只是把常用参数传给 `localization_engine.js` 或 `wallpaper_hub_server.js`。要传自定义安装目录等参数，请直接走命令行。
+
+### Windows（`.bat`）
+
+| 脚本文件 | 做什么 |
 | :--- | :--- |
-| `双击打开-壁纸选择库.bat` | 启动本地壁纸选择网页（`http://localhost:3210`） |
-| `双击安装中文汉化.bat` | 安装简体中文汉化 |
-| `双击安装繁体中文.bat` | 安装繁体中文汉化 |
-| `双击换肤-联动壁纸引擎背景.bat` | 注入当前配置的 Wallpaper Engine 壁纸与亚克力主题 |
-| `双击换肤-切换黑曜石质感蓝黑主题.bat` | 切换到深蓝黑主题 |
-| `双击换肤-壁纸引擎+黑曜石质感蓝.bat` | 壁纸背景 + 深蓝黑主题叠加 |
-| `双击换肤-还原官方默认主题.bat` | 清除壁纸和皮肤，保留汉化 |
-| `双击卸载还原官方英文.bat` | 从已保存基线恢复未注入状态 |
-| `一键彻底还原官方英文(保底防炸).bat` | 同上，默认要求先关闭客户端；文件名不代表已验证官方来源 |
+| `双击打开-壁纸选择库.bat` | 启动本地 Hub，并用默认浏览器打开壁纸选择页 |
+| `雙擊開啟-桌布選擇庫.bat` | 同上，繁体中文脚本入口 |
+| `Open Wallpaper Hub.bat` | 同上，英文脚本入口 |
+| `双击安装中文汉化.bat` | 安装简体中文；会问左上角品牌名显示成英文、隐藏还是中文 |
+| `双击安装繁体中文.bat` | 安装繁体中文；同样可选品牌名显示方式 |
+| `双击换肤-联动壁纸引擎背景.bat` | 按默认简体中文安装，加上 Wallpaper Engine 壁纸与配套透明主题 |
+| `双击换肤-切换黑曜石质感蓝黑主题.bat` | 切到黑曜石质感蓝黑主题；不带 `--only-skin`，简体中文也会一并启用 |
+| `双击换肤-壁纸引擎+黑曜石质感蓝.bat` | 壁纸引擎动态背景加黑曜石质感蓝黑主题 |
+| `雙擊換膚-連動桌布引擎(繁體中文).bat` | 繁体中文加 Wallpaper Engine 桌布与压克力主题 |
+| `双击换肤-还原官方默认主题.bat` | 未用 `plugins.config.json` 覆盖相关选项时，用默认参数重装：保留简体中文，不启用默认关闭的壁纸类插件；仍会启用 `theme-studio`，不是官方外观或卸载 |
+| `Install Skin + Wallpaper (English UI).bat` | 英文界面；安装壁纸与亚克力透明主题 |
+| `双击卸载还原官方英文.bat` | 从保存的基线还原注入前的状态 |
+| `Restore Official Antigravity.bat` | 同上，英文脚本入口 |
+| `一键彻底还原官方英文(保底防炸).bat` | 另一个还原入口，同样从基线恢复；名字比较夸张，不代表验证了官方签名 |
 
-繁体中文脚本（`雙擊開啟-桌布選擇庫.bat`、`雙擊換膚-連動桌布引擎(繁體中文).bat`）见 [README_TW.md](README_TW.md#常用指令碼windows)；英文脚本（`Open Wallpaper Hub.bat`、`Install Skin + Wallpaper (English UI).bat`、`Restore Official Antigravity.bat/.command`）见 [README_EN.md](README_EN.md#scripts)。运行 `node localization_engine.js --help` 可查看全部参数（`--tw` 显示繁体，`--lang en` 显示英文）。
+`双击换肤-还原官方默认主题.bat` 不是卸载，也不是官方外观开关：它不带 `--wallpaper`，在未改 `plugins.config.json` 相关选项时不会启用 `wallpaper-engine`、`theme-acrylic`、`fx-rain` 和 `wallpaper-hub-launcher`，但仍会启用 `theme-studio`。这个配置文件也能反过来禁用汉化、改语言或让壁纸类插件继续生效。要回到注入前的状态，请用表格里的基线还原入口，例如 `双击卸载还原官方英文.bat` 或 `Restore Official Antigravity.bat`。
+
+`一键彻底还原官方英文(保底防炸).ps1` 是同一还原入口的 PowerShell 版本。还原时备份会保留；锁、待恢复标记和基线不一致时，不要为了“先跑起来”手动删掉它们。
+
+### macOS（`.command`）
+
+- `双击安装中文汉化.command`：安装简体中文，会询问品牌名显示方式。
+- `双击安装繁体中文.command`：安装繁体中文。
+- `双击卸载还原官方英文.command`、`Restore Official Antigravity.command`：从已保存的基线还原。
+
+这几个入口会通过 `sudo` 提权，把改动落在 `/Applications/Antigravity.app`。壁纸库可以直接用 `node wallpaper_hub_server.js --open-browser` 启动；其他参数请看 `node localization_engine.js --help`，帮助语言可以另外加 `--lang zh-CN`、`--lang zh-TW` 或 `--lang en`。
 
 ---
 
-## 命令行参数与插件配置
+## 命令行参数与插件设置
 
 ```bash
-# 简体中文 + 壁纸换肤（默认要求已退出客户端；若客户端正在运行，加 --close-app 可自动关闭并重开）
+# 简体中文 + 壁纸换肤（默认要求先退出客户端；加 --close-app 会关掉并在完成后重开）
 node localization_engine.js --wallpaper
 node localization_engine.js --wallpaper --close-app
 
-# 纯换肤，不装汉化（--only-skin 与 --no-i18n 等价）
+# 繁体中文 + 壁纸换肤
+node localization_engine.js --tw --wallpaper
+
+# 只换肤，不装汉化（--only-skin 与 --no-i18n 等价）
 node localization_engine.js --wallpaper --only-skin
 
-# 繁体中文
-node localization_engine.js --tw
+# 蓝黑主题；要保留英文界面，记得带上 --only-skin
+node localization_engine.js --dark-blue --only-skin
 
-# 蓝黑主题
-node localization_engine.js --dark-blue
+# 左上角品牌名只有三种选择：english / hidden / translated
+node localization_engine.js --brand-title hidden
 
-# 左上角品牌名样式：english / hidden / translated
-node localization_engine.js --brand-title english
+# 按插件 ID 精确开关
+node localization_engine.js --tw --wallpaper --disable fx-rain
 
-# 按插件 ID 精确开关（可用：i18n-zh, devtools, theme-obsidian-blue, wallpaper-engine, theme-acrylic, fx-rain, wallpaper-hub-launcher, theme-studio, readability-control）
-node localization_engine.js --enable wallpaper-engine,theme-acrylic --disable fx-rain
-
-# 恢复到已保存基线
+# 恢复为已保存的基线
 node localization_engine.js --huifu
 node localization_engine.js --huifu --confirm-unverified-baseline
 ```
 
-- **持久化插件配置**：复制 `plugins.config.example.json` 为 `plugins.config.json`（已被 `.gitignore` 忽略），按需修改各插件开关和参数后，直接运行 `node localization_engine.js` 即可生效。命令行开关优先于配置文件：使用 `--wallpaper` 时会自动启用 `wallpaper-hub-launcher` 与 `readability-control`（如需关闭请分别加 `--disable wallpaper-hub-launcher` / `--disable readability-control`）；不使用 `--wallpaper` 时可在 `plugins.config.json` 中单独设为 `true` 启用。`theme-studio` 的前端切换面板默认隐藏（`showSwitcher: false`），完整字段说明见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md)。
-- **壁纸选择库入口**：`--wallpaper --only-skin`（`--no-i18n`）同样会启用入口，并在左侧边栏「新建会话 / 自动化 / 插件」下方显示英文 `Wallpaper` 导航项（无侧栏旧布局回退至顶栏右侧）及 `File` 下的 `Wallpaper Hub...` 菜单项；如需完全隐藏入口并保持 `dist/menu.js` 零改动，请加 `--disable wallpaper-hub-launcher`。可在插件配置中分别控制 `showTopLeftButton` 和 `showMenuItem`，或将 `openMode` 设为 `"window"` 在客户端内打开（若希望重启客户端后继续保留网页，请保持默认的 `"browser"` 系统浏览器模式）。
-- **排障回退**：如遇异常可设置环境变量 `AG_DISABLE_FAST_ASAR=1` 回退至全量解包打包模式。
-- **版本更新自检与兼容性核验**：运行 `npm run check:update` 检测新版本，运行 `npm run audit:harness` 进行只读静态锚点与三模式沙箱核验；Agent 自迭代维护流程见 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
+九个插件 ID 是：`i18n-zh`（简繁界面翻译）、`devtools`（开发者工具解锁）、`theme-obsidian-blue`（蓝黑主题）、`wallpaper-engine`（壁纸与本地媒体流）、`theme-acrylic`（亚克力透明）、`fx-rain`（雨滴画布）、`theme-studio`（现代界面引擎）、`wallpaper-hub-launcher`（壁纸入口）、`readability-control`（可读性面板）。
+
+- **参数会带上配套插件，也会覆盖配置文件**：`--wallpaper` 会一并启用 `wallpaper-engine`、`theme-acrylic`、`fx-rain`、`wallpaper-hub-launcher`，并默认启用 `readability-control`；只有仍启用 `wallpaper-engine` 时才保留可读性层。`theme-studio` 随安装默认启用，但前端切换面板默认隐藏（`showSwitcher: false`）。命令行里的 `--enable` / `--disable` 优先于配置文件和这些自动开关；例如不需要雨滴就加 `--disable fx-rain`。
+- **持久化配置**：把 `plugins.config.example.json` 复制为 `plugins.config.json`（已被 `.gitignore` 忽略），改插件开关和参数，再运行 `node localization_engine.js`。示例文件只示范了部分较早的配置项，完整字段请看各插件自己的 README，尤其是 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 和 [plugins/readability-control/README.md](plugins/readability-control/README.md)。
+- **壁纸入口与可读性**：纯英文界面用 `--wallpaper --only-skin`。`wallpaper-hub-launcher` 会在左侧栏放导航项（旧布局回退顶栏），另有菜单项与快捷键；`showTopLeftButton`、`showMenuItem` 分别控制两处入口，`openMode: "window"` 会在客户端窗口内打开。不想改 `dist/menu.js`，就加 `--disable wallpaper-hub-launcher`。右下角 `◐` 或 `Alt+R` 打开可读性面板：它调的是画布与表面透明度、壁纸蒙版强度和面板自身透明度，不动壁纸像素、亮度滤镜和模糊度；预设和具体范围见插件说明。
+- **排障回退**：快速写入遇到异常时，可设环境变量 `AG_DISABLE_FAST_ASAR=1`，改走完整解包再打包的路径。
+- **更新自检**：`npm run check:update` 查版本，`npm run audit:harness` 跑锚点与沙箱审计。它们是只读检查，不等于把整套客户端功能都跑了一遍；结果怎么看、下一步做什么，以 [AGENTS.md](AGENTS.md) 和 [维护手册](docs/SELF_ITERATION_RUNBOOK.md) 为准。
 
 ---
 
 ## 词典维护与已知限制
 
-- **界面翻译**由[社区引擎](plugins/i18n-zh/README.md)单独处理。简体使用固定的社区词典，繁体使用 `dicts_tw/`。旧简体词典仅保留作对照，修改它不会改变界面。更新后运行 `npm run test:localization`。
-- **手动编辑**：在对应 JSON 中追加 `"Original English Text": "中文翻译"`，`common.json` 放通用词汇，`page_settings.json` 放设置面板，`menu_nav.json` 放菜单。
-- **已知限制**：汉化引擎按界面文案匹配。聊天中与界面完全相同的英文短语可能被显示为中文，发送的内容以原文为准。
+- **界面翻译**统一走[社区渲染引擎](plugins/i18n-zh/README.md)。简体使用固定版本的社区词典，繁体使用 `dicts_tw/` 里对齐的词条；更早的简体词典只留作比对。改完运行 `npm run test:localization`，词典键对齐由 `npm run test:dicts` 检查。
+- **手动补词**：在对应的 JSON 里加一条 `"Original English Text": "中文翻译"`。`common.json` 放通用词，`page_settings.json` 放设置页，`menu_nav.json` 放菜单和导航。更省事的办法是直接给 AI 助手看漏译的截图或原文。
+- **已知限制**：翻译引擎按界面文字匹配，聊天里和界面一模一样的英文短语也可能被显示成中文；真正发出去的内容不变。词典键名对齐只说明两边键的集合一致，不等于逐条验收过译文，动态规则仍可能让繁体界面出现简体中文。另外，2.42.0 新增的设置分段、插件审核确认等文案尚未逐条核对，可能还有漏翻。
+- **界面不止一个表面**：`theme-acrylic` 的透明层、`theme-studio` 的现代界面和 `readability-control` 的蒙版是三层不同的东西，会同时作用在界面上。遇到文字看不清，优先去可读性面板调高不透明度或蒙版强度，不必先把壁纸换掉。
 
 ---
 
 ## 隐私、安全与运维边界
 
-- Wallpaper Hub 仅监听 `127.0.0.1:3210` 本地回环地址；使用前请自行核对脚本与依赖。
-- 壁纸 ID 与视觉参数由壁纸选择库保存到当前用户的私有状态目录。Windows 的配置路径为 `%LOCALAPPDATA%\antigravity2-cn\wallpaper\wallpaper_config.json`，macOS 为 `~/Library/Application Support/antigravity2-cn/wallpaper/wallpaper_config.json`。工具包原有配置可供初次迁移读取。
-- 安装锁仅凭 PID 判断进程存活，极端情况下（PID 复用）可能保守拒绝写入；请确认无安装器运行并核对锁、待恢复标记与基线备份后再处理，不要盲删。最终进程检查与文件替换之间仍存在竞态窗口，macOS 签名权限及 Windows 文件锁行为均以目标机实测为准。
+- Wallpaper Hub 只监听 `127.0.0.1:3210`，会话、Host、Origin、CSP 等校验都在仓里，可以自己看。使用前请自行核对脚本与依赖。
+- 壁纸 ID 与视觉参数保存在当前用户的私有状态目录。Windows 是 `%LOCALAPPDATA%\antigravity2-cn\wallpaper\wallpaper_config.json`，macOS 是 `~/Library/Application Support/antigravity2-cn/wallpaper/wallpaper_config.json`。工具包目录里的旧配置只供第一次迁移时读取。
+- 壁纸是你在本机 Wallpaper Engine 里已经订阅的内容；仓库不附带壁纸、客户端安装包或任何绕过正版的途径。是否允许把某个壁纸用于当前客户端，仍以原软件和内容作者的要求为准。
+- 安装锁只凭 PID 判断进程是否还活着，极端情况下 PID 被复用了，可能保守地拒绝写入。请确认没有安装器在跑，再核对锁、待恢复标记与基线，不要盲删。最后的进程检查和文件替换之间仍有一个很窄的竞态窗口；macOS 的签名权限、Windows 的文件锁行为，都以目标机器实测为准。
 
 ---
 
 ## 致谢与反馈
 
-- 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分词典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。两者均采用 MIT；本项目保留其版权和许可声明。
-- 社区汉化、壁纸选关与原生预览的来源见[项目来源与设计参考](docs/PROJECT_REFERENCES.md)和[原生构建说明](native-src/README.md)。
-- 本仓库不包含 Google Antigravity 或 Wallpaper Engine 的任何安装文件，相关商标归各自权利人所有。
-- Bug 或建议请在 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 反馈。
+- 衍生自 [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn)，部分词典源自 [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)。现在的界面翻译还使用了 [antigravity-cn-community/Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization) 的渲染引擎与词典（固定到 `79269b1`，对应其 v2.42.0），其版权与许可声明都保留着；完整的来源、版本和哈希见[第三方声明](THIRD_PARTY_NOTICES.md)。
+- 新壁纸选关页的视觉使用 Three.js r170（MIT）。许可证和来源版本随依赖一起放在 `design/hub-redesign/vendor/three/`。
+- 社区汉化、壁纸选关与原生预览的更多来源，写在[项目来源与设计参考](docs/PROJECT_REFERENCES.md)和[原生构建说明](native-src/README.md)里。
+- 本仓库不包含 Google Antigravity 或 Wallpaper Engine 的安装文件，也不拥有这些名字和商标。相关权利归各自权利人所有。
+- 用着不顺、发现漏翻，或者有想法，欢迎到 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 说一声；修复得不错也欢迎提 PR。
