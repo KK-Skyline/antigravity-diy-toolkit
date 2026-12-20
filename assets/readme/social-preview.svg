@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="Antigravity DIY Toolkit — 中文界面 · 动态壁纸 · 可读性控制">
+  <defs>
+    <linearGradient id="spBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0F17"/>
+      <stop offset="52%" stop-color="#090C10"/>
+      <stop offset="100%" stop-color="#0D1017"/>
+    </linearGradient>
+    <linearGradient id="spBeamTop" gradientUnits="userSpaceOnUse" x1="90" y1="0" x2="1190" y2="0">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#60A5FA" stop-opacity="0.9"/>
+      <stop offset="52%" stop-color="#818CF8" stop-opacity="0.95"/>
+      <stop offset="78%" stop-color="#E8C589" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="spTitleGrad" gradientUnits="userSpaceOnUse" x1="76" y1="260" x2="520" y2="340">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="54%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#E8C589"/>
+    </linearGradient>
+    <linearGradient id="spOptStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="52%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#E8C589"/>
+    </linearGradient>
+    <linearGradient id="spGlassBack" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A2535" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#0E131C" stop-opacity="0.56"/>
+    </linearGradient>
+    <linearGradient id="spGlassSide" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#223046" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#11161D" stop-opacity="0.38"/>
+    </linearGradient>
+    <linearGradient id="spGlassComposer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#151E2A" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#0C1118" stop-opacity="0.96"/>
+    </linearGradient>
+    <radialGradient id="spGlowBlue" cx="16%" cy="22%" r="46%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="spGlowIndigo" cx="76%" cy="28%" r="44%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.17"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="spGlowAmber" cx="88%" cy="84%" r="42%">
+      <stop offset="0%" stop-color="#E8C589" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="spGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#FFFFFF" stroke-opacity="0.025" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <g font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'>
+    <rect x="0" y="0" width="1280" height="640" fill="url(#spBg)"/>
+    <rect x="0" y="0" width="1280" height="640" fill="url(#spGrid)"/>
+    <rect x="0" y="0" width="1280" height="640" fill="url(#spGlowBlue)"/>
+    <rect x="0" y="0" width="1280" height="640" fill="url(#spGlowIndigo)"/>
+    <rect x="0" y="0" width="1280" height="640" fill="url(#spGlowAmber)"/>
+
+    <!-- Top optical beam -->
+    <rect x="90" y="0" width="1100" height="4" fill="url(#spBeamTop)"/>
+
+    <!-- Left column (safe margin x>=76, y>=84) -->
+    <!-- Repo eyebrow pill -->
+    <rect x="76" y="102" width="322" height="36" rx="18" fill="#111824" fill-opacity="0.9" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.2"/>
+    <circle cx="98" cy="120" r="4.2" fill="#60A5FA"/>
+    <circle cx="98" cy="120" r="8" fill="#60A5FA" fill-opacity="0.22"/>
+    <text x="116" y="125" font-size="14" font-weight="600" letter-spacing="0.4" fill="#CBD5E1">KK-Skyline / antigravity-diy-toolkit</text>
+
+    <!-- Display title -->
+    <text x="76" y="246" font-size="66" font-weight="800" letter-spacing="-1.6" fill="#F2F5F8">Antigravity</text>
+    <text x="76" y="324" font-size="66" font-weight="800" letter-spacing="-1.6" fill="url(#spTitleGrad)">DIY Toolkit</text>
+
+    <!-- Tagline -->
+    <text x="76" y="388" font-size="27" font-weight="500" letter-spacing="0.5" fill="#CBD5E1">中文界面 · 动态壁纸 · 可读性控制</text>
+
+    <!-- Optical rule -->
+    <rect x="76" y="422" width="340" height="2.5" rx="1.25" fill="url(#spOptStroke)" fill-opacity="0.72"/>
+
+    <!-- 4 bottom pills -->
+    <g font-size="15" font-weight="600" text-anchor="middle">
+      <rect x="76" y="464" width="126" height="38" rx="10" fill="#132136" stroke="#60A5FA" stroke-opacity="0.38" stroke-width="1"/>
+      <text x="139" y="488.5" fill="#BFDBFE">MITNC-1.0</text>
+
+      <rect x="214" y="464" width="112" height="38" rx="10" fill="#191D36" stroke="#818CF8" stroke-opacity="0.38" stroke-width="1"/>
+      <text x="270" y="488.5" fill="#E0E7FF">9 Plugins</text>
+
+      <rect x="338" y="464" width="120" height="38" rx="10" fill="#132620" stroke="#34D399" stroke-opacity="0.38" stroke-width="1"/>
+      <text x="398" y="488.5" fill="#D1FAE5">支持纯换肤</text>
+
+      <rect x="470" y="464" width="110" height="38" rx="10" fill="#262016" stroke="#E8C589" stroke-opacity="0.42" stroke-width="1"/>
+      <text x="525" y="488.5" fill="#FDE6B8">可逆基线</text>
+    </g>
+
+    <!-- Right architectural workbench glass motif -->
+    <g transform="translate(744, 134)">
+      <!-- Back drop shadow -->
+      <rect x="34" y="20" width="416" height="340" rx="26" fill="#030508" fill-opacity="0.62"/>
+
+      <!-- Outer frosted frame -->
+      <rect x="20" y="8" width="424" height="344" rx="26" fill="url(#spGlassBack)" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.4"/>
+      <rect x="48" y="9" width="368" height="1.2" fill="#FFFFFF" fill-opacity="0.22"/>
+
+      <!-- Thin-veil sidebar strip -->
+      <rect x="38" y="26" width="98" height="308" rx="16" fill="url(#spGlassSide)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+      <rect x="54" y="54" width="54" height="8" rx="4" fill="#FFFFFF" fill-opacity="0.24"/>
+      <rect x="54" y="80" width="66" height="7" rx="3.5" fill="#60A5FA" fill-opacity="0.5"/>
+      <rect x="54" y="104" width="58" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.16"/>
+      <rect x="54" y="128" width="44" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.12"/>
+      <rect x="54" y="294" width="36" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.12"/>
+
+      <!-- Main translucent card pane -->
+      <rect x="154" y="26" width="270" height="162" rx="18" fill="#0E141E" fill-opacity="0.52" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+      <circle cx="180" cy="54" r="7" fill="#60A5FA" fill-opacity="0.68"/>
+      <rect x="198" y="49" width="136" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.22"/>
+      <rect x="174" y="82" width="212" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.14"/>
+      <rect x="174" y="102" width="184" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.11"/>
+      <rect x="174" y="122" width="134" height="7" rx="3.5" fill="#818CF8" fill-opacity="0.34"/>
+      <rect x="174" y="148" width="96" height="18" rx="9" fill="#60A5FA" fill-opacity="0.14" stroke="#60A5FA" stroke-opacity="0.32" stroke-width="1"/>
+
+      <!-- Central optical-bordered composer capsule -->
+      <rect x="122" y="218" width="310" height="106" rx="22" fill="#04070B" fill-opacity="0.72"/>
+      <rect x="116" y="212" width="310" height="106" rx="22" fill="url(#spGlassComposer)" stroke="url(#spOptStroke)" stroke-width="2.4"/>
+      <rect x="142" y="238" width="176" height="8" rx="4" fill="#E6EDF3" fill-opacity="0.28"/>
+      <rect x="142" y="258" width="118" height="7" rx="3.5" fill="#A0ACB8" fill-opacity="0.22"/>
+      <rect x="342" y="268" width="60" height="28" rx="14" fill="url(#spOptStroke)" fill-opacity="0.28" stroke="url(#spOptStroke)" stroke-opacity="0.78" stroke-width="1.2"/>
+      <circle cx="372" cy="282" r="4" fill="#F2F5F8"/>
+
+      <!-- Glowing Alt+R contrast prism badge -->
+      <g transform="translate(418, 326)">
+        <circle cx="0" cy="0" r="32" fill="#E8C589" fill-opacity="0.12"/>
+        <circle cx="0" cy="0" r="24" fill="#11161D" stroke="#E8C589" stroke-opacity="0.82" stroke-width="1.6"/>
+        <path d="M 0 -10.5 A 10.5 10.5 0 0 1 0 10.5 Z" fill="#E8C589" fill-opacity="0.92"/>
+        <circle cx="0" cy="0" r="10.5" fill="none" stroke="#E8C589" stroke-opacity="0.92" stroke-width="1.4"/>
+      </g>
+      <rect x="282" y="340" width="96" height="28" rx="14" fill="#11161D" stroke="#E8C589" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="330" y="359" font-size="13" font-weight="600" text-anchor="middle" fill="#FDE6B8">Alt+R</text>
+    </g>
+
+    <!-- Subtle inner border -->
+    <rect x="1" y="1" width="1278" height="638" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
+  </g>
+</svg>
