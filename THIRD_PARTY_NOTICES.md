@@ -1,8 +1,8 @@
 # Third-party notices / 第三方声明
 
-The root [PolyForm Noncommercial License 1.0.0](LICENSE) applies to original source code and project documentation in this toolkit, to the extent their copyright holders license those works. It permits noncommercial use only. It does not relicense upstream MIT-licensed material, separately licensed dependencies, or third-party content, trademarks, or media.
+The root [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) applies to original source code and project documentation in this toolkit, to the extent their copyright holders license those works. It does not relicense upstream MIT-licensed material, separately licensed dependencies, or third-party content, trademarks, or media.
 
-Earlier releases of this repository were made under the MIT license; that grant is not withdrawn for copies already received. The previous MIT text and its copyright notices are preserved in [LICENSES/MIT.txt](LICENSES/MIT.txt), and upstream MIT material remains under the terms of its own license.
+Earlier releases of this repository were made under the MIT License or PolyForm Noncommercial 1.0.0. Those grants are not withdrawn for copies already received. The previous MIT text and its copyright notices are preserved in [LICENSES/MIT.txt](LICENSES/MIT.txt), and upstream MIT material remains under the terms of its own license.
 
 - [qqxpee/antigravity2-cn](https://github.com/qqxpee/antigravity2-cn): upstream localization suite. Copyright (c) 2026 qqxpee. [Upstream MIT license at the licensing commit](https://github.com/qqxpee/antigravity2-cn/blob/e9633edb4bbf683ad49aff54a2b3ae1bd6ad2cf2/LICENSE).
 - [yiheng8023/antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese): source of some upstream dictionary entries. Copyright (c) 2026 Antigravity Chinese Localization Contributors. [Upstream MIT license](https://github.com/yiheng8023/antigravity-chinese/blob/main/LICENSE).

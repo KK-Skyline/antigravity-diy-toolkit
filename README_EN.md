@@ -1,6 +1,6 @@
 # Antigravity Localization and Skin Toolkit
 
-> License: original source code and project documentation in this toolkit are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), for noncommercial use only. Commercial use is not permitted under this license and requires a separate grant. Third-party code, dictionaries and assets remain under their own licenses, including MIT; see [Third-party notices](THIRD_PARTY_NOTICES.md) for the full scope.
+> License: original source code and project documentation in this toolkit are licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 grants no rights to Anthropic or other excluded parties. Third-party code, dictionaries and assets remain under their own licenses, including MIT; see [Third-party notices](THIRD_PARTY_NOTICES.md) for the full scope.
 >
 > Worth knowing before you start: this tool modifies Google Antigravity's `app.asar`. Google's general terms prohibit modifying its software, and a private repository does not change that. See the [Google Antigravity Additional Terms](https://antigravity.google/terms) and the [Google general terms](https://policies.google.com/terms) they reference.
 
@@ -214,9 +214,9 @@ The nine plugin IDs are `i18n-zh` (Simplified/Traditional interface translation)
 
 ## License and scope
 
-Original source code and project documentation in the current version of this toolkit are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), for noncommercial use only. The license makes the source available for personal study, research, and other noncommercial projects; commercial use is not granted under this license and requires separate authorization. Whether a particular use is commercial is determined by the [full license text](LICENSE).
+Original source code and project documentation in the current version of this toolkit are licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Anyone other than an excluded party may use, modify, and distribute the project, including commercially, under the license terms. Section 2 excludes Anthropic and covers systems such as Claude and Claude Code when operating for the benefit of Anthropic or its affiliates. Independent users may choose their own tools for their own non-Anthropic purposes. This gives Anthropic no right to retain the work or use it for training or evaluation. See the [full license text](LICENSE).
 
-People who received an earlier release under the MIT License retain the rights granted to them at that time. Upstream projects, dictionaries, dependencies, and assets also remain under their own licenses; the project's change of license does not relicense them. See the [third-party notices](THIRD_PARTY_NOTICES.md) for the full explanation. The old MIT text and copyright notices are preserved in [LICENSES/MIT.txt](LICENSES/MIT.txt).
+People who received an earlier release under the MIT License or PolyForm Noncommercial 1.0.0 retain the rights granted to them at that time. Upstream projects, dictionaries, dependencies, and assets also remain under their own licenses; the project's change of license does not relicense them. See the [third-party notices](THIRD_PARTY_NOTICES.md) for the full explanation. The old MIT text and copyright notices are preserved in [LICENSES/MIT.txt](LICENSES/MIT.txt).
 
 ---
 

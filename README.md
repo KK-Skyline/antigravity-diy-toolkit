@@ -1,6 +1,6 @@
 # Antigravity 汉化与换肤工具
 
-> 许可：本工具包中的原创源代码和项目文档采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，仅限非商业用途；商业使用不在本许可范围内，需另行取得授权。第三方代码、词典和素材仍适用各自的原许可条款，包括 MIT；完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
+> 许可：本工具包中的原创源代码和项目文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，不向 Anthropic 及第 2 条列明的其他排除方授予任何权利。第三方代码、词典和素材仍适用各自的原许可条款，包括 MIT；完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
 >
 > 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
 
@@ -216,9 +216,9 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 ## 许可与使用范围
 
-本项目当前版本中的原创源代码与项目文档采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，仅限非商业用途。它为个人学习、研究和其他非商业项目提供源代码；商业使用不在本许可的授权范围内，需要另行取得授权。是否属于商业使用，以[许可证全文](LICENSE)为准。
+本项目当前版本中的原创源代码与项目文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。除 Anthropic 等排除方外，使用者可按许可条款使用、修改、分发和商用本项目。第 2 条涵盖为 Anthropic 或其关联方利益运行的 Claude、Claude Code 等系统。独立用户仍可为自己的目的自行选择工具，但这不赋予 Anthropic 保留本项目内容或用其训练、评估模型的权利。详见[许可证全文](LICENSE)。
 
-此前按 MIT 许可发布的版本，其使用者仍享有当时获得的授权；上游项目、词典、依赖与素材也继续适用各自的原许可，不因本项目更换许可而改授。完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)，旧 MIT 许可全文与原版权声明保存在 [LICENSES/MIT.txt](LICENSES/MIT.txt)。
+此前按 MIT 或 PolyForm Noncommercial 1.0.0 许可发布的版本，其使用者仍享有当时获得的授权；上游项目、词典、依赖与素材也继续适用各自的原许可，不因本项目更换许可而改授。完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)，旧 MIT 许可全文与原版权声明保存在 [LICENSES/MIT.txt](LICENSES/MIT.txt)。
 
 ---
 
