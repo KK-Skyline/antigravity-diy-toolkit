@@ -1,12 +1,64 @@
-# Antigravity 汉化与换肤工具
+<a id="top"></a>
 
-> 许可：本工具包中的原创源代码和项目文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，不向 Anthropic 及第 2 条列明的其他排除方授予任何权利。第三方代码、词典和素材仍适用各自的原许可条款，包括 MIT；完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.svg" />
+  <img src="assets/readme/hero-light.svg" alt="Antigravity DIY Toolkit — 中文界面 · 动态壁纸 · 可读性控制" width="100%" />
+</picture>
+
+<br />
+<br />
+
+<a href="LICENSE"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/badge-license-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/badge-license-light.svg" />
+  <img src="assets/readme/badge-license-light.svg" alt="License: MITNC-1.0" height="28" />
+</picture></a>&nbsp;
+<a href="docs/VERIFY-2.42.0.md"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/badge-verified-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/badge-verified-light.svg" />
+  <img src="assets/readme/badge-verified-light.svg" alt="Checked: Win 2.42.0" height="28" />
+</picture></a>&nbsp;
+<a href="#1-环境准备"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/badge-node-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/badge-node-light.svg" />
+  <img src="assets/readme/badge-node-light.svg" alt="Node.js: >= 22.12" height="28" />
+</picture></a>&nbsp;
+<a href="#2-首次安装建立当前版本的基线"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/badge-mode-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/badge-mode-light.svg" />
+  <img src="assets/readme/badge-mode-light.svg" alt="Mode: 中文 / 纯换肤" height="28" />
+</picture></a>
+
+<br />
+<br />
+
+**简体中文** &nbsp;·&nbsp; [繁體中文](README_TW.md) &nbsp;·&nbsp; [English](README_EN.md)
+
+<sub>
+  <a href="#这是什么">这是什么</a> &nbsp;|&nbsp;
+  <a href="#作者的开发">作者的开发</a> &nbsp;|&nbsp;
+  <a href="#技术路线">技术路线</a> &nbsp;|&nbsp;
+  <a href="#先说说现在的版本边界">版本边界</a> &nbsp;|&nbsp;
+  <a href="#快速开始">快速开始</a> &nbsp;|&nbsp;
+  <a href="#双击脚本都在做什么">双击脚本</a> &nbsp;|&nbsp;
+  <a href="#命令行参数与插件设置">参数设置</a> &nbsp;|&nbsp;
+  <a href="#许可与使用范围">许可范围</a> &nbsp;|&nbsp;
+  <a href="#致谢与反馈">致谢与反馈</a>
+</sub>
+
+</div>
+
+<br />
+
+> [!CAUTION]
+> **许可**：本工具包中的原创源代码和项目文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，不向 Anthropic 及第 2 条列明的其他排除方授予任何权利。第三方代码、词典和素材仍适用各自的原许可条款，包括 MIT；完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
 >
-> 使用边界：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
+> **使用边界**：本工具会修改 Google Antigravity 的 `app.asar`。Google 通用条款禁止修改其软件；私有仓库不改变该条款。参见 [Google Antigravity 附加条款](https://antigravity.google/terms)及其引用的 [Google 通用条款](https://policies.google.com/terms)。
 
-**简体中文** | [繁體中文](README_TW.md) | [English](README_EN.md)
-
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 这是什么
 
@@ -34,6 +86,12 @@
 
 **界面不是一张大贴纸。** 从下往上，是静态壁纸帧或原生 `<video>`、可选的雨滴 Canvas、边缘暗角和 React 主界面，最后才是带毛玻璃效果的表面。亚克力主题用的是 Chromium 的 `backdrop-filter`，不会把整张界面截成一张背景图；配色会从当前壁纸里取，视频换了画面就重新采样，再平滑地过渡到新的强调色。`theme-studio` 还在输入舱上藏了点小心思：外沿有一圈 8 秒一轮的光学边框，上方常驻冬季雪景动画。页面切到后台时雪会停，系统开了“减少动态效果”时它会尊重这个选择，雪花也不会抢走鼠标点击；`Start voice mode` 按钮则特意保留官方背景填充和黑色图标。右下角的 `◐` 或 `Alt+R` 打开 `readability-control`，它只调画布和表面的透明度、蒙版强度以及面板自身的透明度，不改壁纸的像素、亮度滤镜和模糊度。背景要多透、文字要多稳，这个选择权留给坐在屏幕前的人。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/stack-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/stack-light.svg" />
+  <img src="assets/readme/stack-light.svg" alt="五层渲染栈职责隔离：壁纸底座层、雨滴粒子画布、边缘暗角遮罩、React 主界面层、亚克力表面与 Alt+R 可读性层" width="100%" />
+</picture>
+
 **翻译只翻译该翻译的地方。** 界面里的简繁文字主要交给固定版本的社区 DOM 翻译引擎和词典，简繁各有一套八千多条的词库，键名已经对齐；主进程的菜单、托盘与更新弹窗另走一套补丁。代码块、编辑器、对话正文和内置浏览器内容会被避开，免得把用户自己的字也一起“汉化”了。繁体中文用独立词库，安装时也可以明确选择不要汉化。
 
 **壁纸走本机，不绕远路。** `wallpaper_hub_server.js` 是个只监听 `127.0.0.1:3210` 的本地小管家，负责读取 Steam 的库配置和已经下载到本地的创意工坊项目，再把浏览器里的选择交给安装器，在锁内写入壁纸设置。客户端左侧栏的「壁纸」只是把它按需叫起来；客户端退了，它仍可以留在后台。服务只认带身份密钥的会话，并校验 Host、Origin 与 CSP；首次访问请从客户端入口打开。
@@ -44,15 +102,16 @@
 
 **最后，给客户端更新留一盏灯。** Antigravity 一升级，常常会把 `app.asar` 换回官方原版，之前注入的东西自然就不见了。`npm run check:update` 只读检查版本，`npm run audit:harness` 用 14 个主进程钩子锚点和三套插件组合环境做兼容审计。若结论是兼容，重新建立基线再装一次就行；若不兼容，它会指出失效位置，交给人或 AI 按插件去修。工具不保证永远跟得上新版客户端，但它尽量让“哪里断了”变成一件看得见的事。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 先说说现在的版本边界
 
-最近一轮公开记录停在 **Antigravity 2.42.0**：14/14 个锚点通过，三种插件组合的沙箱审计通过；重新注入后，实机确认中文界面和场景壁纸恢复。这轮没有开 CDP，没有重跑全量回归，2.42.0 新增的界面文案也没有逐条核对。更早的 2.41.3 做过更完整的功能验收，但那些结论不会自动算到 2.42.0 头上。想看具体做了什么、哪些没做，见 [2.42.0 更新核验](docs/VERIFY-2.42.0.md)和[开发交接](HANDOFF.md)。
+> [!IMPORTANT]
+> 最近一轮公开记录停在 **Antigravity 2.42.0**：14/14 个锚点通过，三种插件组合的沙箱审计通过；重新注入后，实机确认中文界面和场景壁纸恢复。这轮没有开 CDP，没有重跑全量回归，2.42.0 新增的界面文案也没有逐条核对。更早的 2.41.3 做过更完整的功能验收，但那些结论不会自动算到 2.42.0 头上。想看具体做了什么、哪些没做，见 [2.42.0 更新核验](docs/VERIFY-2.42.0.md)和[开发交接](HANDOFF.md)。
 
 Antigravity 以后还会更新。先按下面的自检跑一遍，再决定是重新注入，还是修锚点。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 快速开始
 
@@ -83,6 +142,7 @@ node localization_engine.js --wallpaper --only-skin --confirm-unverified-baselin
 node localization_engine.js --confirm-unverified-baseline
 ```
 
+> [!NOTE]
 > 这条命令会建立当前版本的基线备份，并同时完成本次注入，不是只备份。确认标志只是说明你确认了安装包的来源，不代表工具验证过 Google 的签名。还没有基线时，脚本和网页应用都会停下来。
 
 ### 3. 挑一张壁纸：先去选关，想细看再进壁纸库
@@ -120,7 +180,7 @@ Google 更新 Antigravity 时会覆盖 `app.asar`，之前的汉化和壁纸自�
    - **只是换了文件、钩子没变**：若核验结论是 `COMPATIBLE`，退出客户端，再跑一次第 2 步里带 `--confirm-unverified-baseline` 的安装命令；
    - **界面壳层或钩子真的变了**：按失效的锚点逐个插件修，补好对应的测试，再由你决定是否重装。脱敏后的修复也很欢迎提 PR，具体流程在 [维护与自迭代手册](docs/SELF_ITERATION_RUNBOOK.md) 里。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 双击脚本都在做什么
 
@@ -157,7 +217,7 @@ Google 更新 Antigravity 时会覆盖 `app.asar`，之前的汉化和壁纸自�
 
 这几个入口会通过 `sudo` 提权，把改动落在 `/Applications/Antigravity.app`。壁纸库可以直接用 `node wallpaper_hub_server.js --open-browser` 启动；其他参数请看 `node localization_engine.js --help`，帮助语言可以另外加 `--lang zh-CN`、`--lang zh-TW` 或 `--lang en`。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 命令行参数与插件设置
 
@@ -194,7 +254,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - **排障回退**：快速写入遇到异常时，可设环境变量 `AG_DISABLE_FAST_ASAR=1`，改走完整解包再打包的路径。
 - **更新自检**：`npm run check:update` 查版本，`npm run audit:harness` 跑锚点与沙箱审计。它们是只读检查，不等于把整套客户端功能都跑了一遍；结果怎么看、下一步做什么，以 [AGENTS.md](AGENTS.md) 和 [维护手册](docs/SELF_ITERATION_RUNBOOK.md) 为准。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 词典维护与已知限制
 
@@ -203,7 +263,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - **已知限制**：翻译引擎按界面文字匹配，聊天里和界面一模一样的英文短语也可能被显示成中文；真正发出去的内容不变。词典键名对齐只说明两边键的集合一致，不等于逐条验收过译文，动态规则仍可能让繁体界面出现简体中文。另外，2.42.0 新增的设置分段、插件审核确认等文案尚未逐条核对，可能还有漏翻。
 - **界面不止一个表面**：`theme-acrylic` 的透明层、`theme-studio` 的现代界面和 `readability-control` 的蒙版是三层不同的东西，会同时作用在界面上。遇到文字看不清，优先去可读性面板调高不透明度或蒙版强度，不必先把壁纸换掉。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 隐私、安全与运维边界
 
@@ -212,7 +272,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - 壁纸是你在本机 Wallpaper Engine 里已经订阅的内容；仓库不附带壁纸、客户端安装包或任何绕过正版的途径。是否允许把某个壁纸用于当前客户端，仍以原软件和内容作者的要求为准。
 - 安装锁只凭 PID 判断进程是否还活着，极端情况下 PID 被复用了，可能保守地拒绝写入。请确认没有安装器在跑，再核对锁、待恢复标记与基线，不要盲删。最后的进程检查和文件替换之间仍有一个很窄的竞态窗口；macOS 的签名权限、Windows 的文件锁行为，都以目标机器实测为准。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 许可与使用范围
 
@@ -220,7 +280,7 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 
 此前按 MIT 或 PolyForm Noncommercial 1.0.0 许可发布的版本，其使用者仍享有当时获得的授权；上游项目、词典、依赖与素材也继续适用各自的原许可，不因本项目更换许可而改授。完整说明见[第三方声明](THIRD_PARTY_NOTICES.md)，旧 MIT 许可全文与原版权声明保存在 [LICENSES/MIT.txt](LICENSES/MIT.txt)。
 
----
+<img src="assets/readme/divider.svg" alt="" width="100%" />
 
 ## 致谢与反馈
 
@@ -229,3 +289,8 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - 社区汉化、壁纸选关与原生预览的更多来源，写在[项目来源与设计参考](docs/PROJECT_REFERENCES.md)和[原生构建说明](native-src/README.md)里。
 - 本仓库不包含 Google Antigravity 或 Wallpaper Engine 的安装文件，也不拥有这些名字和商标。相关权利归各自权利人所有。
 - 用着不顺、发现漏翻，或者有想法，欢迎到 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 说一声；修复得不错也欢迎提 PR。
+
+<div align="center">
+  <br />
+  <sub><a href="#top">返回顶部 ↑</a></sub>
+</div>

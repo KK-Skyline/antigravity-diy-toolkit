@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 16" width="1200" height="16" role="presentation">
+  <defs>
+    <linearGradient id="divBeamL" gradientUnits="userSpaceOnUse" x1="60" y1="8" x2="586" y2="8">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#60A5FA" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="divBeamR" gradientUnits="userSpaceOnUse" x1="614" y1="8" x2="1140" y2="8">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#E8C589" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="divPrism" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#E8C589"/>
+    </linearGradient>
+  </defs>
+  <rect x="60" y="7.25" width="526" height="1.5" rx="0.75" fill="url(#divBeamL)"/>
+  <rect x="614" y="7.25" width="526" height="1.5" rx="0.75" fill="url(#divBeamR)"/>
+  <polygon points="600,3.5 604.5,8 600,12.5 595.5,8" fill="url(#divPrism)" fill-opacity="0.82"/>
+</svg>

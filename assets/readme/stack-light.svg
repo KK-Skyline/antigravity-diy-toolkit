@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-label="五层渲染栈职责隔离：壁纸底座层、雨滴粒子画布、边缘暗角遮罩、React 主界面层、亚克力表面与 Alt+R 可读性层">
+  <defs>
+    <clipPath id="stackClipL">
+      <rect x="0" y="0" width="1200" height="460" rx="20"/>
+    </clipPath>
+    <linearGradient id="beamTopL" gradientUnits="userSpaceOnUse" x1="80" y1="0" x2="1120" y2="0">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#2563EB" stop-opacity="0.72"/>
+      <stop offset="52%" stop-color="#6366F1" stop-opacity="0.78"/>
+      <stop offset="78%" stop-color="#D97706" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="optRimL" gradientUnits="userSpaceOnUse" x1="120" y1="120" x2="560" y2="230">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="ruleGradL" gradientUnits="userSpaceOnUse" x1="48" y1="0" x2="360" y2="0">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.65"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="plate5L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#EEF2FF" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="plate4L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF2FF" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#E0E7FF" stop-opacity="0.76"/>
+    </linearGradient>
+    <linearGradient id="plate3L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CBD5E1" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="plate2L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DBEAFE" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#BFDBFE" stop-opacity="0.56"/>
+    </linearGradient>
+    <linearGradient id="plate1L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#BFDBFE" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#DDD6FE" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#FDE68A" stop-opacity="0.88"/>
+    </linearGradient>
+    <radialGradient id="glowBL" cx="22%" cy="18%" r="45%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAL" cx="85%" cy="82%" r="42%">
+      <stop offset="0%" stop-color="#D97706" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="gridL" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1D1D1F" stroke-opacity="0.032" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <g clip-path="url(#stackClipL)" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'>
+    <rect x="0" y="0" width="1200" height="460" fill="#F5F5F7"/>
+    <rect x="0" y="0" width="1200" height="460" fill="url(#gridL)"/>
+    <rect x="0" y="0" width="1200" height="460" fill="url(#glowBL)"/>
+    <rect x="0" y="0" width="1200" height="460" fill="url(#glowAL)"/>
+    <rect x="80" y="0" width="1040" height="2.2" fill="url(#beamTopL)"/>
+
+    <!-- Header -->
+    <text x="48" y="42" font-size="11" font-weight="600" letter-spacing="1.2" fill="#2563EB">RENDERING ARCHITECTURE  ·  5-LAYER COMPOSITING</text>
+    <text x="48" y="72" font-size="23" font-weight="700" fill="#1D1D1F">界面不是一张大贴纸 — 五层渲染栈职责隔离</text>
+    <rect x="48" y="84" width="312" height="1.5" rx="0.75" fill="url(#ruleGradL)"/>
+
+    <!-- Subtle vertical axis guide -->
+    <line x1="358" y1="108" x2="358" y2="424" stroke="#1D1D1F" stroke-opacity="0.09" stroke-width="1" stroke-dasharray="4 5"/>
+
+    <!-- Layer 01 (bottom) -->
+    <g transform="translate(0, 224)">
+      <text x="72" y="168" font-size="12" font-weight="700" fill="#B45309" letter-spacing="0.6">01</text>
+      <polygon points="358,108 594,162 358,216 122,162" fill="#0F172A" fill-opacity="0.08"/>
+      <polygon points="358,102 594,156 358,210 122,156" fill="url(#plate1L)" stroke="#D97706" stroke-opacity="0.55" stroke-width="1.3"/>
+      <polygon points="348,144 374,156 348,168" fill="#1D1D1F" fill-opacity="0.52"/>
+      <circle cx="358" cy="156" r="24" fill="none" stroke="#B45309" stroke-opacity="0.35" stroke-width="1"/>
+    </g>
+
+    <!-- Layer 02 -->
+    <g transform="translate(0, 166)">
+      <text x="72" y="168" font-size="12" font-weight="700" fill="#2563EB" letter-spacing="0.6">02</text>
+      <polygon points="358,102 594,156 358,210 122,156" fill="url(#plate2L)" stroke="#2563EB" stroke-opacity="0.45" stroke-width="1.2"/>
+      <g stroke="#2563EB" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round">
+        <line x1="256" y1="142" x2="246" y2="164"/>
+        <line x1="306" y1="132" x2="294" y2="158"/>
+        <line x1="352" y1="144" x2="342" y2="168"/>
+        <line x1="408" y1="134" x2="396" y2="158"/>
+        <line x1="456" y1="146" x2="446" y2="166"/>
+        <line x1="324" y1="162" x2="314" y2="180"/>
+        <line x1="382" y1="164" x2="372" y2="182"/>
+      </g>
+    </g>
+
+    <!-- Layer 03 -->
+    <g transform="translate(0, 108)">
+      <text x="72" y="168" font-size="12" font-weight="700" fill="#475569" letter-spacing="0.6">03</text>
+      <polygon points="358,102 594,156 358,210 122,156" fill="url(#plate3L)" stroke="#64748B" stroke-opacity="0.48" stroke-width="1.2"/>
+      <polygon points="358,118 526,156 358,194 190,156" fill="#FFFFFF" fill-opacity="0.42" stroke="#475569" stroke-opacity="0.2" stroke-width="1"/>
+      <circle cx="358" cy="156" r="14" fill="#0F172A" fill-opacity="0.08"/>
+    </g>
+
+    <!-- Layer 04 -->
+    <g transform="translate(0, 50)">
+      <text x="72" y="168" font-size="12" font-weight="700" fill="#4F46E5" letter-spacing="0.6">04</text>
+      <polygon points="358,102 594,156 358,210 122,156" fill="url(#plate4L)" stroke="#6366F1" stroke-opacity="0.62" stroke-width="1.35"/>
+      <line x1="258" y1="156" x2="328" y2="140" stroke="#4F46E5" stroke-opacity="0.58" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="296" y1="168" x2="388" y2="146" stroke="#1D1D1F" stroke-opacity="0.26" stroke-width="2" stroke-linecap="round"/>
+      <line x1="334" y1="176" x2="432" y2="154" stroke="#1D1D1F" stroke-opacity="0.2" stroke-width="2" stroke-linecap="round"/>
+    </g>
+
+    <!-- Layer 05 (top) -->
+    <g transform="translate(0, -8)">
+      <text x="72" y="168" font-size="12" font-weight="700" fill="#2563EB" letter-spacing="0.6">05</text>
+      <polygon points="358,102 594,156 358,210 122,156" fill="url(#plate5L)" stroke="url(#optRimL)" stroke-width="1.9"/>
+      <polygon points="310,118 358,107 492,138 444,149" fill="#FFFFFF" fill-opacity="0.65"/>
+      <g transform="translate(358, 156)">
+        <circle cx="0" cy="0" r="15" fill="#FFFFFF" stroke="#D97706" stroke-opacity="0.88" stroke-width="1.4"/>
+        <path d="M 0 -9.5 A 9.5 9.5 0 0 1 0 9.5 Z" fill="#D97706" fill-opacity="0.9"/>
+        <circle cx="0" cy="0" r="9.5" fill="none" stroke="#D97706" stroke-opacity="0.88" stroke-width="1.2"/>
+      </g>
+    </g>
+
+    <!-- Connector rails + Right structured legend -->
+    <g>
+      <!-- Row 05 -->
+      <rect x="598" y="147.25" width="66" height="1.5" fill="#2563EB" fill-opacity="0.45"/>
+      <circle cx="598" cy="148" r="3" fill="#2563EB"/>
+      <rect x="668" y="122" width="484" height="52" rx="10" fill="#FFFFFF" stroke="#D5DDE8" stroke-width="1"/>
+      <rect x="680" y="138" width="28" height="20" rx="5" fill="#DBEAFE"/>
+      <text x="694" y="152" font-size="11" font-weight="700" text-anchor="middle" fill="#1D4ED8">05</text>
+      <text x="720" y="143" font-size="14" font-weight="600" fill="#1D1D1F">亚克力表面 + Alt+R 可读性层</text>
+      <text x="720" y="162" font-size="11.5" fill="#525C68">backdrop-filter · 只调透明度与遮罩，不改壁纸像素</text>
+
+      <!-- Row 04 -->
+      <rect x="598" y="205.25" width="66" height="1.5" fill="#4F46E5" fill-opacity="0.45"/>
+      <circle cx="598" cy="206" r="3" fill="#4F46E5"/>
+      <rect x="668" y="180" width="484" height="52" rx="10" fill="#FFFFFF" stroke="#D5DDE8" stroke-width="1"/>
+      <rect x="680" y="196" width="28" height="20" rx="5" fill="#E0E7FF"/>
+      <text x="694" y="210" font-size="11" font-weight="700" text-anchor="middle" fill="#4338CA">04</text>
+      <text x="720" y="201" font-size="14" font-weight="600" fill="#1D1D1F">React 主界面层</text>
+      <text x="720" y="220" font-size="11.5" fill="#525C68">#root (z-index: 1) · 保留原生交互、聚焦与菜单行为</text>
+
+      <!-- Row 03 -->
+      <rect x="598" y="263.25" width="66" height="1.5" fill="#64748B" fill-opacity="0.42"/>
+      <circle cx="598" cy="264" r="3" fill="#64748B"/>
+      <rect x="668" y="238" width="484" height="52" rx="10" fill="#FFFFFF" stroke="#D5DDE8" stroke-width="1"/>
+      <rect x="680" y="254" width="28" height="20" rx="5" fill="#E2E8F0"/>
+      <text x="694" y="268" font-size="11" font-weight="700" text-anchor="middle" fill="#334155">03</text>
+      <text x="720" y="259" font-size="14" font-weight="600" fill="#1D1D1F">边缘暗角遮罩</text>
+      <text x="720" y="278" font-size="11.5" fill="#525C68">body::after · --ag-scrim 平滑压暗，保护正文对比度</text>
+
+      <!-- Row 02 -->
+      <rect x="598" y="321.25" width="66" height="1.5" fill="#2563EB" fill-opacity="0.38"/>
+      <circle cx="598" cy="322" r="3" fill="#2563EB"/>
+      <rect x="668" y="296" width="484" height="52" rx="10" fill="#FFFFFF" stroke="#D5DDE8" stroke-width="1"/>
+      <rect x="680" y="312" width="28" height="20" rx="5" fill="#DBEAFE"/>
+      <text x="694" y="326" font-size="11" font-weight="700" text-anchor="middle" fill="#1D4ED8">02</text>
+      <text x="720" y="317" font-size="14" font-weight="600" fill="#1D1D1F">雨滴粒子画布（可选）</text>
+      <text x="720" y="336" font-size="11.5" fill="#525C68">canvas#ag-rain-canvas · 三层景深粒子，支持 auto / off</text>
+
+      <!-- Row 01 -->
+      <rect x="598" y="379.25" width="66" height="1.5" fill="#D97706" fill-opacity="0.48"/>
+      <circle cx="598" cy="380" r="3" fill="#D97706"/>
+      <rect x="668" y="354" width="484" height="52" rx="10" fill="#FFFFFF" stroke="#D5DDE8" stroke-width="1"/>
+      <rect x="680" y="370" width="28" height="20" rx="5" fill="#FEF3C7"/>
+      <text x="694" y="384" font-size="11" font-weight="700" text-anchor="middle" fill="#92400E">01</text>
+      <text x="720" y="375" font-size="14" font-weight="600" fill="#1D1D1F">壁纸底座层</text>
+      <text x="720" y="394" font-size="11.5" fill="#525C68">body::before / video#ag-wallpaper-video · 原生 GPU 解码与自动取色</text>
+    </g>
+
+    <!-- Outer crisp border -->
+    <rect x="0.5" y="0.5" width="1199" height="459" rx="19.5" fill="none" stroke="#D8DEE6" stroke-width="1"/>
+  </g>
+</svg>
