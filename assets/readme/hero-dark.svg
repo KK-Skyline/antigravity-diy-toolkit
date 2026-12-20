@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Antigravity DIY Toolkit — 中文界面 · 动态壁纸 · 可读性控制">
+  <defs>
+    <clipPath id="cardClip">
+      <rect x="0" y="0" width="1200" height="320" rx="20"/>
+    </clipPath>
+    <linearGradient id="beamTop" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#60A5FA" stop-opacity="0.85"/>
+      <stop offset="52%" stop-color="#818CF8" stop-opacity="0.9"/>
+      <stop offset="78%" stop-color="#E8C589" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="opticalStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.95"/>
+      <stop offset="52%" stop-color="#818CF8" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="bgWash" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1017"/>
+      <stop offset="55%" stop-color="#090C10"/>
+      <stop offset="100%" stop-color="#0D1016"/>
+    </linearGradient>
+    <linearGradient id="glassBack" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#192332" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#0E131B" stop-opacity="0.48"/>
+    </linearGradient>
+    <linearGradient id="glassSidebar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#11161D" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="glassComposer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141C27" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0D1219" stop-opacity="0.92"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="18%" cy="18%" r="46%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowIndigo" cx="76%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAmber" cx="88%" cy="88%" r="40%">
+      <stop offset="0%" stop-color="#E8C589" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#E8C589" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="subtleGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.024" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect x="0" y="0" width="1200" height="320" fill="url(#bgWash)"/>
+    <rect x="0" y="0" width="1200" height="320" fill="url(#subtleGrid)"/>
+    <rect x="0" y="0" width="1200" height="320" fill="url(#glowBlue)"/>
+    <rect x="0" y="0" width="1200" height="320" fill="url(#glowIndigo)"/>
+    <rect x="0" y="0" width="1200" height="320" fill="url(#glowAmber)"/>
+
+    <!-- Top optical hairline beam -->
+    <rect x="80" y="0" width="1040" height="2" fill="url(#beamTop)"/>
+
+    <!-- Left editorial block -->
+    <g font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'>
+      <!-- Eyebrow pill -->
+      <rect x="56" y="64" width="246" height="28" rx="14" fill="#111824" fill-opacity="0.88" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+      <circle cx="74" cy="78" r="3.5" fill="#60A5FA"/>
+      <circle cx="74" cy="78" r="6.5" fill="#60A5FA" fill-opacity="0.22"/>
+      <text x="89" y="82.5" font-size="11" font-weight="600" letter-spacing="1.1" fill="#B8C4D4">OPEN-SOURCE DESKTOP TOOLKIT</text>
+
+      <!-- Title -->
+      <text x="56" y="156" font-size="44" font-weight="700" letter-spacing="-0.8" fill="#F2F5F8">Antigravity DIY Toolkit</text>
+
+      <!-- Subtitle -->
+      <text x="56" y="198" font-size="20" font-weight="400" letter-spacing="0.2" fill="#A0ACB8">中文界面 · 动态壁纸 · 可读性控制</text>
+
+      <!-- Subtle rule -->
+      <rect x="56" y="225" width="236" height="1.4" rx="0.7" fill="url(#opticalStroke)" fill-opacity="0.65"/>
+
+      <!-- Bottom metadata -->
+      <text x="56" y="254" font-size="13.5" font-weight="400" fill="#7D8590">9 模块插件架构&#160;&#160;·&#160;&#160;支持纯换肤&#160;&#160;·&#160;&#160;可逆基线备份</text>
+    </g>
+
+    <!-- Right abstract architectural glass motif -->
+    <g transform="translate(768, 44)">
+      <!-- Soft back shadow pane -->
+      <rect x="26" y="12" width="332" height="204" rx="18" fill="#05070A" fill-opacity="0.55"/>
+
+      <!-- Layered frosted backdrop window -->
+      <rect x="16" y="4" width="338" height="208" rx="18" fill="url(#glassBack)" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+      <!-- Top rim highlight -->
+      <line x1="36" y1="5" x2="334" y2="5" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+
+      <!-- Thin-veil left sidebar strip -->
+      <rect x="28" y="16" width="76" height="184" rx="12" fill="url(#glassSidebar)" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+      <!-- Sidebar abstract bars -->
+      <rect x="40" y="34" width="40" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.22"/>
+      <rect x="40" y="52" width="52" height="5" rx="2.5" fill="#60A5FA" fill-opacity="0.38"/>
+      <rect x="40" y="68" width="46" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.14"/>
+      <rect x="40" y="84" width="34" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.12"/>
+      <rect x="40" y="172" width="24" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.12"/>
+
+      <!-- Translucent workspace surface panes -->
+      <rect x="118" y="16" width="224" height="92" rx="12" fill="#0E141E" fill-opacity="0.46" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+      <circle cx="138" cy="36" r="5" fill="#60A5FA" fill-opacity="0.55"/>
+      <rect x="150" y="33" width="110" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.2"/>
+      <rect x="134" y="54" width="172" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.12"/>
+      <rect x="134" y="68" width="142" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.10"/>
+      <rect x="134" y="82" width="96" height="5" rx="2.5" fill="#818CF8" fill-opacity="0.26"/>
+
+      <!-- Central dark-glass composer capsule with signature optical gradient stroke -->
+      <rect x="96" y="124" width="248" height="72" rx="16" fill="#05080D" fill-opacity="0.65"/>
+      <rect x="92" y="120" width="248" height="72" rx="16" fill="url(#glassComposer)" stroke="url(#opticalStroke)" stroke-width="1.6"/>
+      <rect x="110" y="138" width="136" height="6" rx="3" fill="#E6EDF3" fill-opacity="0.26"/>
+      <rect x="110" y="152" width="92" height="5" rx="2.5" fill="#A0ACB8" fill-opacity="0.20"/>
+      <!-- Minimal pill action chip inside composer -->
+      <rect x="278" y="156" width="44" height="20" rx="10" fill="url(#opticalStroke)" fill-opacity="0.24" stroke="url(#opticalStroke)" stroke-opacity="0.7" stroke-width="1"/>
+      <circle cx="300" cy="166" r="3" fill="#F2F5F8" fill-opacity="0.88"/>
+
+      <!-- Subtle optical refraction orb -->
+      <circle cx="348" cy="18" r="24" fill="#818CF8" fill-opacity="0.12"/>
+      <circle cx="348" cy="18" r="11" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+
+      <!-- Minimalist contrast half-circle badge (Readability Control motif) -->
+      <g transform="translate(342, 200)">
+        <circle cx="0" cy="0" r="20" fill="#11161D" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.2"/>
+        <circle cx="0" cy="0" r="9.5" fill="none" stroke="#E8C589" stroke-opacity="0.85" stroke-width="1.5"/>
+        <path d="M 0 -9.5 A 9.5 9.5 0 0 1 0 9.5 Z" fill="#E8C589" fill-opacity="0.85"/>
+      </g>
+    </g>
+
+    <!-- Outer hairline border -->
+    <rect x="0.5" y="0.5" width="1199" height="319" rx="19.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+  </g>
+</svg>

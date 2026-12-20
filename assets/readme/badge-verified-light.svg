@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 182 28" width="182" height="28" role="img" aria-label="Verified: Win 2.41.3">
+  <rect x="0.5" y="0.5" width="181" height="27" rx="6" fill="#F5F5F7" stroke="#D0D7DE" stroke-width="1"/>
+  <path d="M 84 1 H 175.5 A 5.5 5.5 0 0 1 181 6.5 V 21.5 A 5.5 5.5 0 0 1 175.5 27 H 84 Z" fill="#ECFDF5"/>
+  <line x1="84" y1="1" x2="84" y2="27" stroke="#D0D7DE" stroke-width="1"/>
+  <circle cx="14" cy="14" r="3.2" fill="#059669"/>
+  <g font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif' font-size="11.5" text-anchor="middle">
+    <text x="50" y="18" fill="#525C68" font-weight="500">Verified</text>
+    <text x="132.5" y="18" fill="#065F46" font-weight="600">Win 2.41.3</text>
+  </g>
+</svg>
