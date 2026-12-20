@@ -48,7 +48,8 @@ function fixture() {
     });
     let nextOperationId;
     vm.runInContext(
-        'let applicationRevision = 0, watchedApplication, statusTimer, authSession = true, activeResourceId = "", loadingCatalogTail = false, currentFilter = "all", selectedWp;' +
+        'let applicationRevision = 0, watchedApplication, statusTimer, authSession = true, activeResourceId = "", loadingCatalogTail = false, currentFilter = "all", selectedWp, inspectorReady = true, submittingApplication = false;' +
+        'function updateApplyAvailability() {}' +
         bodies, context, { filename: 'hub.status.excerpt.js' }
     );
     const evalIn = script => vm.runInContext(script, context);

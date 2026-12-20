@@ -119,16 +119,17 @@ export async function loadLibrary() {
     // The same Workshop number can exist in two libraries, so the candidate id is the resource identity.
     // 同一个 Workshop 编号可能出现在两个库里，所以候选页用资源身份作 id。
     identities.clear();
-    const items = library.wallpapers.filter(w => w.previewRevision && w.hasPreview !== false).map(w => {
+    const items = library.wallpapers.map(w => {
+      const hasPreview = Boolean(w.previewRevision && w.hasPreview !== false);
       identities.set(w.resourceId, { workshopId: w.id, resourceId: w.resourceId });
       return { id: w.resourceId, workshopId: w.id, title: w.title || 'Wallpaper ' + w.id,
         type: String(w.type || 'scene').toLowerCase(), tags: [], hasAnimated: Boolean(w.hasAnimated),
-        previewRevision: w.previewRevision, videoRevision: null };
+        hasPreview, previewRevision: hasPreview ? w.previewRevision : null, videoRevision: null };
     });
     library = { items, activeId: library.activeResourceId || null };
   }
   revisions.clear();
-  for (const item of library.items) revisions.set(item.id, item.previewRevision);
+  for (const item of library.items) if (item.previewRevision) revisions.set(item.id, item.previewRevision);
   return library;
 }
 
@@ -244,7 +245,13 @@ setInUseProbe(texturesInUse);
 // 在正式 Hub 上，「超清」先要真实高清静态图；404 表示没有，改为对原位图重采样。
 if (REAL_HUB) setHdSource(async ({ previewId, previewRevision }) => {
   if (!previewId || !previewRevision || revisions.get(previewId) !== previewRevision) return null;
-  const res = await hubFetch('/api/preview-hd/' + encodeURIComponent(previewId) + '?revision=' + encodeURIComponent(previewRevision));
+  const url = '/api/preview-hd/' + encodeURIComponent(previewId) + '?revision=' + encodeURIComponent(previewRevision);
+  let res = await hubFetch(url);
+  if (res.status === 503) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    if (revisions.get(previewId) !== previewRevision) return null;
+    res = await hubFetch(url);
+  }
   if (res.status === 404) return null;
   if (!res.ok) throw new Error('HD still HTTP ' + res.status);
   return createImageBitmap(await res.blob(), { imageOrientation: 'flipY' });
@@ -998,7 +1005,16 @@ export function createEditorPreview(width, { bg, ghostPx, sidebarScrim = false }
 // 正式 Hub 的取值范围；候选滑块可能更宽且以百分比计，在此换算并夹紧。
 const HUB_RANGES = { opacity: [0.15, 1], blur: [0, 25], brightness: [50, 150], contrast: [50, 160], saturate: [30, 180], darken: [0, 50] };
 const APPLY_POLL_MS = 1000;
-const APPLY_WAIT_MS = 120_000;
+const APPLY_PREPARED_POLL_MS = 5000;
+const APPLY_STATUS_WAIT_MS = 120_000;
+
+async function readApplication(operationId, signal) {
+  const route = '/api/application' + (operationId ? '?operationId=' + encodeURIComponent(operationId) : '');
+  const timeout = AbortSignal.timeout(10_000);
+  const res = await hubFetch(route, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
 
 function hubSettings(params = {}) {
   const settings = {};
@@ -1015,37 +1031,103 @@ function operationId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Resolves only once the workbench reports the wallpaper visible; rejects with the Hub's own explanation.
-// 只有工作台报告已出画才算成功；失败时带回正式 Hub 的原因说明。
-async function applyToHub(id, params, onProgress) {
-  const identity = identities.get(id);
-  if (!identity) throw new HubError('这张壁纸已不在目录里，请刷新后重试。', 'RESOURCE_CHANGED');
-  const operation = operationId();
-  const res = await hubFetch('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...identity, operationId: operation, autoRestart: true, ...hubSettings(params),
-      frameRate: normalizeFrameRate(params.frameRate) }) });
-  let data = await res.json().catch(() => ({}));
-  const deadline = Date.now() + APPLY_WAIT_MS;
+async function watchApplication(identity, data, onProgress, signal) {
+  const { operationId, resourceId } = identity;
+  let lastConfirmed = null;
+  const lookupUntil = Date.now() + APPLY_STATUS_WAIT_MS;
+  let queryError;
   for (;;) {
-    const current = data.operation?.operationId === operation ? data.operation : null;
-    if (current?.status === 'visible') return { success: true, message: '已在 Antigravity 中显示' };
-    if (current && ['failed', 'unavailable'].includes(current.status)) {
-      throw new HubError(current.error || data.error || '应用失败。', current.code);
+    signal?.throwIfAborted();
+    const current = data?.operation;
+    if (current?.operationId === operationId && current.resourceId === resourceId) {
+      if (current.status === 'visible') {
+        return { success: true, activeId: data.activeResourceId,
+          message: data.activeResourceId === resourceId ? '已在 Antigravity 中显示' : '这张壁纸曾成功显示，当前已切换' };
+      }
+      if (['failed', 'unavailable'].includes(current.status)) {
+        throw new HubError(current.error || data.error || '应用失败。', current.code);
+      }
+      if (['requested', 'prepared'].includes(current.status)) {
+        lastConfirmed = current;
+        onProgress?.(current.manualStartRequired ? '已准备好，请手动打开 Antigravity' :
+          current.phase === 'attempt-open' ? 'Antigravity 正在尝试显示…' :
+          current.status === 'prepared' ? '已准备好，等待 Antigravity 显示…' : '正在准备壁纸…', current);
+      }
+    } else if (queryError) {
+      onProgress?.(lastConfirmed?.manualStartRequired ? '请手动打开 Antigravity（状态查询暂断）' : '状态查询暂时中断，正在重试…');
+    } else {
+      onProgress?.('正在确认本次应用请求…');
     }
-    if (!current && !res.ok && data.code) throw new HubError(data.error || '应用失败。', data.code);
-    if (current?.manualStartRequired) onProgress?.('已准备好，请手动打开 Antigravity');
-    else if (current?.status === 'prepared') onProgress?.('已准备好，等待 Antigravity 显示…');
-    if (Date.now() > deadline) {
-      throw Object.assign(new HubError('还没收到工作台出画确认，请在 Antigravity 里查看。', 'APPLY_PENDING'), { pending: true });
+    if (Date.now() >= lookupUntil) {
+      if (data?.operation === lastConfirmed && lastConfirmed?.status === 'prepared') {
+        return { pending: true, activeId: data.activeResourceId, message: lastConfirmed.manualStartRequired ?
+          '请手动打开 Antigravity，刷新选关页查状态。' : '壁纸已准备，刷新选关页可查看显示状态。' };
+      }
+      throw new HubError(lastConfirmed?.manualStartRequired ? '请手动打开 Antigravity，刷新选关页查状态。' :
+        '无法确认应用状态，刷新选关页可重新查询。', queryError ? 'APPLY_STATUS_UNAVAILABLE' : 'APPLY_UNCONFIRMED');
     }
-    await new Promise(resolve => setTimeout(resolve, APPLY_POLL_MS));
-    const poll = await hubFetch('/api/application?operationId=' + operation);
-    data = await poll.json().catch(() => ({}));
+    const delay = lastConfirmed?.status === 'prepared' && !queryError ? APPLY_PREPARED_POLL_MS : APPLY_POLL_MS;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    signal?.throwIfAborted();
+    try {
+      data = await readApplication(operationId, signal);
+      queryError = null;
+    } catch (error) {
+      if (error.code === 'HUB_SESSION_REQUIRED') throw error;
+      data = null;
+      queryError = error;
+    }
   }
 }
 
-export async function applyWallpaper(id, params, onProgress) {
-  if (REAL_HUB) return applyToHub(id, params, onProgress);
+export async function restoreWallpaperApplication(onProgress, signal) {
+  let data;
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      data = await readApplication(null, signal);
+      break;
+    } catch (error) {
+      if (error.code === 'HUB_SESSION_REQUIRED' || signal?.aborted) throw error;
+      if (attempt >= 2) throw new HubError('无法查询应用状态，刷新选关页可重新查询。', 'APPLY_STATUS_UNAVAILABLE');
+      onProgress?.('状态查询暂时中断，正在重试…');
+      await new Promise(resolve => setTimeout(resolve, APPLY_POLL_MS));
+    }
+  }
+  const latest = data.latestRequest;
+  const current = latest?.status === 'requested' ? latest : data.pendingOperation || data.operation;
+  if (['requested', 'prepared'].includes(current?.status)) {
+    return watchApplication(current, { ...data, operation: current }, onProgress, signal);
+  }
+  if (current?.code === 'WALLPAPER_RECOVERY_PENDING') {
+    throw new HubError(current.error, current.code);
+  }
+  return { activeId: data.activeResourceId };
+}
+
+async function applyToHub(id, params, onProgress, signal) {
+  const identity = identities.get(id);
+  if (!identity) throw new HubError('这张壁纸已不在目录里，请刷新后重试。', 'RESOURCE_CHANGED');
+  const request = { ...identity, operationId: operationId() };
+  let res, data;
+  try {
+    res = await hubFetch('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...request, autoRestart: true, ...hubSettings(params),
+        frameRate: normalizeFrameRate(params.frameRate) }) });
+    data = await res.json();
+  } catch (error) {
+    if (error.code === 'HUB_SESSION_REQUIRED') throw error;
+    console.warn('[Wallpapers] Apply response unavailable:', error);
+  }
+  if (res && res.status >= 400 && res.status < 500 &&
+      (data?.operation?.operationId !== request.operationId || data.operation.resourceId !== request.resourceId)) {
+    throw new HubError(data?.error || '应用请求被拒绝（HTTP ' + res.status + '）。', data?.code);
+  }
+  return watchApplication(request, data, onProgress, signal);
+}
+
+export async function applyWallpaper(id, params, onProgress, signal) {
+  if (REAL_HUB) return applyToHub(id, params, onProgress, signal);
   // The prototype server knows nothing of the frame rate: only the real Hub receives it.
   // 原型服务不认帧率：只有正式 Hub 会收到它。
   const { frameRate, ...rest } = params;
@@ -1075,9 +1157,9 @@ export function createToast(hud, theme) {
   return {
     panel: p,
     show(msg, ms = 2600) {
-      p.state.msg = msg; p.redraw();
+      if (p.state.msg !== msg) { p.state.msg = msg; p.redraw(); }
       clearTimeout(timer);
-      timer = setTimeout(() => { p.state.msg = ''; p.redraw(); }, ms);
+      if (Number.isFinite(ms)) timer = setTimeout(() => { p.state.msg = ''; p.redraw(); }, ms);
     },
   };
 }

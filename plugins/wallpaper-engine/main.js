@@ -141,7 +141,7 @@ function forgetMediaView(view) {
     if (effectiveOriginal?.sender === view.sender) teardownEffective(effectiveOriginal);
     mediaViews.delete(view.sender);
     for (const [event, handler] of view.listeners) view.sender.removeListener(event, handler);
-    owners.get(view.sender)?.();
+    owners.get(view.sender)?.revoke();
 }
 
 function suspendMediaView(view) {
@@ -150,7 +150,7 @@ function suspendMediaView(view) {
     if (view.suspended) return;
     view.suspended = true;
     view.generation++;
-    owners.get(view.sender)?.();
+    owners.get(view.sender)?.revoke();
     view.sender.send('antigravity:wallpaper-unavailable');
 }
 
@@ -305,8 +305,10 @@ function promotePresentation(lease) {
         return false;
     }
     if (!promoted) return false;
-    // The playing grant stays with the page until its next state read replaces it, so the video keeps running.
-    // 正在播放的授权保留到页面下一次读取状态时再替换，视频不会中断。
+    // Keep the playing grant when the steady read resolves to this exact operation and file revision.
+    // 稳态读取仍指向同一操作和文件版本时，保留正在播放的授权。
+    const grant = owners.get(lease.sender);
+    if (grant && grant.revoke === lease.releaseVideo) grant.steady = true;
     lease.releaseVideo = undefined;
     disarm(lease);
     releaseOwnedAttempt(lease);
@@ -538,7 +540,11 @@ function armPresentation(owner, frame, origin, installation) {
             lease.remaining -= performance.now() - lease.timerStarted;
             lease.timerStarted = undefined;
         }
-        if (presentation !== lease || lease.browserHole || lease.preparing || !canPresent(window)) return;
+        if (presentation !== lease || lease.browserHole || lease.preparing || !canPresent(window)) {
+            lease.visibleSince = undefined;
+            return;
+        }
+        lease.visibleSince ??= performance.now();
         if (!sender.isDestroyed()) sender.send('antigravity:wallpaper-recheck');
         lease.timerStarted = performance.now();
         lease.timer = setTimeout(() => {
@@ -672,13 +678,23 @@ function mediaHost() {
     return endpoint;
 }
 
-async function grantVideo(sender, frame, origin, video, deployment, lease) {
+async function grantVideo(view, video, deployment, playbackId, lease, effective) {
+    const { sender, frame, origin } = view;
+    const previous = owners.get(sender);
     const debuggerClient = sender.debugger;
+    if (!lease && effective?.status === 'visible' && previous?.steady && previous.url && previous.playbackId === playbackId &&
+        previous.operation && sameAttempt(previous.operation, effective) && previous.frame === frame &&
+        previous.origin === origin && matchingDeployment(previous.deployment, deployment) &&
+        debuggerClient?.isAttached() && !sender.isDevToolsOpened?.() && atGrantedPage(previous)) {
+        return previous.url;
+    }
+    previous?.revoke();
     if (!debuggerClient || debuggerClient.isAttached() || sender.isDevToolsOpened?.()) return null;
     const route = '/wallpaper/' + crypto.randomBytes(24).toString('hex');
     const frameUrl = new URL(frame.url);
     const grant = { sender, frame, origin, filePage: frameUrl.protocol === 'file:' ? fileURLToPath(frameUrl) : null,
-        deployment, proof: crypto.randomBytes(32),
+        deployment, playbackId, operation: lease?.expected ?? effective, steady: !lease,
+        proof: crypto.randomBytes(32),
         mime: path.extname(video.path).toLowerCase() === '.webm' ? 'video/webm' : 'video/mp4', streams: new Set() };
     let attached = false;
     let revoked = false;
@@ -705,7 +721,7 @@ async function grantVideo(sender, frame, origin, video, deployment, lease) {
         sender.removeListener('destroyed', onGone);
         debuggerClient.removeListener('message', intercept);
         debuggerClient.removeListener('detach', onDetach);
-        owners.delete(sender);
+        if (owners.get(sender) === grant) owners.delete(sender);
         try { if (attached && !detached && debuggerClient.isAttached()) debuggerClient.detach(); } catch {}
         if (notify && atGrantedPage(grant)) sender.send('antigravity:wallpaper-video-revoked');
     };
@@ -733,7 +749,8 @@ async function grantVideo(sender, frame, origin, video, deployment, lease) {
         if (!atGrantedPage(grant)) { revoke(); return null; }
         debuggerClient.attach('1.3');
         attached = true;
-        owners.set(sender, revoke);
+        grant.revoke = revoke;
+        owners.set(sender, grant);
         if (lease) lease.releaseVideo = revoke;
         sender.on('did-start-navigation', navigate);
         sender.once('devtools-opened', onDevTools);
@@ -749,7 +766,7 @@ async function grantVideo(sender, frame, origin, video, deployment, lease) {
         mainFrameId = tree.frameTree.frame.id;
         await debuggerClient.sendCommand('Fetch.enable', { patterns: [{ urlPattern: url, resourceType: 'Media' }] });
         if (revoked || !mainFrameId || !atGrantedPage(grant)) { revoke(); return null; }
-        grant.revoke = revoke;
+        grant.url = url;
         grants.set(route, grant);
         return url;
     } catch (error) {
@@ -1159,29 +1176,42 @@ function suspendedOriginalState(view, loaded) {
 
 async function loadMedia(view, settings, selected, deployment, lease, effective) {
     const { enabled, workshopId, monitor, ...config } = wallpaperSettings(settings);
-    if (!enabled || !selected || selected.selectedId !== workshopId || typeof selected.dir !== 'string') return null;
+    const revokeVideo = () => owners.get(view.sender)?.revoke();
+    if (!enabled || !selected || selected.selectedId !== workshopId || typeof selected.dir !== 'string') {
+        revokeVideo();
+        return null;
+    }
     const generation = view.generation;
     const available = () => view.generation === generation && atSamePage(view) && mediaDeploymentIsLive(deployment);
     if (!available()) return null;
     if (selected.resourceId && ['scene', 'web'].includes(selected.projectType)) {
+        revokeVideo();
         return lease ? loadOriginalMedia(view, selected, deployment, lease, config, available)
             : loadEffectiveOriginal(view, selected, deployment, config, available, effective);
     }
-    const { poster, video } = presentationResources(selected);
+    let resources, dataUrl;
+    try {
+        resources = presentationResources(selected);
+        const { poster } = resources;
+        dataUrl = poster ? 'data:' + IMAGE_MIME[path.extname(poster.path).toLowerCase()] + ';base64,' +
+            readLocalFile(poster).toString('base64') : '';
+    } catch (error) {
+        revokeVideo();
+        throw error;
+    }
+    const { poster, video } = resources;
+    if (!video) revokeVideo();
     if (selected.resourceId && selected.projectType === 'video' && !video) return null;
-    const videoUrl = video ? await grantVideo(view.sender, view.frame, view.origin, video, deployment, lease) : null;
-    if (lease && selected.projectType === 'video' && !videoUrl) return null;
     if (lease && selected.projectType === 'image' && !poster) return null;
-    if (!available()) return null;
-    const dataUrl = poster ? 'data:' + IMAGE_MIME[path.extname(poster.path).toLowerCase()] + ';base64,' +
-        readLocalFile(poster).toString('base64') : '';
+    const playbackId = video ? crypto.createHmac('sha256', playbackIdentityKey)
+        .update(JSON.stringify([deployment.id, video.path, fileRevision(video)])).digest('hex') : undefined;
+    const videoUrl = video ? await grantVideo(view, video, deployment, playbackId, lease, effective) : null;
+    if (lease && selected.projectType === 'video' && !videoUrl) return null;
     if (!available()) return null;
     if (!(poster || videoUrl)) return null;
     const intensity = selected.effects?.rain?.intensity;
-    const videoPlaybackId = videoUrl ? crypto.createHmac('sha256', playbackIdentityKey)
-        .update(JSON.stringify([deployment.id, video.path, fileRevision(video)])).digest('hex') : undefined;
     return {
-        type: videoUrl ? 'video' : 'image', config, dataUrl, videoUrl, videoPlaybackId,
+        type: videoUrl ? 'video' : 'image', config, dataUrl, videoUrl, videoPlaybackId: videoUrl ? playbackId : undefined,
         effects: typeof intensity === 'number' && intensity >= 0 && intensity <= 1 ? { rain: { intensity } } : {}
     };
 }
@@ -1207,7 +1237,6 @@ ipcMain.handle('antigravity:wallpaper-state', async (event, ...args) => {
         if (presentation && (installation.presentation?.status !== 'prepared' ||
             !sameAttempt(installation.presentation, presentation.expected))) cancelPresentation(presentation);
         if (presentation?.sender === sender) return presentation.loading;
-        owners.get(sender)?.();
         if (installation.presentation?.status === 'prepared' && !presentation) {
             let owner;
             try {
@@ -1224,6 +1253,7 @@ ipcMain.handle('antigravity:wallpaper-state', async (event, ...args) => {
                 catch (error) { reportPersistenceError(error); }
                 const { settings, media } = installation.candidate;
                 if (lease) {
+                    owners.get(sender)?.revoke();
                     lease.loading = (async () => {
                         let failure = 'MEDIA_INVALID';
                         try {
@@ -1321,10 +1351,11 @@ ipcMain.handle('antigravity:wallpaper-presentation', (event, operationId, nonce,
         if (status === 'original-presented') {
             // Frames must have reached the page and kept drawing before the wallpaper becomes the effective one.
             // 帧必须已抵达页面并持续绘制，壁纸才会成为生效壁纸。
-            // The main process keeps its own clock: the page's claim counts only after a frame was delivered for a full second.
-            // 主进程自己计时：页面的声明只有在帧已交付满一秒之后才算数。
+            // The main process measures a full visible second after delivery, even when the scene stays static.
+            // 主进程在交付后独立累计一整秒可见时间，场景静止时也一样。
             if (!lease.originalPlayback || !lease.originalReceiverReady || !lease.mediaReady || lease.browserHole ||
-                lease.firstDeliveredAt === undefined || performance.now() - lease.firstDeliveredAt < PRESENTED_MIN_MS ||
+                lease.firstDeliveredAt === undefined || lease.visibleSince === undefined ||
+                performance.now() - Math.max(lease.firstDeliveredAt, lease.visibleSince) < PRESENTED_MIN_MS ||
                 !canPresent(lease.window) || lease.sender.isDevToolsOpened?.()) return false;
             return promoteOriginal(lease);
         }

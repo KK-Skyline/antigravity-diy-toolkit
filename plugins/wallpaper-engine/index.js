@@ -286,7 +286,6 @@ module.exports = {
     const PRESENTED_MS = 1000;
     const PRESENTED_FRAMES = 12;
     const PRESENTED_POLL_MS = 250;
-    let presentedRun;
     let originalRun;
     let originalTarget;
     let pausedOriginal;
@@ -391,7 +390,7 @@ module.exports = {
                 layer?.toggleAttribute('data-ag-browser-hole', suspended);
             }
             reportBrowserHole(originalTarget?.wp || pendingVideo?.wp || currentWp);
-            if (!suspended && currentWp?.presentation) checkPresentation(currentWp);
+            updatePresentationVisibility();
         });
         browserHoleObserver.observe(document.body, { attributeFilter: ['data-has-browser-hole'] });
     }
@@ -629,16 +628,21 @@ module.exports = {
 
     function checkPresentation(wp) {
         const suspended = () => document.hidden || !window.innerWidth || !window.innerHeight || browserHole();
-        if (!wp.presentation || presentationCheck === wp || suspended() || !document.body) return;
-        presentationCheck = wp;
-        const active = () => currentWp === wp && wp.presentation;
+        if (!wp.presentation || presentationCheck?.wp === wp || suspended() || !document.body) return;
+        const run = { wp };
+        presentationCheck = run;
+        const active = () => presentationCheck === run && currentWp === wp && wp.presentation;
         const finish = async status => {
             if (!active()) return;
-            const accepted = await reportPresentation(wp, status);
-            if (presentationCheck === wp && !accepted) {
+            if (suspended()) {
                 presentationCheck = null;
-                setTimeout(() => { if (active()) checkPresentation(wp); }, 200);
-            } else if (presentationCheck === wp && status === 'media-ready') {
+                return;
+            }
+            const accepted = await reportPresentation(wp, status);
+            if (active() && !accepted) {
+                presentationCheck = null;
+                setTimeout(() => { if (currentWp === wp) checkPresentation(wp); }, 200);
+            } else if (active() && status === 'media-ready') {
                 confirmPresented();
             }
         };
@@ -647,11 +651,7 @@ module.exports = {
         const confirmPresented = () => {
             const isVideo = wp.type === 'video';
             const media = isVideo ? videoEl : imageEl;
-            // Only the newest observation may continue; a retried check must not revive an older chain.
-            // 只有最新一轮观察可以继续；重试检查时旧的回调链不能复活。
-            const run = {};
-            presentedRun = run;
-            const still = () => presentedRun === run && active() && presentationCheck === wp &&
+            const still = () => active() &&
                 (isVideo ? videoEl : imageEl) === media && media.currentSrc === (isVideo ? wp.videoUrl : wp.dataUrl);
             const drawable = () => drawableMedia(isVideo ? videoHost : imageHost, media);
             let firstAt;
@@ -664,6 +664,7 @@ module.exports = {
                 firstAt = undefined;
                 frames = 0;
                 videoFrames = 0;
+                lastPresented = undefined;
                 // A visible page held by a browser hole is polled slowly instead of on every frame.
                 // 页面可见但被 browser hole 挂起时低频轮询，不逐帧空转。
                 if (paused) setTimeout(() => requestAnimationFrame(onFrame), PRESENTED_POLL_MS);
@@ -791,6 +792,7 @@ module.exports = {
         if (!options.keepPaused && !options.preserveDrawn) dropPausedOriginal();
         if (!target) return;
         originalTarget = null;
+        originalRun = null;
         if (options.preserveDrawn && target.drawn) {
             dropPausedOriginal();
             pausedOriginal = { canvas: target.canvas, host: target.host };
@@ -871,6 +873,20 @@ module.exports = {
             requestAnimationFrame(onFrame);
         }
         requestAnimationFrame(onFrame);
+    }
+
+    function updatePresentationVisibility() {
+        // Hidden documents can suspend every frame callback before the next frame can reset its observations.
+        // 文档隐藏时可能暂停所有帧回调，必须在事件中清除本轮观察。
+        if (document.hidden || !window.innerWidth || !window.innerHeight || browserHole()) {
+            presentationCheck = null;
+            originalRun = null;
+            return;
+        }
+        if (currentWp?.presentation) checkPresentation(currentWp);
+        if (originalTarget?.drawn && !originalTarget.presented && !originalRun) {
+            confirmOriginalPresented(originalTarget);
+        }
     }
 
     function rejectOriginalReceiver(operationId, nonce, error) {
@@ -1139,9 +1155,9 @@ module.exports = {
             }).catch(error => console.warn('[Antigravity] Wallpaper Engine 状态不可用:', error.name));
         };
         const retryVisible = () => { if (currentWp?.presentation) checkPresentation(currentWp); };
-        document.addEventListener('visibilitychange', retryVisible);
+        document.addEventListener('visibilitychange', updatePresentationVisibility);
         window.addEventListener('focus', retryVisible);
-        window.addEventListener('resize', retryVisible);
+        window.addEventListener('resize', updatePresentationVisibility);
         ipc.on('antigravity:wallpaper-recheck', retryVisible);
         ipc.on('antigravity:wallpaper-refresh', refresh);
         refresh();

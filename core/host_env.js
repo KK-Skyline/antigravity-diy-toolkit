@@ -8,7 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 // IMPORTANT: Always call child_process.execFileSync(...) via the module object
 // rather than destructuring at top-level, so test shims (--require) can intercept
-// tasklist, taskkill, /usr/bin/pgrep, and /usr/bin/osascript.
+// PowerShell, /usr/bin/pgrep, and /usr/bin/osascript.
 
 function macClientPids(installDir) {
     let output;
@@ -45,12 +45,122 @@ function macClientPids(installDir) {
     });
 }
 
-function checkIfAppIsRunning(installDir) {
-    if (process.platform === 'win32') {
-        const stdout = child_process.execFileSync('tasklist', ['/fi', 'imagename eq Antigravity.exe', '/nh'], {
-            encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true
+function windowsClientExecutable(installDir, resourcesDir) {
+    // The installer may select a child archive even if the installation root is itself named resources.
+    // 即使安装根目录也叫 resources，安装器仍可能选中其子目录里的归档。
+    const directory = fs.realpathSync.native(path.resolve(installDir));
+    const direct = resourcesDir ? path.resolve(installDir) === path.resolve(resourcesDir)
+        : !fs.existsSync(path.join(directory, 'resources'));
+    const root = direct && path.basename(directory).toLowerCase() === 'resources' ? path.dirname(directory) : directory;
+    return path.join(root, 'Antigravity.exe');
+}
+
+function windowsExecutableIdentity(executable) {
+    const normalized = fs.realpathSync.native(executable);
+    if (path.dirname(normalized) !== fs.realpathSync.native(path.dirname(executable))) {
+        throw new Error('Executable resolves outside its installation directory');
+    }
+    return normalized;
+}
+
+const WINDOWS_PROCESS_SCAN = `
+$clients = @(foreach ($client in [Diagnostics.Process]::GetProcessesByName('Antigravity')) {
+    try {
+        if ($client.HasExited) { continue }
+        $null = $client.Handle
+        if ($client.HasExited) { continue }
+        @{ pid = $client.Id; path = $client.MainModule.FileName; started = [string]($client.StartTime.ToUniversalTime().Ticks) }
+    } catch {
+        if (!$client.HasExited) { throw }
+    } finally {
+        $client.Dispose()
+    }
+})
+ConvertTo-Json -InputObject $clients -Compress
+`;
+
+// Keep the process handle open from identity verification through the close request.
+// 从核验进程身份到发出关闭请求期间一直持有同一进程句柄。
+const WINDOWS_PROCESS_CLOSE = `
+$gracefulFailed = $false
+foreach ($identity in (ConvertFrom-Json -InputObject $env:AG_CLIENT_IDENTITIES)) {
+    try {
+        $client = [Diagnostics.Process]::GetProcessById($identity.pid)
+    } catch [ArgumentException] {
+        continue
+    }
+    try {
+        if ($client.HasExited) { continue }
+        $null = $client.Handle
+        if ($client.HasExited) { continue }
+        if ([string]($client.StartTime.ToUniversalTime().Ticks) -cne $identity.started) { continue }
+        $clientPath = $client.MainModule.FileName
+        if ([string]::IsNullOrEmpty($clientPath)) { throw 'Cannot read process executable' }
+        if (![string]::Equals($clientPath, $identity.path, [StringComparison]::Ordinal)) { continue }
+        if ($env:AG_CLIENT_CLOSE_MODE -eq 'force') {
+            $client.Kill()
+        } else {
+            try { $null = $client.CloseMainWindow() }
+            catch { $gracefulFailed = $true }
+        }
+    } catch {
+        if (!$client.HasExited) { throw }
+    } finally {
+        $client.Dispose()
+    }
+}
+if ($gracefulFailed) { 'graceful-failed' } else { 'ok' }
+`;
+
+function windowsProcessCommand(script, input = {}) {
+    const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const prefix = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
+    try {
+        return child_process.execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', prefix + script], {
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 5000,
+            env: { ...process.env, ...input }
+        }).trim();
+    } catch (error) {
+        throw new Error('无法核验或关闭 Windows Antigravity 客户端，请先手动关闭。', { cause: error });
+    }
+}
+
+function windowsClients(installDir, resourcesDir) {
+    try {
+        const records = JSON.parse(windowsProcessCommand(WINDOWS_PROCESS_SCAN));
+        const pids = new Set();
+        if (!Array.isArray(records)) throw new Error('Invalid process list');
+        if (!records.length) return [];
+        const expected = windowsExecutableIdentity(windowsClientExecutable(installDir, resourcesDir));
+        return records.filter(record => {
+            if (!Number.isInteger(record?.pid) || record.pid <= 0 || pids.has(record.pid) ||
+                typeof record.started !== 'string' || !/^[1-9]\d{0,18}$/.test(record.started) ||
+                typeof record.path !== 'string' || !path.isAbsolute(record.path) ||
+                (path.sep === '\\' && path.parse(record.path).root.length < 3) || /[\x00-\x1f]/.test(record.path)) {
+                throw new Error('Invalid process identity');
+            }
+            pids.add(record.pid);
+            return windowsExecutableIdentity(record.path) === expected;
         });
-        return stdout.split(/\r?\n/).some(line => /^Antigravity\.exe\s/i.test(line.trim()));
+    } catch (error) {
+        throw new Error('无法核验 Windows Antigravity 客户端的安装归属，请先手动关闭。', { cause: error });
+    }
+}
+
+function closeWindowsClients(clients, mode) {
+    const result = windowsProcessCommand(WINDOWS_PROCESS_CLOSE, {
+        AG_CLIENT_IDENTITIES: JSON.stringify(clients), AG_CLIENT_CLOSE_MODE: mode
+    });
+    if (result === 'graceful-failed' && mode === 'graceful') {
+        console.warn('[Antigravity] Graceful client close request failed.');
+    } else if (result !== 'ok') {
+        throw new Error('无法确认 Windows Antigravity 客户端的关闭结果，请先手动关闭。');
+    }
+}
+
+function checkIfAppIsRunning(installDir, resourcesDir) {
+    if (process.platform === 'win32') {
+        return windowsClients(installDir, resourcesDir).length > 0;
     }
     if (process.platform === 'darwin') {
         return macClientPids(installDir).length > 0;
@@ -58,30 +168,29 @@ function checkIfAppIsRunning(installDir) {
     return false;
 }
 
-async function closeAntigravityProcesses(installDir) {
+async function closeAntigravityProcesses(installDir, resourcesDir) {
     console.log("[1] 检测到 Antigravity 客户端正在运行，正在关闭以解除文件锁...");
     if (process.platform === 'win32') {
-        const options = { stdio: 'ignore', windowsHide: true, timeout: 5000 };
-        try {
-            child_process.execFileSync('taskkill', ['/im', 'Antigravity.exe'], options);
-        } catch (error) {
-            if (!checkIfAppIsRunning(installDir)) return;
-            console.warn('[Antigravity] Graceful client close request failed:', error.code || error.status || error.name);
-        }
-        // Allow the renderer and native preview to release resources before using the existing forced close.
-        // 先给渲染进程与原版预览留出资源释放时间，再按原路径强制关闭。
+        const clients = windowsClients(installDir, resourcesDir);
+        if (!clients.length) return;
+        closeWindowsClients(clients, 'graceful');
         const deadline = performance.now() + 10_000;
-        while (performance.now() < deadline) {
-            if (!checkIfAppIsRunning(installDir)) return;
+        const original = new Map(clients.map(client => [client.pid, client]));
+        let remaining;
+        for (;;) {
+            remaining = windowsClients(installDir, resourcesDir);
+            if (!remaining.length) return;
+            if (remaining.some(client => {
+                const initial = original.get(client.pid);
+                return initial?.started !== client.started || initial.path !== client.path;
+            })) {
+                throw new Error('Windows Antigravity 客户端在关闭期间重新启动，请先手动关闭。');
+            }
+            if (performance.now() >= deadline) break;
             await delay(350);
         }
-        if (!checkIfAppIsRunning(installDir)) return;
-        console.warn('[Antigravity] Graceful client close timed out. Forcing the existing client tree to exit.');
-        try {
-            child_process.execFileSync('taskkill', ['/f', '/im', 'Antigravity.exe', '/t'], options);
-        } catch (error) {
-            if (checkIfAppIsRunning(installDir)) throw error;
-        }
+        console.warn('[Antigravity] Graceful client close timed out. Forcing the verified client processes to exit.');
+        closeWindowsClients(remaining, 'force');
     } else if (process.platform === 'darwin') {
         try {
             for (const pid of macClientPids(installDir)) process.kill(pid, 'SIGTERM');
@@ -183,21 +292,14 @@ function detectInstallationDir(manualDir) {
 
 function resolveResourcesDir(installDir) {
     if (!installDir) return null;
-    const normalized = installDir.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
-    const candidates = [];
-    if (fs.existsSync(path.join(installDir, 'resources', 'app.asar'))) {
-        candidates.push(path.join(installDir, 'resources'));
+    const candidates = [path.join(installDir, 'resources'), path.join(installDir, 'Contents', 'Resources'), installDir];
+    for (const directory of candidates) {
+        const live = path.join(directory, 'app.asar');
+        if (fs.existsSync(live) || (fs.existsSync(live + '.config.pending') && fs.existsSync(live + '.rollback'))) {
+            return path.resolve(directory);
+        }
     }
-    if (fs.existsSync(path.join(installDir, 'Contents', 'Resources', 'app.asar'))) {
-        candidates.push(path.join(installDir, 'Contents', 'Resources'));
-    }
-    if (normalized.endsWith('/resources') && fs.existsSync(path.join(installDir, 'app.asar'))) {
-        candidates.push(installDir);
-    }
-    if (fs.existsSync(path.join(installDir, 'app.asar'))) {
-        candidates.push(installDir);
-    }
-    return candidates[0] ? path.resolve(candidates[0]) : null;
+    return null;
 }
 
 function probeInstallationDir(manualDir = null) {
@@ -391,6 +493,7 @@ function wallpaperStateOwner() {
 module.exports = {
     wallpaperStateOwner,
     macClientPids,
+    windowsClientExecutable,
     checkIfAppIsRunning,
     closeAntigravityProcesses,
     detectInstallationDir,

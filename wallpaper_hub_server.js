@@ -74,10 +74,14 @@ function restorePending(resourcesDir) {
     return resourcesDir && fs.existsSync(path.join(resourcesDir, 'app.asar.restore.pending'));
 }
 
+function recoveryPending(resourcesDir) {
+    return resourcesDir && fs.existsSync(path.join(resourcesDir, 'app.asar.config.pending'));
+}
+
 function registeredInstallation(account, scope) {
     const { resourcesDir } = account?.installations?.[scope] || {};
     if (typeof resourcesDir !== 'string' || !path.isAbsolute(resourcesDir) ||
-        (!fs.existsSync(path.join(resourcesDir, 'app.asar')) && !restorePending(resourcesDir)) ||
+        (!fs.existsSync(path.join(resourcesDir, 'app.asar')) && !restorePending(resourcesDir) && !recoveryPending(resourcesDir)) ||
         installationKey(resourcesDir) !== scope) return null;
     return wallpaperState.readInstallation(resourcesDir, account);
 }
@@ -94,7 +98,7 @@ function selectDefaultTarget() {
         }
         if (latest) return { scope: latest.scope };
         const resources = resolveResourcesDir(probeInstallationDir());
-        if (resources) return { scope: installationKey(resources), bootstrap: true };
+        if (resources) return { scope: installationKey(resources), bootstrap: true, bootstrapResources: resources };
     } catch (error) {
         recordHubError('INSTALLATION_SELECT_FAILED', error);
     }
@@ -102,39 +106,35 @@ function selectDefaultTarget() {
 }
 
 function readConfig(target) {
-    try {
-        const state = wallpaperState.read() || wallpaperState.readLegacy(__dirname) || {};
-        const current = target && registeredInstallation(state, target.scope);
-        const restoring = restorePending(current?.resourcesDir);
-        const host = !restoring && current?.transaction && wallpaperHost(current.resourcesDir);
-        const deploymentReplaced = host?.deploymentId && current?.deploymentId && host.deploymentId !== current.deploymentId;
-        const runtimeMissing = host && (!host.installed || (current.runtimeKey && current.runtimeKey !== host.runtimeKey));
-        const runtimeUnverified = current && !current.deploymentId &&
-            Boolean(current.presentation || current.effectiveOperation || RESOURCE_ID.test(current.media?.resourceId));
-        const unavailable = restoring || deploymentReplaced || runtimeMissing;
-        const legacyDir = current?.media?.dir;
-        const effectiveMedia = !unavailable && !runtimeUnverified && current?.settings?.enabled === true &&
-            typeof legacyDir === 'string' && path.isAbsolute(legacyDir) &&
-            current.media.selectedId === current.settings.workshopId;
-        const presentation = current?.presentation;
-        const candidate = current?.candidate;
-        return {
-            config: wallpaperSettings(unavailable ? { enabled: false } : current?.settings || (!target || target.bootstrap ? state : {})),
-            activeResourceId: effectiveMedia &&
-                typeof current?.media?.resourceId === 'string' && RESOURCE_ID.test(current.media.resourceId)
-                ? current.media.resourceId : null,
-            legacyDir: effectiveMedia ? legacyDir : null,
-            presentation: presentation && candidate?.coverPreparationFailed === true &&
-                candidate.operationId === presentation.operationId && candidate.resourceId === presentation.resourceId
-                ? { ...presentation, coverPreparationFailed: true } : presentation,
-            effectiveOperation: current?.effectiveOperation,
-            closedCandidate: current?.closedCandidate,
-            restoring, deploymentReplaced, runtimeMissing, runtimeUnverified, hostUnsupported: host && !host.canPresent
-        };
-    } catch (error) {
-        recordHubError('CONFIG_READ_FAILED', error);
-        return { config: wallpaperSettings(), activeResourceId: null, legacyDir: null };
-    }
+    const state = wallpaperState.read() || wallpaperState.readLegacy(__dirname) || {};
+    const current = target && registeredInstallation(state, target.scope);
+    const restoring = restorePending(current?.resourcesDir);
+    const recovering = recoveryPending(current?.resourcesDir || target?.bootstrapResources);
+    const host = !restoring && !recovering && current?.transaction && wallpaperHost(current.resourcesDir);
+    const deploymentReplaced = host?.deploymentId && current?.deploymentId && host.deploymentId !== current.deploymentId;
+    const runtimeMissing = host && (!host.installed || (current.runtimeKey && current.runtimeKey !== host.runtimeKey));
+    const runtimeUnverified = current && !current.deploymentId &&
+        Boolean(current.presentation || current.effectiveOperation || RESOURCE_ID.test(current.media?.resourceId));
+    const unavailable = restoring || recovering || deploymentReplaced || runtimeMissing;
+    const legacyDir = current?.media?.dir;
+    const effectiveMedia = !unavailable && !runtimeUnverified && current?.settings?.enabled === true &&
+        typeof legacyDir === 'string' && path.isAbsolute(legacyDir) &&
+        current.media.selectedId === current.settings.workshopId;
+    const presentation = current?.presentation;
+    const candidate = current?.candidate;
+    return {
+        config: wallpaperSettings(unavailable ? { enabled: false } : current?.settings || (!target || target.bootstrap ? state : {})),
+        activeResourceId: effectiveMedia &&
+            typeof current?.media?.resourceId === 'string' && RESOURCE_ID.test(current.media.resourceId)
+            ? current.media.resourceId : null,
+        legacyDir: effectiveMedia ? legacyDir : null,
+        presentation: presentation && candidate?.coverPreparationFailed === true &&
+            candidate.operationId === presentation.operationId && candidate.resourceId === presentation.resourceId
+            ? { ...presentation, coverPreparationFailed: true } : presentation,
+        effectiveOperation: current?.effectiveOperation,
+        closedCandidate: current?.closedCandidate,
+        restoring, recovering, deploymentReplaced, runtimeMissing, runtimeUnverified, hostUnsupported: host && !host.canPresent
+    };
 }
 
 let cachedWallpapers = null;
@@ -530,6 +530,7 @@ const APPLY_ERRORS = {
     WALLPAPER_RUNTIME_MISSING: '此安装已移除壁纸运行模块，历史壁纸已停用。',
     WALLPAPER_RUNTIME_UNVERIFIED: '无法核实此旧安装的壁纸呈现记录。原设置已保留。',
     WALLPAPER_DEPLOYMENT_REPLACED: '客户端包已更替。请重新提交壁纸应用。',
+    WALLPAPER_RECOVERY_PENDING: '壁纸安装中断，请重新应用壁纸以恢复安装。',
     WALLPAPER_RESTORE_PENDING: '此安装的恢复尚未完成，待恢复完成后可继续应用壁纸。',
     OPERATION_UNAVAILABLE: '此次应用已结束，请重新选择壁纸。',
     APPLY_BUSY: '已有应用任务正在执行。',
@@ -554,7 +555,7 @@ const PRESENTATION_ERRORS = {
 function applicationStatus(target, operationId, view = readConfig(target)) {
     if (!target) return null;
     const request = wallpaperState.readApplication(target.scope, operationId);
-    const { presentation, effectiveOperation, closedCandidate, restoring, deploymentReplaced,
+    const { presentation, effectiveOperation, closedCandidate, restoring, recovering, deploymentReplaced,
         runtimeMissing, runtimeUnverified, hostUnsupported } = view;
     const current = operationId
         ? [presentation, effectiveOperation, closedCandidate].find(record => record?.operationId === operationId)
@@ -567,6 +568,9 @@ function applicationStatus(target, operationId, view = readConfig(target)) {
     const decision = current && current === closedCandidate && wallpaperState.applicationDecision(target.scope, entry);
     if (decision) {
         ({ status, code } = decision);
+    } else if (recovering && !applyInFlight && ['requested', 'prepared'].includes(status)) {
+        status = 'unavailable';
+        code = 'WALLPAPER_RECOVERY_PENDING';
     } else if (!current && status === 'prepared') {
         status = 'failed';
         code = 'APPLICATION_REPLACED';
@@ -574,10 +578,11 @@ function applicationStatus(target, operationId, view = readConfig(target)) {
         status = 'failed';
         code = 'APPLICATION_TIMEOUT';
     }
-    if ((restoring || runtimeMissing || deploymentReplaced || runtimeUnverified) &&
+    if ((restoring || recovering || runtimeMissing || deploymentReplaced || runtimeUnverified) &&
         ['visible', 'prepared', 'unavailable'].includes(status)) {
         status = 'unavailable';
         if (restoring) code = 'WALLPAPER_RESTORE_PENDING';
+        else if (recovering) code = 'WALLPAPER_RECOVERY_PENDING';
         else if (deploymentReplaced) code = 'WALLPAPER_DEPLOYMENT_REPLACED';
         else if (runtimeMissing) code = 'WALLPAPER_RUNTIME_MISSING';
         else code = 'WALLPAPER_RUNTIME_UNVERIFIED';
@@ -703,17 +708,23 @@ const server = http.createServer((req, res) => {
         const force = requestUrl.searchParams.get('refresh') === '1';
         const initial = !force && requestUrl.searchParams.get('initial') === '1';
         readCatalogResponse(force, initial).then(async ({ list, partial }) => {
-            const { configuration: cfg } = await publicSnapshot(target);
+            let cfg;
+            try {
+                ({ configuration: cfg } = await publicSnapshot(target));
+            } catch (error) {
+                recordHubError('CONFIG_READ_FAILED', error);
+            }
             if (res.destroyed) return;
             if (!auth.authorizedSession(origin, req.headers.authorization)) {
                 sendJson(res, 401, { code: 'HUB_SESSION_REQUIRED', error: '请从本机启动入口重新打开壁纸库。' });
                 return;
             }
-            const { activeResourceId } = cfg;
+            const activeResourceId = cfg?.activeResourceId ?? null;
             const result = list.map(({ id, resourceId, title, type, hasAnimated, hasPreview, largePreview, previewRevision }) =>
                 ({ id, resourceId, title, type, hasAnimated, hasPreview, largePreview: largePreview || undefined,
                     previewRevision, isActive: resourceId === activeResourceId }));
-            const payload = { count: result.length, activeId: cfg.workshopId, activeResourceId, wallpapers: result };
+            const payload = { count: result.length, activeId: cfg?.workshopId ?? null, activeResourceId, wallpapers: result };
+            if (!cfg) payload.configurationUnavailable = true;
             if (initial) payload.partial = partial;
             sendJson(res, 200, payload);
         }).catch(error => {
@@ -921,7 +932,7 @@ const server = http.createServer((req, res) => {
                     if (data[name] !== undefined) patch[name] = data[name];
                 }
                 const resource = { id: workshopId, dir: selected.dir, resourceId };
-                requestId = wallpaperState.createRequest({ ...target, config: patch, resource, operationId });
+                requestId = wallpaperState.createRequest({ scope: target.scope, bootstrap: target.bootstrap, config: patch, resource, operationId });
                 const script = path.join(__dirname, 'localization_engine.js');
                 const restartFlag = data.autoRestart === false ? '--no-kill' : '--close-app';
                 const args = [script, '--wallpaper', '--hub-config-request', requestId, restartFlag];
@@ -946,6 +957,10 @@ const server = http.createServer((req, res) => {
                     const busy = result.error.code === 75 && /(?:^|\n)(?:\[错误\] )?ASAR_BUSY:?(?:\s|$)/.test(result.stderr || '');
                     const failure = /(?:^|\n)\[壁纸应用\] (RESOURCE_CHANGED|ENGINE_REQUIRED|MISSING_MEDIA|INVALID_PROJECT|UNSUPPORTED_PROJECT|PRESENTER_UNSUPPORTED|OPERATION_UNAVAILABLE|BASELINE_CONSENT_REQUIRED|CLIENT_RUNNING|ARCHIVE_IN_USE|RUNTIME_DEPENDENCIES_MISSING)(?:\r?\n|$)/
                         .exec(result.stderr || '')?.[1];
+                    if (installed.recovering && !busy && !failure) {
+                        recordHubError('WALLPAPER_RECOVERY_PENDING', result.error);
+                        return await reportFailure(409, 'WALLPAPER_RECOVERY_PENDING');
+                    }
                     const code = busy ? 'APPLY_BUSY' : failure ||
                         (result.error.killed ? 'APPLICATION_TIMEOUT' : 'APPLY_FAILED');
                     recordHubError(code, result.error);
@@ -1081,7 +1096,7 @@ let hdUnavailable = false;
 
 function hdPaths(resourceId, revision) {
     const key = createHash('sha256').update(resourceId + '\0' + revision).digest('hex').slice(0, 40);
-    return { image: path.join(PREVIEW_HD_DIR, key + '.jpg'), none: path.join(PREVIEW_HD_DIR, key + '.none') };
+    return { image: path.join(PREVIEW_HD_DIR, key + '.jpg'), none: path.join(PREVIEW_HD_DIR, key + '.v2.none') };
 }
 
 function startHdWorker() {
@@ -1123,13 +1138,17 @@ function finishHdJob(worker, line) {
     try { result = JSON.parse(line); } catch { /* keep the failure */ }
     // Only a definite "no better source" is remembered; a killed or confused worker is retried later.
     // 只记住确定的“没有更好来源”；进程被杀或输出异常的下次再试。
-    const transient = ['worker-exit', 'bad-output'].includes(result.source);
-    if (!result.ok && !transient) {
+    const missing = result?.ok === false && result.source === 'no-source';
+    const transient = result?.ok !== true && !missing;
+    if (missing) {
         try { fs.writeFileSync(job.paths.none, ''); } catch (error) { recordHubError('PREVIEW_HD_MARK_FAILED', error); }
     }
-    if (transient) hdTransientFailures.set(job.key, (hdTransientFailures.get(job.key) || 0) + 1);
+    if (transient) {
+        recordHubError('PREVIEW_HD_TRANSIENT', { code: 'HUB_PREVIEW_HD_FAILED' });
+        hdTransientFailures.set(job.key, (hdTransientFailures.get(job.key) || 0) + 1);
+    } else hdTransientFailures.delete(job.key);
     hdJobs.delete(job.key);
-    job.resolve(Boolean(result.ok));
+    job.resolve(result?.ok === true);
     pumpHdJobs();
 }
 
@@ -1242,7 +1261,7 @@ function pruneHdCache(list) {
         const keep = new Set(hdCandidates(list).flatMap(({ paths }) => [paths.image, paths.none]));
         for (const name of fs.readdirSync(PREVIEW_HD_DIR)) {
             const file = path.join(PREVIEW_HD_DIR, name);
-            if (/^[0-9a-f]{40}\.(?:jpg|none)$/.test(name) && !keep.has(file)) fs.rmSync(file, { force: true });
+            if (/^[0-9a-f]{40}\.(?:jpg|(?:v2\.)?none)$/.test(name) && !keep.has(file)) fs.rmSync(file, { force: true });
         }
     } catch (error) {
         recordHubError('PREVIEW_HD_PRUNE_FAILED', error);
@@ -1263,7 +1282,8 @@ async function serveHdPreview(resourceId, revision, context) {
         if (!item) return { status: 409, code: 'HUB_SOURCE_CHANGED' };
         if (context.isClosed()) return {};
         if (!await buildHdPreview(paths.image, item.dir, paths) || !fs.existsSync(paths.image)) {
-            return { status: 404, code: 'HUB_PREVIEW_HD_NONE' };
+            return fs.existsSync(paths.none) ? { status: 404, code: 'HUB_PREVIEW_HD_NONE' }
+                : { status: 503, code: 'HUB_PREVIEW_HD_FAILED' };
         }
     }
     if (previewCatalogItem(resourceId)?.previewRevision !== revision) return { status: 409, code: 'HUB_SOURCE_CHANGED' };
