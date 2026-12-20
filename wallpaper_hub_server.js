@@ -1310,7 +1310,8 @@ function serveCandidate(res, name) {
         if (name === STAGE_PAGE) {
             const page = fs.readFileSync(path.join(CANDIDATE_DIR, name), 'utf8');
             if (!CANDIDATE_IMPORT_MAP.test(page)) throw Object.assign(new Error('Candidate import map missing'), { code: 'CANDIDATE_PAGE_INVALID' });
-            const html = page.replace(CANDIDATE_IMPORT_MAP, `<script type="importmap">${CANDIDATE_IMPORTS}</script>`);
+            const html = page.replace('<html ', `<html data-install-locale="${installedUiLocale()}" `)
+                .replace(CANDIDATE_IMPORT_MAP, `<script src="/hub_i18n.js"></script><script type="importmap">${CANDIDATE_IMPORTS}</script>`);
             const digest = createHash('sha256').update(CANDIDATE_IMPORTS).digest('base64');
             res.setHeader('Content-Security-Policy', HUB_CSP.replace("script-src 'self'", `script-src 'self' 'sha256-${digest}'`));
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

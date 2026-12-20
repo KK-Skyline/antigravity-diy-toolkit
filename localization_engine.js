@@ -590,19 +590,13 @@ async function main() {
     const installDir = detectInstallationDir(manualDir);
     
     // 2. 找到 resources 资源目录
-    let resourcesDir = "";
-    if (fs.existsSync(path.join(installDir, "resources"))) {
-        resourcesDir = path.join(installDir, "resources");
-    } else if (fs.existsSync(path.join(installDir, "Contents", "Resources"))) {
-        resourcesDir = path.join(installDir, "Contents", "Resources");
-    } else if (installDir.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase().endsWith("/resources")) {
-        resourcesDir = installDir;
-    } else {
-        if (fs.existsSync(path.join(installDir, "app.asar")) || fs.existsSync(path.join(installDir, "app.asar.config.pending"))) {
-            resourcesDir = installDir;
-        } else {
-            resourcesDir = path.join(installDir, "resources");
-        }
+    let resourcesDir = hostEnv.resolveResourcesDir(installDir);
+    if (!resourcesDir) {
+        resourcesDir = [path.join(installDir, "resources"), path.join(installDir, "Contents", "Resources")]
+            .find(directory => fs.existsSync(directory));
+        if (!resourcesDir && (path.basename(installDir).toLowerCase() === "resources" ||
+            fs.existsSync(path.join(installDir, "app.asar.config.pending")))) resourcesDir = installDir;
+        resourcesDir ||= path.join(installDir, "resources");
     }
 
     if (!fs.existsSync(resourcesDir)) {

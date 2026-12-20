@@ -1360,7 +1360,8 @@ ipcMain.handle('antigravity:wallpaper-presentation', (event, operationId, nonce,
             return promoteOriginal(lease);
         }
         if (lease.originalPlayback && status.startsWith('media-')) return false;
-        if (status === 'media-presented' && (!lease.mediaReady || lease.sender.isDevToolsOpened?.())) return false;
+        if (status === 'media-presented' && (!lease.mediaReady || lease.sender.isDevToolsOpened?.() ||
+            lease.visibleSince === undefined || performance.now() - lease.visibleSince < PRESENTED_MIN_MS)) return false;
         if (status === 'failed' && lease.originalPlayback) {
             lease.originalReceiverFailed = true;
             failPresentation(lease, 'ORIGINAL_RECEIVER_FAILED');

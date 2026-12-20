@@ -45,7 +45,7 @@ function writeSteamLibraries(steam, libraries) {
 }
 
 async function fixture(t, { stock = false, secondImage = false, noPython = false, restartFailure = false, legacyRegistry = false,
-    omitRuntimeDeps = false, staleSteam = false, customInstall = false } = {}) {
+    omitRuntimeDeps = false, staleSteam = false, customInstall = false, direct = false } = {}) {
     const parent = fs.realpathSync.native(os.tmpdir());
     const root = fs.mkdtempSync(path.join(parent, 'ag-first-apply-'));
     const host = { root };
@@ -62,7 +62,7 @@ async function fixture(t, { stock = false, secondImage = false, noPython = false
 
     const home = path.join(root, 'home');
     const toolkit = path.join(root, 'toolkit');
-    const resources = path.join(root, 'host', 'resources');
+    const resources = direct ? path.join(root, 'host') : path.join(root, 'host', 'resources');
     const live = path.join(resources, 'app.asar');
     const baselineStore = path.join(root, 'baselines');
     const env = {
@@ -136,7 +136,7 @@ async function fixture(t, { stock = false, secondImage = false, noPython = false
 
 function installFixture(host, wallpaper) {
     const args = ['--require', shim, path.join(host.toolkit, 'localization_engine.js'),
-        '--confirm-unverified-baseline', '--no-kill', '--install-dir', path.dirname(host.resources)];
+        '--confirm-unverified-baseline', '--no-kill', '--install-dir', path.join(host.root, 'host')];
     if (wallpaper) args.push('--wallpaper');
     const result = spawnSync(process.execPath, args, { cwd: host.toolkit, env: host.env, encoding: 'utf8', timeout: 20_000 });
     assert.equal(result.error?.code, undefined, 'Fixture installer did not complete');
@@ -225,6 +225,17 @@ test('F00: a clean Hub opens the stage page directly with its local scripts', as
     const html = await page.text();
     assert.match(html, /<title>壁纸选关<\/title>/);
     assert.doesNotMatch(html, /壁纸管理|hub\.js/);
+    assert.match(html, /<html data-install-locale="(?:zh-CN|zh-TW|en)?"/);
+    assert.match(html, /src="\/hub_i18n.js"[\s\S]*src="stage-entry.js"/);
+    const dictionary = await fetch(origin + '/hub_i18n.js', { signal: AbortSignal.timeout(5000) });
+    assert.equal(dictionary.status, 200);
+    const script = await dictionary.text();
+    for (const [locale, label] of [['zh-CN', '正在查询应用状态…'], ['zh-TW', '正在查詢套用狀態…'], ['en', 'Checking status…']]) {
+        const window = { document: { documentElement: { dataset: { installLocale: locale } },
+            querySelectorAll: () => [], getElementById: () => null } };
+        runInNewContext(script, { window });
+        assert.equal(window.HubI18n.t('stage.checking'), label);
+    }
     assert.ok(html.includes('src="stage-entry.js"'), 'stage-entry.js must be referenced by the page');
     for (const asset of ['stage-entry.js', 'b-select.js', 'shared/kit.js', 'shared/superres.js', 'vendor/three/three.module.js']) {
         const response = await fetch(origin + '/candidates/' + asset, { signal: AbortSignal.timeout(5000) });
@@ -317,9 +328,10 @@ for (const wallpaper of [true, false]) {
     });
 }
 
-test('F01: a first paired commit is recoverable before an installation record exists', async t => {
-    const host = await fixture(t, { stock: true });
+for (const direct of [false, true]) test('F01: a first paired commit is recoverable before an installation record exists, direct=' + direct, async t => {
+    const host = await fixture(t, { stock: true, direct });
     installFixture(host, false);
+    if (direct) fs.mkdirSync(path.join(host.resources, 'resources'));
     const hub = await openHub(host);
     const [video] = (await catalog(hub)).wallpapers;
     const { default: { createWallpaperState, installationKey } } =
@@ -1049,6 +1061,15 @@ test('F05: presented workbench frames make a decoded image the effective wallpap
         'a decoded image still cannot be promoted by an original-presented report');
     assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
     assert.equal(runtime.report(applied.operationId, 'wrong', 'media-presented'), false);
+    runtime.clock.advance(1100);
+    runtime.window.isMinimized = () => true;
+    runtime.window.emit('minimize');
+    runtime.clock.advance(1500);
+    runtime.window.isMinimized = () => false;
+    runtime.window.emit('restore');
+    assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), false, 'ignore late pre-hide reports');
+    assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
     assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), true);
 
     const promoted = state.readInstallation(host.resources);
@@ -1325,6 +1346,15 @@ test('F05: promoting a presented video keeps its playing grant through steady ra
     assert.equal(runtime.report(applied.operationId, nonce, 'original-presented'), false,
         'a playing video grant cannot be promoted by an original-presented report');
     assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
+    runtime.window.isMinimized = () => true;
+    runtime.window.emit('minimize');
+    runtime.clock.advance(1500);
+    runtime.window.isMinimized = () => false;
+    runtime.window.emit('restore');
+    assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), false, 'ignore late pre-hide reports');
+    assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
     assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), true);
     assert.equal(state.readInstallation(host.resources).presentation.status, 'visible');
     assert.equal(protocol.detaches, 0, 'promotion must not revoke the video that is playing');

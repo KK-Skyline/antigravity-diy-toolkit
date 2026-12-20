@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import locales from '../hub_i18n.js';
 
 const source = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const stage = source('design/hub-redesign/b-select.js');
@@ -16,7 +17,8 @@ const slice = (text, start, end) => {
 };
 const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const vmFixture = globals => {
-  const ctx = vm.createContext(globals);
+  const table = locales.HUB_LOCALES['zh-CN'];
+  const ctx = vm.createContext({ t: key => table[key], HubI18n: { has: key => Object.hasOwn(table, key) }, ...globals });
   return code => vm.runInContext(code, ctx);
 };
 
@@ -250,6 +252,17 @@ test('A5 pending, query outage and actual failure have distinct outcomes', async
     } else {
       await assert.rejects(result, { code: outcome === 'query outage' ? 'APPLY_STATUS_UNAVAILABLE' : 'INSTALL_FAILED' });
     }
+  }
+});
+
+test('A5 reopening reports a failed request even with an older active wallpaper', async () => {
+  const failure = operation('failed', { code: 'APPLY_FAILED' });
+  for (const snapshot of [
+    { operation: failure, activeResourceId: null },
+    { operation: operation('visible', { operationId: 'old', resourceId: 'A' }), latestRequest: failure, activeResourceId: 'A' },
+  ]) {
+    const { run } = kitFixture(() => response(snapshot));
+    await assert.rejects(run('restoreWallpaperApplication()'), { code: 'APPLY_FAILED' });
   }
 });
 

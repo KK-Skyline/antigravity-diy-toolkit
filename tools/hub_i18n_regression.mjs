@@ -132,6 +132,11 @@ const keyPrefixes = [...new Set(baseKeys.map(key => key.split('.')[0]))].join('|
 for (const [, key] of hubCode.matchAll(/data-i18n="([\w.]+)"/g)) useKey(key, 'hub.js');
 for (const [, key] of hubCode.matchAll(new RegExp(`['"]((?:${keyPrefixes})\\.[\\w.]+)['"]`, 'g'))) useKey(key, 'hub.js');
 
+for (const file of ['b-select.js', 'shared/kit.js']) {
+    const source = fs.readFileSync(path.join(root, 'design/hub-redesign', file), 'utf8');
+    for (const [, key] of source.matchAll(/\bt\('([\w.]+)'/g)) useKey(key, file);
+}
+
 // Server error codes are mapped by prefix, so only error.* may look unused.
 // 服务端错误按 code 前缀映射，只有 error.* 允许看起来未被引用。
 for (const key of baseKeys) {

@@ -3,7 +3,7 @@
 import {
   THREE, TYPE_LABEL, FONT, loadLibrary, shuffle, matches, previewTexture, createStage, damp, reducedMotion,
   Panel, roundRect, fitText, drawSliders, Pointer, createHud, createCanvasSearch, createEditorPreview, wallpaperMaterial,
-  setWallpaper, setLook, defaultParams, applyWallpaper, restoreWallpaperApplication, createToast, NEUTRAL, keepProgram, REAL_HUB,
+  setWallpaper, setLook, defaultParams, applyWallpaper, restoreWallpaperApplication, createToast, NEUTRAL, keepProgram, REAL_HUB, t,
 } from './shared/kit.js';
 import { superRes, noteLargeView, prefetch } from './shared/superres.js';
 
@@ -402,7 +402,7 @@ async function doApply() {
   const item = editorItem;
   if (!item || applicationBusy) return;
   await trackApplication((onProgress, signal) => applyWallpaper(item.id, { ...params }, onProgress, signal),
-    '正在换上「' + fitTitle(item.title) + '」…', item);
+    t('stage.submitting', '正在换上「' + fitTitle(item.title) + '」…', { title: fitTitle(item.title) }), item);
 }
 
 function showApplicationProgress(text) { toast.show(text, Infinity); }
@@ -434,7 +434,7 @@ async function trackApplication(run, initial, item) {
     if (['APPLY_STATUS_UNAVAILABLE', 'APPLY_UNCONFIRMED', 'HUB_SESSION_REQUIRED', 'WALLPAPER_RECOVERY_PENDING'].includes(e.code)) {
       showApplicationProgress(e.message);
     } else {
-      toast.show('没能换上：' + e.message, 5000);
+      toast.show(e.message, 5000);
     }
   } finally {
     if (applicationWatch === watch) {
@@ -580,9 +580,9 @@ const titlePanel = new Panel(980, 230, {
     const card = cards[focus];
     if (!card) {
       ctx.font = '36px ' + F.title; ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.fillText(libraryState === 'loading' ? '正在读取壁纸库…' : libraryState === 'failed' ? '无法读取壁纸库' :
-        all.length === 0 ? '壁纸库为空' : query ? '没有匹配的壁纸。换个关键词，或按 Esc 清空搜索。' :
-        '这个分类没有壁纸。', 0, 120);
+      ctx.fillText(libraryState === 'loading' ? t('stage.loading', '正在读取壁纸库…') : libraryState === 'failed' ? t('stage.loadFailed', '无法读取壁纸库') :
+        all.length === 0 ? t('stage.empty', '壁纸库为空') : query ? t('stage.noMatch', '没有匹配的壁纸。换个关键词，或按 Esc 清空搜索。') :
+        t('stage.category', '这个分类没有壁纸。'), 0, 120);
       return;
     }
     const { item } = card;
@@ -593,8 +593,8 @@ const titlePanel = new Panel(980, 230, {
     ctx.fillText(String(pos).padStart(3, '0') + ' / ' + pool.length, 4, 40);
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.font = '15px ' + F.ui;
-    const meta = (TYPE_LABEL[item.type] || item.type) + (item.hasPreview === false ? '，无封面预览' :
-      item.hasAnimated ? '，带动态预览' : '') + (item.id === activeId ? '，正在使用' : '');
+    const meta = (TYPE_LABEL[item.type] || item.type) + (item.hasPreview === false ? t('stage.noCover', '，无封面预览') :
+      item.hasAnimated ? t('stage.animated', '，带动态预览') : '') + (item.id === activeId ? t('stage.active', '，正在使用') : '');
     ctx.fillText(meta, 150, 40);
     ctx.fillStyle = '#ffffff';
     const maxW = Math.min(960, layout.w - 100);
@@ -618,14 +618,14 @@ const sidePanel = new Panel(360, SIDE_H, {
     ctx.font = '24px ' + F.title;
     ctx.fillText('放进 Antigravity 试试', 28, 50);
     ctx.font = '13px ' + F.ui; ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillText(editorItem?.hasPreview === false ? '暂无封面预览，可以直接应用。' :
-      '左边就是编辑器里的样子。双击滑块恢复默认。', 28, 78);
+    ctx.fillText(editorItem?.hasPreview === false ? t('stage.noPreview', '暂无封面预览，可以直接应用。') :
+      t('stage.hint', '左边就是编辑器里的样子。双击滑块恢复默认。'), 28, 78);
     drawSliders(ctx, p, { x: 28, y: 104, w: 304, rowH: 52, params, theme, onChange: () => rig && setLook(rig.mat, params) });
     const by = 500;
     roundRect(ctx, 28, by, 304, 50, 25);
     ctx.fillStyle = applicationBusy ? '#76767d' : accentCss(); ctx.fill();
     ctx.fillStyle = '#101014'; ctx.font = '700 17px ' + F.ui; ctx.textAlign = 'center';
-    ctx.fillText(applicationBusy ? '正在查询应用状态…' : editorItem?.id === activeId ? '重新应用这张' : '就用这张', 180, by + 31);
+    ctx.fillText(applicationBusy ? t('stage.checking', '正在查询应用状态…') : editorItem?.id === activeId ? t('stage.again', '重新应用这张') : t('stage.use', '就用这张'), 180, by + 31);
     if (!applicationBusy) p.region(28, by, 304, 50, { key: 'apply', onClick: doApply });
     ctx.fillStyle = p.hover?.key === 'back' ? '#fff' : 'rgba(255,255,255,0.6)'; ctx.font = '15px ' + F.ui;
     ctx.fillText('返回选关', 180, by + 84);

@@ -49,6 +49,7 @@ export const FONT = {
 
 // Under /candidates/ the page is served by the real Hub: same-tab session, resource identities, real apply.
 // 在 /candidates/ 下由正式 Hub 提供：沿用同一标签页的会话、按资源身份区分、走真实应用。
+export const t = (key, prototypeText, vars) => REAL_HUB ? globalThis.HubI18n.t(key, vars) : prototypeText;
 export const REAL_HUB = location.pathname.startsWith('/candidates/');
 const SESSION_KEY = 'wallpaper-hub-session';
 const SESSION_TOKEN = /^[0-9a-f]{64}$/;
@@ -1031,6 +1032,11 @@ function operationId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function applicationMessage(entry) {
+  const key = 'error.' + entry.code;
+  return globalThis.HubI18n.has(key) ? t(key) : entry.error || t('apply.failed');
+}
+
 async function watchApplication(identity, data, onProgress, signal) {
   const { operationId, resourceId } = identity;
   let lastConfirmed = null;
@@ -1042,29 +1048,29 @@ async function watchApplication(identity, data, onProgress, signal) {
     if (current?.operationId === operationId && current.resourceId === resourceId) {
       if (current.status === 'visible') {
         return { success: true, activeId: data.activeResourceId,
-          message: data.activeResourceId === resourceId ? '已在 Antigravity 中显示' : '这张壁纸曾成功显示，当前已切换' };
+          message: data.activeResourceId === resourceId ? t('apply.visible') : t('apply.historicalVisible') };
       }
       if (['failed', 'unavailable'].includes(current.status)) {
-        throw new HubError(current.error || data.error || '应用失败。', current.code);
+        throw new HubError(applicationMessage(current), current.code);
       }
       if (['requested', 'prepared'].includes(current.status)) {
         lastConfirmed = current;
-        onProgress?.(current.manualStartRequired ? '已准备好，请手动打开 Antigravity' :
-          current.phase === 'attempt-open' ? 'Antigravity 正在尝试显示…' :
-          current.status === 'prepared' ? '已准备好，等待 Antigravity 显示…' : '正在准备壁纸…', current);
+        onProgress?.(current.manualStartRequired ? t('apply.manualStart') :
+          current.phase === 'attempt-open' ? t('apply.attempt') :
+          current.status === 'prepared' ? t('apply.prepared') : t('apply.preparing'), current);
       }
     } else if (queryError) {
-      onProgress?.(lastConfirmed?.manualStartRequired ? '请手动打开 Antigravity（状态查询暂断）' : '状态查询暂时中断，正在重试…');
+      onProgress?.(lastConfirmed?.manualStartRequired ? t('stage.manualOffline') : t('stage.retry'));
     } else {
-      onProgress?.('正在确认本次应用请求…');
+      onProgress?.(t('apply.checking'));
     }
     if (Date.now() >= lookupUntil) {
       if (data?.operation === lastConfirmed && lastConfirmed?.status === 'prepared') {
         return { pending: true, activeId: data.activeResourceId, message: lastConfirmed.manualStartRequired ?
-          '请手动打开 Antigravity，刷新选关页查状态。' : '壁纸已准备，刷新选关页可查看显示状态。' };
+          t('stage.manualRefresh') : t('stage.waiting') };
       }
-      throw new HubError(lastConfirmed?.manualStartRequired ? '请手动打开 Antigravity，刷新选关页查状态。' :
-        '无法确认应用状态，刷新选关页可重新查询。', queryError ? 'APPLY_STATUS_UNAVAILABLE' : 'APPLY_UNCONFIRMED');
+      throw new HubError(lastConfirmed?.manualStartRequired ? t('stage.manualRefresh') :
+        t('stage.unknown'), queryError ? 'APPLY_STATUS_UNAVAILABLE' : 'APPLY_UNCONFIRMED');
     }
     const delay = lastConfirmed?.status === 'prepared' && !queryError ? APPLY_PREPARED_POLL_MS : APPLY_POLL_MS;
     await new Promise(resolve => setTimeout(resolve, delay));
@@ -1089,25 +1095,26 @@ export async function restoreWallpaperApplication(onProgress, signal) {
       break;
     } catch (error) {
       if (error.code === 'HUB_SESSION_REQUIRED' || signal?.aborted) throw error;
-      if (attempt >= 2) throw new HubError('无法查询应用状态，刷新选关页可重新查询。', 'APPLY_STATUS_UNAVAILABLE');
-      onProgress?.('状态查询暂时中断，正在重试…');
+      if (attempt >= 2) throw new HubError(t('stage.unknown'), 'APPLY_STATUS_UNAVAILABLE');
+      onProgress?.(t('stage.retry'));
       await new Promise(resolve => setTimeout(resolve, APPLY_POLL_MS));
     }
   }
   const latest = data.latestRequest;
+  const failed = entry => ['failed', 'unavailable'].includes(entry?.status);
+  const failure = failed(latest) ? latest : failed(data.operation) ? data.operation : null;
   const current = latest?.status === 'requested' ? latest : data.pendingOperation || data.operation;
   if (['requested', 'prepared'].includes(current?.status)) {
-    return watchApplication(current, { ...data, operation: current }, onProgress, signal);
+    const progress = failure ? (text, entry) => onProgress?.(applicationMessage(failure) + ' ' + text, entry) : onProgress;
+    return watchApplication(current, { ...data, operation: current }, progress, signal);
   }
-  if (current?.code === 'WALLPAPER_RECOVERY_PENDING') {
-    throw new HubError(current.error, current.code);
-  }
+  if (failure) throw new HubError(applicationMessage(failure), failure.code);
   return { activeId: data.activeResourceId };
 }
 
 async function applyToHub(id, params, onProgress, signal) {
   const identity = identities.get(id);
-  if (!identity) throw new HubError('这张壁纸已不在目录里，请刷新后重试。', 'RESOURCE_CHANGED');
+  if (!identity) throw new HubError(t('error.RESOURCE_CHANGED'), 'RESOURCE_CHANGED');
   const request = { ...identity, operationId: operationId() };
   let res, data;
   try {
@@ -1121,7 +1128,7 @@ async function applyToHub(id, params, onProgress, signal) {
   }
   if (res && res.status >= 400 && res.status < 500 &&
       (data?.operation?.operationId !== request.operationId || data.operation.resourceId !== request.resourceId)) {
-    throw new HubError(data?.error || '应用请求被拒绝（HTTP ' + res.status + '）。', data?.code);
+    throw new HubError(applicationMessage(data || {}), data?.code);
   }
   return watchApplication(request, data, onProgress, signal);
 }
