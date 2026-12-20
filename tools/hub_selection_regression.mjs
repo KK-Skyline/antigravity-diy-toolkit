@@ -22,13 +22,14 @@ const vmFixture = globals => {
   return code => vm.runInContext(code, ctx);
 };
 
-function stageFixture() {
+function stageFixture(locale = 'zh-CN') {
   const scene = { id: 'A', title: 'Scene', type: 'scene' };
   const video = { id: 'B', title: 'Video', type: 'video', hasPreview: false };
   const calls = [], toasts = [], textures = [];
   const panel = { redraw: noop };
   const search = { clear() { this.onInput(''); }, show: noop };
   const run = vmFixture({
+    t: key => locales.HUB_LOCALES[locale][key],
     all: [scene, video], pool: [], cards: [], mode: 'browse', filter: 'all', query: '', seed: 1,
     focus: 0, focusF: 0, rig: null, editorItem: null, activeId: null, rigT: 0,
     applicationBusy: false, applicationWatch: null, AbortController,
@@ -52,6 +53,16 @@ function stageFixture() {
       .replace('createCanvasSearch(stage,', 'Object.assign(search,'));
   return { run, calls, toasts, textures };
 }
+
+test('A5 an expired session is shown in the selected language during polling', async () => {
+  for (const locale of ['zh-CN', 'zh-TW', 'en']) {
+    const { run, toasts } = stageFixture(locale);
+    await run(`trackApplication(async () => {
+      throw Object.assign(new Error('expired'), { code: 'HUB_SESSION_REQUIRED' });
+    })`);
+    assert.equal(toasts.at(-1), locales.HUB_LOCALES[locale]['error.HUB_SESSION_REQUIRED']);
+  }
+});
 
 test('A5 a replacement application can start while a prepared operation is watched', async () => {
   const { run, toasts } = stageFixture();

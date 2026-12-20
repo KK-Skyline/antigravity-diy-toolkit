@@ -114,7 +114,7 @@ export async function loadLibrary() {
   // 等渲染器就绪再兑换票据，初始化失败时管理页仍能接手原始片段。
   startPreviewWarmup();
   const res = await hubFetch('/api/wallpapers?refresh=1');
-  if (!res.ok) throw new Error('壁纸列表读取失败：HTTP ' + res.status);
+  if (!res.ok) throw new Error(t('stage.loadFailed', '壁纸列表读取失败') + ' (HTTP ' + res.status + ')');
   let library = await res.json();
   if (REAL_HUB) {
     // The same Workshop number can exist in two libraries, so the candidate id is the resource identity.

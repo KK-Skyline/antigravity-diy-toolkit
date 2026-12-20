@@ -405,6 +405,10 @@ async function doApply() {
     t('stage.submitting', '正在换上「' + fitTitle(item.title) + '」…', { title: fitTitle(item.title) }), item);
 }
 
+function stageError(error) {
+  return error.code === 'HUB_SESSION_REQUIRED' ? t('error.HUB_SESSION_REQUIRED') : error.message;
+}
+
 function showApplicationProgress(text) { toast.show(text, Infinity); }
 
 async function trackApplication(run, initial, item) {
@@ -432,7 +436,7 @@ async function trackApplication(run, initial, item) {
   } catch (e) {
     if (watch.signal.aborted) return;
     if (['APPLY_STATUS_UNAVAILABLE', 'APPLY_UNCONFIRMED', 'HUB_SESSION_REQUIRED', 'WALLPAPER_RECOVERY_PENDING'].includes(e.code)) {
-      showApplicationProgress(e.message);
+      showApplicationProgress(stageError(e));
     } else {
       toast.show(e.message, 5000);
     }
@@ -810,6 +814,6 @@ loadLibrary().then(lib => {
 }).catch(e => {
   libraryState = 'failed';
   titlePanel.redraw();
-  toast.show(e.message + (REAL_HUB ? '' : '。确认原型服务已启动。'), 8000);
+  toast.show(REAL_HUB ? stageError(e) : e.message + '。确认原型服务已启动。', 8000);
 });
 frame();
