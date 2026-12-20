@@ -21,10 +21,10 @@ function page({ drawable = () => true, hidden = () => false, accept = () => true
     let frameCallbacks = [];
     const timers = [];
     const sent = [];
-    const target = { operationId: 'operation', nonce: 'nonce', presented: false, canvas: { width: 64, height: 32 }, host: {} };
+    const target = { drawn: true, operationId: 'operation', nonce: 'nonce', presented: false, canvas: { width: 64, height: 32 }, host: {} };
     const scope = {
         PRESENTED_MS: 1000, PRESENTED_FRAMES: 12, PRESENTED_POLL_MS: 250,
-        originalRun: undefined, originalTarget: target,
+        originalRun: undefined, originalTarget: target, currentWp: null, presentationCheck: null,
         document: { get hidden() { return hidden(); } },
         window: { innerWidth: 1280, innerHeight: 720 },
         browserHole: () => false,
@@ -36,10 +36,13 @@ function page({ drawable = () => true, hidden = () => false, accept = () => true
         renderOriginalFrame: () => true,
         applyWallpaperLayerStyle() {}, mountScrim() {}
     };
-    runInNewContext(cut('confirmOriginalPresented', 'function rejectOriginalReceiver') + '\nthis.confirm = confirmOriginalPresented;', scope);
+    runInNewContext(cut('confirmOriginalPresented', 'function rejectOriginalReceiver') +
+        '\nthis.confirm = confirmOriginalPresented; this.visibility = updatePresentationVisibility;', scope);
     return {
         target, sent, timers, scope,
         start: () => scope.confirm(target),
+        visibility: () => scope.visibility(),
+        skip: milliseconds => { now += milliseconds; },
         // One animation frame every 16 ms; each frame may also deliver one new original frame.
         // 每 16 毫秒一个动画帧；每帧可同时送达一个原版新帧。
         async run(milliseconds, { deliver = true } = {}) {
@@ -112,6 +115,74 @@ test('a hidden or browser-hole page polls slowly and resumes counting from zero'
     await fixture.run(200);
     assert.equal(fixture.sent.length, 1);
 });
+
+test('an original restarts after a hidden interval with zero animation callbacks or new textures', async () => {
+    let hidden = false;
+    const fixture = page({ hidden: () => hidden });
+    fixture.start();
+    await fixture.run(176);
+    hidden = true;
+    fixture.visibility();
+    fixture.skip(1500);
+    hidden = false;
+    fixture.visibility();
+    await fixture.run(900);
+    assert.deepEqual(fixture.sent, []);
+    await fixture.run(200);
+    assert.deepEqual(fixture.sent, [['operation', 'nonce', 'original-presented']]);
+});
+
+for (const type of ['image', 'video']) {
+    test(type + ' must collect a new window of visible frames after all hidden callbacks stop', async () => {
+        let hidden = false;
+        let animations = [];
+        let decodedFrames = [];
+        const sent = [];
+        const url = 'media';
+        const wp = { type, dataUrl: url, videoUrl: url, presentation: {} };
+        const media = {
+            currentSrc: url, naturalWidth: 64, naturalHeight: 32, videoWidth: 64, videoHeight: 32, readyState: 2,
+            decode: async () => {}, addEventListener() {},
+            requestVideoFrameCallback: callback => decodedFrames.push(callback)
+        };
+        const scope = {
+            PRESENTED_MS: 1000, PRESENTED_FRAMES: 12, PRESENTED_POLL_MS: 250,
+            presentationCheck: null, currentWp: wp, originalTarget: null, originalRun: null,
+            imageEl: media, videoEl: media, imageHost: {}, videoHost: {},
+            document: { body: {}, get hidden() { return hidden; } },
+            window: { innerWidth: 1280, innerHeight: 720 },
+            browserHole: () => false, drawableMedia: () => true, hasDecodedPixels: () => true,
+            reportPresentation: async (_wp, status) => { sent.push(status); return true; },
+            requestAnimationFrame: callback => animations.push(callback),
+            setTimeout: () => assert.fail('no retry should be needed')
+        };
+        runInNewContext(cut('checkPresentation', 'function dropPausedOriginal') +
+            cut('updatePresentationVisibility', 'function rejectOriginalReceiver') +
+            '\nthis.visibility = updatePresentationVisibility;', scope);
+        const frames = async (start, end) => {
+            for (let now = start; now < end; now += 16) {
+                const ready = [...animations, ...decodedFrames];
+                animations = [];
+                decodedFrames = [];
+                for (const callback of ready) callback(now, { presentedFrames: now });
+                await Promise.resolve();
+            }
+        };
+
+        scope.visibility();
+        await frames(0, 256);
+        assert.deepEqual(sent, ['media-ready']);
+        hidden = true;
+        scope.visibility();
+        hidden = false;
+        scope.visibility();
+        await frames(1600, 2500);
+        assert.deepEqual(sent, ['media-ready', 'media-ready']);
+
+        await frames(2500, 2700);
+        assert.deepEqual(sent, ['media-ready', 'media-ready', 'media-presented']);
+    });
+}
 
 test('a rejected confirmation is retried, and a superseded run stops', async () => {
     let accepted = false;
@@ -218,7 +289,7 @@ test('a covered last-good video resumes only when its original overlay is remove
     const scope = {
         originalTarget: { drawn: true, operationId: 'current', nonce: 'n', canvas: {},
             host: { remove: () => removes++ } },
-        pendingVideo: null, pausedOriginal: null, dropPausedOriginal: () => false,
+        pendingVideo: null, pausedOriginal: null, originalRun: null, dropPausedOriginal: () => false,
         document: { hidden: false },
         videoEl: { paused: true, play: async () => { plays++; } }
     };
@@ -232,4 +303,39 @@ test('a covered last-good video resumes only when its original overlay is remove
     scope.clear('current', 'n');
     assert.equal(removes, 1);
     assert.equal(plays, 1);
+});
+
+test('a playing candidate keeps the same player and current time through steady refresh', async () => {
+    const url = 'fixture-video';
+    const wp = { type: 'video', videoUrl: url, videoPlaybackId: 'fixture-id' };
+    const candidate = { ...wp, presentation: { operationId: 'operation', nonce: 'nonce' } };
+    const player = {
+        isConnected: true, currentTime: 37.25, paused: false, style: {},
+        getAttribute: () => url,
+        set src(value) { this.sourceChanged = value; this.currentTime = 0; },
+        pause() { this.paused = true; }
+    };
+    const errors = [];
+    const rejectCall = () => assert.fail('steady refresh must keep the existing player and source');
+    const scope = {
+        currentWp: candidate, lastAppliedWp: candidate, videoEl: player, pendingVideo: null, generation: 0,
+        presentationCheck: candidate, document: { body: {}, readyState: 'complete' },
+        discardPendingVideo: () => false, clearOriginalWallpaper() {},
+        stageVideo: rejectCall, unmountVideo: rejectCall, createVideoPlayer: rejectCall,
+        reportBrowserHole() {}, mountScrim() {}, unmountImage() {}, checkPresentation() {},
+        applyWallpaperLayerStyle() {}, wallpaperArtFilter: () => '', bus: { emit() {} },
+        ipc: { invoke: async () => wp }, console: { warn: (...args) => errors.push(args), error: (...args) => errors.push(args) }
+    };
+    const refreshStart = runtime.indexOf('        const refresh = () => {');
+    const refreshEnd = runtime.indexOf('        const retryVisible', refreshStart);
+    runInNewContext(cut('mountVideo', 'async function reportPresentation') +
+        cut('applyWallpaper(', '\n    applyWallpaper(currentWp);') +
+        runtime.slice(refreshStart, refreshEnd) + '\nrefresh();', scope);
+    await new Promise(setImmediate);
+    assert.deepEqual(errors, []);
+    assert.equal(scope.currentWp, wp);
+    assert.equal(scope.videoEl, player);
+    assert.equal(player.sourceChanged, undefined);
+    assert.equal(player.currentTime, 37.25);
+    assert.equal(player.paused, false);
 });

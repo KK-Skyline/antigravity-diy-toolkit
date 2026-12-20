@@ -278,12 +278,6 @@ try {
     tx.restore(resources);
     assert.equal(hash(live), originalHash);
 
-    const windowsAppRunning = process.platform === 'win32' &&
-        spawnSync('tasklist', ['/fi', 'imagename eq Antigravity.exe', '/nh'], { encoding: 'utf8' })
-            .stdout.split(/\r?\n/).some(line => /^Antigravity\.exe\s/i.test(line.trim()));
-    if (windowsAppRunning) {
-        console.log('SKIP synthetic engine CLI integration: real Antigravity is running');
-    } else {
     const integration = path.join(fixture, 'integration');
     const integrationResources = path.join(integration, 'resources');
     const integrationLive = path.join(integrationResources, 'app.asar');
@@ -295,9 +289,36 @@ try {
     const enginePath = fileURLToPath(new URL('./localization_engine.js', import.meta.url));
     const env = { ...process.env, HOME: safeHome, USERPROFILE: safeHome,
         APPDATA: path.join(safeHome, 'AppData', 'Roaming'), LOCALAPPDATA: safeHome, XDG_CONFIG_HOME: path.join(safeHome, '.config') };
+    const processShim = path.join(fixture, 'fixture-client.cjs');
+    const closeMarker = path.join(fixture, 'unexpected-client-close');
+    const integrationExe = path.join(integration, 'Antigravity.exe');
+    const unrelatedExe = path.join(fixture, 'Antigravity.exe');
+    fs.writeFileSync(integrationExe, 'fixture executable');
+    fs.writeFileSync(unrelatedExe, 'unrelated fixture executable');
+    fs.writeFileSync(processShim, `if (process.env.ASAR_TEST_CLIENT) {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+}
+const cp = require('node:child_process');
+const real = cp.execFileSync;
+cp.execFileSync = (command, args, options) => {
+    if (command === '/usr/bin/pgrep') throw Object.assign(Error('no process'), { status: 1 });
+    if (['xattr', 'codesign'].includes(command)) return '';
+    if (require('node:path').win32.basename(command).toLowerCase() === 'powershell.exe' && args.at(-1).includes('GetProcessesByName')) {
+        const client = process.env.ASAR_TEST_CLIENT;
+        return JSON.stringify(client ? [{ pid: 123, path: client, started: '639017964006789010' }] : []);
+    }
+    if (command === 'taskkill' || args?.at(-1)?.includes('CloseMainWindow')) {
+        require('node:fs').writeFileSync(${JSON.stringify(closeMarker)}, 'called');
+        throw Error('unexpected fixture client close');
+    }
+    return real(command, args, options);
+};`);
+    const runEngine = (args, installDir = integration, extraEnv = {}, engine = enginePath) => spawnSync(process.execPath,
+        ['--require', processShim, engine, ...args, '--install-dir', installDir],
+        { env: { ...env, ...extraEnv }, encoding: 'utf8' });
     const homedir = spawnSync(process.execPath, ['-e', "process.stdout.write(require('os').homedir())"], { env, encoding: 'utf8' });
     assert.equal(homedir.stdout, safeHome);
-    const installRun = spawnSync(process.execPath, [enginePath, '--confirm-unverified-baseline', '--install-dir', integration], { env, encoding: 'utf8' });
+    const installRun = runEngine(['--confirm-unverified-baseline']);
     assert.equal(installRun.status, 0, installRun.stderr);
     assert.equal(tx.inspectArchive(integrationLive).localized, true);
     const localizedHash = hash(integrationLive);
@@ -306,12 +327,11 @@ try {
         ? path.join(safeHome, 'Library', 'Application Support') : path.join(safeHome, '.local', 'state');
     const engineConfig = path.join(runtimeBase, 'antigravity2-cn', 'wallpaper', 'wallpaper_config.json');
     const configBeforeBusy = fs.existsSync(engineConfig) ? fs.readFileSync(engineConfig) : null;
-    const busyApply = spawnSync(process.execPath, [enginePath, '--wallpaper', '--hub-config',
-        JSON.stringify({ workshopId: '123', opacity: 0.2 }), '--install-dir', integration], { env, encoding: 'utf8' });
+    const busyApply = runEngine(['--wallpaper', '--hub-config', JSON.stringify({ workshopId: '123', opacity: 0.2 })]);
     assert.equal(busyApply.status, 75, busyApply.stderr);
     assert.match(busyApply.stderr, /ASAR_BUSY/);
     assert.deepEqual(fs.existsSync(engineConfig) ? fs.readFileSync(engineConfig) : null, configBeforeBusy);
-    const busyRun = spawnSync(process.execPath, [enginePath, '--huifu', '--install-dir', integration], { env, encoding: 'utf8' });
+    const busyRun = runEngine(['--huifu']);
     releaseIntegration();
     assert.equal(busyRun.status, 75, busyRun.stderr);
     assert.match(busyRun.stderr, /ASAR_BUSY/);
@@ -322,39 +342,26 @@ try {
     fs.copyFileSync(integrationLive, `${integrationLive}.rollback`);
     const beforeUnconfirmedCli = snapshot(integrationResources);
     for (const operation of [[], ['--huifu']]) {
-        const rejected = spawnSync(process.execPath, [enginePath, ...operation, '--install-dir', integration],
-            { env, encoding: 'utf8' });
+        const rejected = runEngine(operation);
         assert.equal(rejected.status, 1, rejected.stderr);
         assert.match(rejected.stderr, /explicit confirmation/);
         assert.deepEqual(snapshot(integrationResources), beforeUnconfirmedCli);
     }
-    const confirmedRestore = spawnSync(process.execPath,
-        [enginePath, '--huifu', '--confirm-unverified-baseline', '--install-dir', integration],
-        { env, encoding: 'utf8' });
+    const confirmedRestore = runEngine(['--huifu', '--confirm-unverified-baseline']);
     assert.equal(confirmedRestore.status, 0, confirmedRestore.stderr);
     assert.equal(JSON.parse(fs.readFileSync(integrationPointer)).userConfirmedUnverified, true);
     assert.equal(hash(integrationLive), originalHash);
     assert.equal(fs.existsSync(`${integrationLive}.rollback`), false);
     const engineOrphan = path.join(integrationResources, `app.asar.new-999999999-${crypto.randomUUID()}`);
     fs.writeFileSync(engineOrphan, 'partial ASAR');
-    const restoreRun = spawnSync(process.execPath, [enginePath, '--huifu', '--install-dir', integration], { env, encoding: 'utf8' });
+    const restoreRun = runEngine(['--huifu']);
     assert.equal(restoreRun.status, 0, restoreRun.stderr);
     assert.equal(fs.existsSync(engineOrphan), false);
     assert.equal(hash(integrationLive), originalHash);
     assert.ok(fs.existsSync(tx.baselinePointerPath(integrationResources)));
-    const runningShim = path.join(fixture, 'running-client.cjs');
-    const taskkillMarker = path.join(fixture, 'unexpected-taskkill');
-    fs.writeFileSync(runningShim, `Object.defineProperty(process, 'platform', { value: 'win32' });
-const cp = require('node:child_process');
-const real = cp.execFileSync;
-cp.execFileSync = (command, args, options) => {
-    if (command === 'tasklist') return 'Antigravity.exe 123 Console 1 1000 K';
-    if (command === 'taskkill') { require('node:fs').writeFileSync(${JSON.stringify(taskkillMarker)}, 'called'); throw Error('unexpected taskkill'); }
-    return real(command, args, options);
-};`);
     if (process.platform !== 'win32') {
-        // runningShim spoofs process.platform='win32', which lowercases the baseline store key;
-        // mirror the already-created baseline dir under the win32-cased key so preflight finds it.
+        // Match the baseline store key used when the fixture runs the Windows branch.
+        // 让基线仓库键与夹具执行 Windows 分支时使用的键一致。
         const realStore = tx.baselineStoreDir(integrationResources);
         const winKey = crypto.createHash('sha256').update(fs.realpathSync.native(integrationResources).toLowerCase()).digest('hex').slice(0, 16);
         const winStore = path.join(path.dirname(realStore), winKey);
@@ -365,16 +372,18 @@ cp.execFileSync = (command, args, options) => {
     const beforeRunningReject = snapshot(integrationResources);
     const configBeforeRunningReject = fs.existsSync(engineConfig) ? fs.readFileSync(engineConfig) : null;
     for (const operation of [[], ['--huifu']]) {
-        const rejected = spawnSync(process.execPath,
-            ['--require', runningShim, enginePath, ...operation, '--no-kill', '--install-dir', integration],
-            { env, encoding: 'utf8' });
+        const rejected = runEngine([...operation, '--no-kill'], integrationResources, { ASAR_TEST_CLIENT: integrationExe });
         assert.equal(rejected.status, 1, rejected.stderr);
         assert.match(rejected.stderr, /正在运行/);
         assert.deepEqual(snapshot(integrationResources), beforeRunningReject);
         assert.deepEqual(fs.existsSync(engineConfig) ? fs.readFileSync(engineConfig) : null,
             configBeforeRunningReject);
-        assert.equal(fs.existsSync(taskkillMarker), false);
+        assert.equal(fs.existsSync(closeMarker), false);
     }
+    const unrelatedRun = runEngine(['--huifu', '--close-app'], integrationResources, { ASAR_TEST_CLIENT: unrelatedExe });
+    assert.equal(unrelatedRun.status, 0, unrelatedRun.stderr);
+    assert.equal(hash(integrationLive), originalHash);
+    assert.equal(fs.existsSync(closeMarker), false);
     if (process.platform !== 'win32') {
     const macApp = path.join(fixture, 'Antigravity.app');
     fs.cpSync(integration, macApp, { recursive: true });
@@ -579,20 +588,20 @@ cp.execFileSync = (command, args, options) => {
     }
     }
     fs.rmSync(`${integrationLive}.unpacked`, { recursive: true });
-    const rescueRun = spawnSync(process.execPath, [enginePath, '--huifu', '--install-dir', integration], { env, encoding: 'utf8' });
+    const rescueRun = runEngine(['--huifu']);
     assert.equal(rescueRun.status, 0, rescueRun.stderr);
     assert.equal(hash(integrationLive), originalHash);
     assert.equal(hash(path.join(`${integrationLive}.unpacked`, 'native', 'addon.node')),
         hash(path.join(`${live}.unpacked`, 'native', 'addon.node')));
     fs.renameSync(integrationLive, `${integrationLive}.rollback`);
     fs.rmSync(`${integrationLive}.unpacked`, { recursive: true });
-    const interruptedRescue = spawnSync(process.execPath, [enginePath, '--huifu', '--install-dir', integration], { env, encoding: 'utf8' });
+    const interruptedRescue = runEngine(['--huifu']);
     assert.equal(interruptedRescue.status, 0, interruptedRescue.stderr);
     assert.equal(hash(integrationLive), originalHash);
     assert.equal(fs.existsSync(`${integrationLive}.rollback`), false);
     fs.copyFileSync(integrationLive, `${integrationLive}.rollback`);
     fs.rmSync(`${integrationLive}.unpacked`, { recursive: true });
-    const promotedRescue = spawnSync(process.execPath, [enginePath, '--huifu', '--install-dir', integration], { env, encoding: 'utf8' });
+    const promotedRescue = runEngine(['--huifu']);
     assert.equal(promotedRescue.status, 0, promotedRescue.stderr);
     assert.equal(hash(integrationLive), originalHash);
     assert.equal(fs.existsSync(`${integrationLive}.rollback`), false);
@@ -605,9 +614,7 @@ cp.execFileSync = (command, args, options) => {
         fs.mkdirSync(twResources, { recursive: true });
         fs.copyFileSync(live, path.join(twResources, 'app.asar'));
         fs.cpSync(`${live}.unpacked`, path.join(twResources, 'app.asar.unpacked'), { recursive: true });
-        const twRun = spawnSync(process.execPath,
-            [enginePath, '--tw', '--confirm-unverified-baseline', '--install-dir', twInstall],
-            { env, encoding: 'utf8' });
+        const twRun = runEngine(['--tw', '--confirm-unverified-baseline'], twInstall);
         assert.equal(twRun.status, 0, twRun.stderr);
         assert.equal(tx.inspectArchive(path.join(twResources, 'app.asar')).localized, true);
         const isolatedEngine = path.join(fixture, 'isolated-engine');
@@ -632,14 +639,12 @@ cp.execFileSync = (command, args, options) => {
         fs.writeFileSync(isolatedConfig, JSON.stringify({ workshopId: '123', opacity: 0.4 }));
         fs.copyFileSync(live, path.join(isolatedResources, 'app.asar'));
         fs.cpSync(`${live}.unpacked`, path.join(isolatedResources, 'app.asar.unpacked'), { recursive: true });
-        const hubRun = spawnSync(process.execPath, [path.join(isolatedEngine, 'localization_engine.js'),
-            '--wallpaper', '--hub-config', JSON.stringify({ workshopId: '123', opacity: 0.2 }),
-            '--confirm-unverified-baseline', '--install-dir', isolatedInstall], { env, encoding: 'utf8' });
+        const hubRun = runEngine(['--wallpaper', '--hub-config', JSON.stringify({ workshopId: '123', opacity: 0.2 }),
+            '--confirm-unverified-baseline'], isolatedInstall, {}, path.join(isolatedEngine, 'localization_engine.js'));
         assert.equal(hubRun.status, 0, hubRun.stderr);
         assert.equal(JSON.parse(fs.readFileSync(isolatedConfig)).opacity, 0.4);
         assert.equal(Object.values(JSON.parse(fs.readFileSync(engineConfig)).installations)[0].settings.opacity, 0.2);
         assert.equal(tx.inspectArchive(path.join(isolatedResources, 'app.asar')).localized, true);
-    }
     }
 
     const liveSidecar = `${live}.unpacked`;

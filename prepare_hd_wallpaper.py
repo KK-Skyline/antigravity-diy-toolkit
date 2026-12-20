@@ -185,7 +185,7 @@ def composite_scene(pkg_path):
             return None
         try:
             return json.loads(extract_scene_pkg.read_entry(pkg_path, data_start, *index[name]).decode("utf-8"))
-        except Exception:
+        except (UnicodeError, json.JSONDecodeError):
             return None
 
     scene = load_json("scene.json")
@@ -256,7 +256,7 @@ def extract_scene_video(wp_dir, pkg_path):
             return None
         try:
             return json.loads(extract_scene_pkg.read_entry(pkg_path, data_start, *index[name]).decode("utf-8"))
-        except Exception:
+        except (UnicodeError, json.JSONDecodeError):
             return None
 
     scene = load_json("scene.json")

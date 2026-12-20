@@ -14,7 +14,6 @@ if (!root || !fs.existsSync(path.join(root, '.first-apply-fixture'))) {
 const toolkit = path.join(root, 'toolkit');
 const installation = path.join(root, 'host');
 const engine = path.join(toolkit, 'localization_engine.js');
-const restartExecutable = path.join(installation, 'Antigravity.exe');
 const legacyRegistry = process.env.ATG_FIRST_APPLY_LEGACY_REGISTRY === '1';
 const steamFixture = path.join(root, legacyRegistry ? 'Steam 游戏' : 'SteamLibrary');
 const staleSteam = process.env.ATG_FIRST_APPLY_STALE_STEAM === '1';
@@ -24,6 +23,16 @@ const simulateRestart = process.platform === 'win32' && process.env.ATG_FIRST_AP
     process.argv.includes('--hub-config-request');
 let fixtureClientRunning = simulateRestart;
 
+if (process.env.ATG_FIRST_APPLY_INTERRUPT === '1' && process.argv.includes('--hub-config-request')) {
+    const live = path.join(installation, 'resources', 'app.asar');
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+        const result = rename(from, to);
+        if (from === live && to === live + '.rollback') process.exit(94);
+        return result;
+    };
+}
+
 function isInside(value, directory) {
     if (typeof value !== 'string' || !path.isAbsolute(value)) return false;
     const relative = path.relative(directory, value);
@@ -31,6 +40,7 @@ function isInside(value, directory) {
 }
 
 const host = require(path.join(toolkit, 'core/host_env.js'));
+const restartExecutable = process.platform === 'win32' ? path.join(fs.realpathSync.native(installation), 'Antigravity.exe') : null;
 host.probeInstallationDir = () => customInstallation ? null : installation;
 host.detectInstallationDir = manual => {
     if ((manual || customInstallation) && manual !== installation) {

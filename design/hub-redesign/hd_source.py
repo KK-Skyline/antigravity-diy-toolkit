@@ -14,6 +14,8 @@ import contextlib
 import json
 import os
 import shutil
+import stat
+import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -37,9 +39,12 @@ def inside(wp_dir, relative):
         return None
     base = os.path.realpath(wp_dir)
     target = os.path.realpath(os.path.join(base, relative))
-    if os.path.commonpath([base, target]) != base or not os.path.isfile(target):
+    if os.path.commonpath([base, target]) != base:
         return None
-    return target
+    try:
+        return target if stat.S_ISREG(os.stat(target).st_mode) else None
+    except FileNotFoundError:
+        return None
 
 
 def scene_video_frame(pkg, out, tmp):
@@ -68,7 +73,7 @@ def largest_opaque_texture(pkg):
             continue
         try:
             img = hd._decode_tex(pkg, data_start, off, ln)
-        except Exception:  # one broken texture must not stop the scan
+        except (ValueError, IndexError, EOFError, struct.error, hd.Image.UnidentifiedImageError):
             continue
         if img is not None and img.mode == "RGBA":
             # Textures are padded to powers of two with transparent pixels; crop that padding first.
@@ -92,7 +97,7 @@ def preview_side(wp_dir):
             try:
                 with hd.Image.open(p) as im:
                     return max(im.size)
-            except OSError:
+            except hd.Image.UnidentifiedImageError:
                 pass
     return 0
 
@@ -102,17 +107,20 @@ def largest_file_image(wp_dir):
     # only when it is actually larger than the preview.
     # 无类型条目（预设、图包）常把原图放在 files/ 里；只有比预览图大时才用最大的那张。
     root = find(wp_dir, "files")
-    if not root or not os.path.isdir(root):
+    if not root or not stat.S_ISDIR(os.stat(root).st_mode):
         return None
     best, best_px = None, 0
-    for dirpath, _, names in os.walk(root):
+    def raise_walk_error(error):
+        raise error
+
+    for dirpath, _, names in os.walk(root, onerror=raise_walk_error):
         for n in names:
             if os.path.splitext(n)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"):
                 continue
             try:
                 with hd.Image.open(os.path.join(dirpath, n)) as im:
                     px = im.width * im.height
-            except OSError:
+            except hd.Image.UnidentifiedImageError:
                 continue
             if px > best_px:
                 best, best_px = os.path.join(dirpath, n), px
@@ -129,11 +137,8 @@ def main(wp_dir, out):
     meta = {}
     pj = find(wp_dir, "project.json")
     if pj:
-        try:
-            with open(pj, encoding="utf-8") as f:
-                meta = json.load(f)
-        except (OSError, ValueError):
-            pass
+        with open(pj, encoding="utf-8") as f:
+            meta = json.load(f)
     kind = str(meta.get("type", "")).lower()
     tmp = out + ".part.jpg"
     source = None
@@ -160,7 +165,7 @@ def main(wp_dir, out):
             hd.fit_16x9(img).save(tmp, quality=92)
             source = "files-image"
     if not source:
-        return {"ok": False, "source": kind or "unknown"}
+        return {"ok": False, "source": "no-source"}
     os.replace(tmp, out)
     with hd.Image.open(out) as im:
         w, h = im.size

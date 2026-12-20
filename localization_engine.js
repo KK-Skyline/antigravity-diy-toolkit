@@ -590,19 +590,13 @@ async function main() {
     const installDir = detectInstallationDir(manualDir);
     
     // 2. 找到 resources 资源目录
-    let resourcesDir = "";
-    if (fs.existsSync(path.join(installDir, "resources"))) {
-        resourcesDir = path.join(installDir, "resources");
-    } else if (fs.existsSync(path.join(installDir, "Contents", "Resources"))) {
-        resourcesDir = path.join(installDir, "Contents", "Resources");
-    } else if (installDir.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase().endsWith("/resources")) {
-        resourcesDir = installDir;
-    } else {
-        if (fs.existsSync(path.join(installDir, "app.asar"))) {
-            resourcesDir = installDir;
-        } else {
-            resourcesDir = path.join(installDir, "resources");
-        }
+    let resourcesDir = hostEnv.resolveResourcesDir(installDir);
+    if (!resourcesDir) {
+        resourcesDir = [path.join(installDir, "resources"), path.join(installDir, "Contents", "Resources")]
+            .find(directory => fs.existsSync(directory));
+        if (!resourcesDir && (path.basename(installDir).toLowerCase() === "resources" ||
+            fs.existsSync(path.join(installDir, "app.asar.config.pending")))) resourcesDir = installDir;
+        resourcesDir ||= path.join(installDir, "resources");
     }
 
     if (!fs.existsSync(resourcesDir)) {
@@ -636,6 +630,7 @@ async function main() {
     if (isV2 && !transaction.hasSharedConfigRecovery(resourcesDir)) {
         transaction.preflightBaselineConsent(resourcesDir, { confirmUnverified, txCtx });
     }
+    const deferHostCheck = isV2 && fs.existsSync(path.join(resourcesDir, 'app.asar.config.pending'));
     let selection;
     if (resource) {
         selection = owner.run(() => resolveWorkshopResource(resource));
@@ -647,23 +642,23 @@ async function main() {
         } else if (failure) {
             throw new Error(failure);
         }
-        if (!wallpaperHost(resourcesDir).canPresent) throw new Error('PRESENTER_UNSUPPORTED');
+        if (!deferHostCheck && !wallpaperHost(resourcesDir).canPresent) throw new Error('PRESENTER_UNSUPPORTED');
     }
-    wasAppRunning = checkIfAppIsRunning(installDir);
+    wasAppRunning = checkIfAppIsRunning(installDir, resourcesDir);
     if (wasAppRunning && noKill) {
         const error = new Error('Antigravity 正在运行；请先手动关闭，或明确使用 --close-app。');
         if (hubRequest) error.code = 'CLIENT_RUNNING';
         throw error;
     }
     if (wasAppRunning) {
-        await closeAntigravityProcesses(installDir);
-        if (checkIfAppIsRunning(installDir)) throw new Error('Antigravity 未能关闭，已停止写入。');
+        await closeAntigravityProcesses(installDir, resourcesDir);
+        if (checkIfAppIsRunning(installDir, resourcesDir)) throw new Error('Antigravity 未能关闭，已停止写入。');
     }
     const plugins = huifu ? null : getActivePlugins();
     const manageState = isV2 && Boolean(hubConfig || plugins?.active.some(({ manifest }) =>
         ['wallpaper-engine', 'wallpaper-hub-launcher'].includes(manifest.id)));
     if (isV2) {
-        if (checkIfAppIsRunning(installDir)) throw new Error('Antigravity 在锁定后重新启动，已停止写入。');
+        if (checkIfAppIsRunning(installDir, resourcesDir)) throw new Error('Antigravity 在锁定后重新启动，已停止写入。');
         if (manageState || fs.existsSync(path.join(resourcesDir, 'app.asar.config.pending')) || owner.run(state.exists)) {
             releasePrivateLock = owner.run(() => {
                 state.ensure();
@@ -673,6 +668,9 @@ async function main() {
         transaction.recover(resourcesDir, { rescueSidecar: huifu,
             configFile: state.file, legacyConfigFile: path.join(__dirname, 'wallpaper_config.json'),
             runPrivate: owner.run, confirmUnverified, txCtx });
+        // An interrupted paired commit may have moved the live archive to rollback.
+        // 配置与归档一起提交时中断，现役归档可能仍在回滚位置。
+        if (selection && deferHostCheck && !wallpaperHost(resourcesDir).canPresent) throw new Error('PRESENTER_UNSUPPORTED');
         transaction.cleanupOrphanStages(resourcesDir, state.file, owner.run);
         if (releasePrivateLock) {
             owner.run(() => state.archiveClosedPresentation(resourcesDir));
@@ -707,7 +705,7 @@ async function main() {
         console.log("\n[启动] 检测到安装前反重力客户端处于开启状态，正在重新启动客户端...");
         try {
             if (process.platform === 'win32') {
-                const exePath = path.join(installDir, 'Antigravity.exe');
+                const exePath = hostEnv.windowsClientExecutable(installDir, resourcesDir);
                 if (!fs.existsSync(exePath)) throw new Error(`未找到客户端主程序: ${exePath}`);
                 const child = child_process.spawn(exePath, [], {
                     detached: true,

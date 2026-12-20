@@ -2,6 +2,9 @@ let allWallpapers = [];
     let catalogLoaded = false;
     let currentFilter = 'all';
     let selectedWp = null;
+    let inspectorRevision = 0;
+    let inspectorReady = false;
+    let submittingApplication = false;
     let activeResourceId = '';
     let watchedApplication = null;
     let statusTimer;
@@ -644,7 +647,7 @@ let allWallpapers = [];
         const action = event.target.closest('[data-action]')?.dataset.action;
         if (action === 'refresh') fetchWallpapers(true);
         else if (action === 'close') closeDrawer();
-        else if (action === 'reset') resetSliders();
+        else if (action === 'reset' && inspectorReady) resetSliders();
         else if (action === 'apply') applyWallpaper();
         else if (action === 'open-folder') openCurrentDir();
         const filter = event.target.closest('[data-type]')?.dataset.type;
@@ -897,38 +900,54 @@ let allWallpapers = [];
       document.getElementById('steamLink').href = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + wallpaper.id;
     }
 
-    // 打开参数调参抽屉
+    function updateApplyAvailability() {
+      document.getElementById('btnApply').disabled = !inspectorReady || submittingApplication;
+    }
+
+    function setInspectorReady(ready) {
+      inspectorReady = ready;
+      for (const input of document.querySelectorAll('input.hub-slider, [data-action="reset"]')) {
+        input.disabled = !ready;
+      }
+      updateApplyAvailability();
+    }
+
     async function openInspector(id) {
       const wallpaper = allWallpapers.find(item => item.resourceId === id);
       if (!wallpaper) return;
+      const revision = ++inspectorRevision;
+      setInspectorReady(false);
+      resetSliders();
       updateInspectorMedia(wallpaper);
+      document.getElementById('drawer').classList.remove('translate-x-full');
 
-      // 读取并还原当前配置
       try {
         const res = await authenticatedFetch('/api/config');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const cfg = await res.json();
-        if (selectedWp?.resourceId !== id) return;
-        if (id === (cfg.activeResourceId || activeResourceId)) {
+        if (revision !== inspectorRevision) return;
+        if (id === cfg.activeResourceId) {
           document.getElementById('sliderOpacity').value = Math.round((cfg.opacity ?? 0.68) * 100);
           document.getElementById('sliderBlur').value = cfg.blur ?? 0;
           document.getElementById('sliderBrightness').value = cfg.brightness ?? 105;
           document.getElementById('sliderContrast').value = cfg.contrast ?? 110;
           document.getElementById('sliderSaturate').value = cfg.saturate ?? 110;
           document.getElementById('sliderDarken').value = cfg.darken ?? 18;
-        } else {
-          resetSliders();
         }
-      } catch(e) {
-        if (selectedWp?.resourceId !== id) return;
-        resetSliders();
+      } catch (error) {
+        if (revision !== inspectorRevision) return;
+        console.warn('[Wallpapers] Config read failed:', error);
+        showToast(t('config.readFailed'), 'error', 8000);
+        return;
       }
 
       updatePreview();
-      document.getElementById('drawer').classList.remove('translate-x-full');
+      setInspectorReady(true);
     }
 
     function closeDrawer() {
+      inspectorRevision++;
+      setInspectorReady(false);
       selectedWp = null;
       drawerPreview = null;
       clearPreview(document.getElementById('drawerPreviewImg'));
@@ -993,7 +1012,8 @@ let allWallpapers = [];
         });
 
         // 增强指针拖拽支持：利用 PointerCapture 确保无论鼠标移得多快或移出元素，都能 100% 丝滑连续捕获拖拽
-        const updateFromPointer = (e) => {
+        const updateFromPointer = (e, revision) => {
+          if (!inspectorReady || revision !== inspectorRevision) return;
           const rect = slider.getBoundingClientRect();
           if (rect.width <= 0) return;
           const min = parseFloat(slider.min) || 0;
@@ -1009,13 +1029,14 @@ let allWallpapers = [];
         };
 
         slider.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0) return; // 仅左键响应
+          if (e.button !== 0 || !inspectorReady) return;
+          const revision = inspectorRevision;
           try { slider.setPointerCapture(e.pointerId); } catch(_) {}
-          updateFromPointer(e);
+          updateFromPointer(e, revision);
 
           const onPointerMove = (ev) => {
             if (ev.buttons === 1) {
-              updateFromPointer(ev);
+              updateFromPointer(ev, revision);
             }
           };
 
@@ -1208,10 +1229,11 @@ let allWallpapers = [];
     }
 
     async function applyWallpaper() {
-      if (!selectedWp) return;
+      if (!selectedWp || !inspectorReady || submittingApplication) return;
       const btn = document.getElementById('btnApply');
       const oldHtml = btn.innerHTML;
-      btn.disabled = true;
+      submittingApplication = true;
+      updateApplyAvailability();
       btn.innerHTML = '<span class="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin"></span> <span data-i18n="action.applying"></span>';
       window.HubI18n.apply(btn);
 
@@ -1256,7 +1278,8 @@ let allWallpapers = [];
         showApplicationStatus('apply.checking');
         pollApplication(watch);
       } finally {
-        btn.disabled = false;
+        submittingApplication = false;
+        updateApplyAvailability();
         btn.innerHTML = oldHtml;
         window.HubI18n.apply(btn);
       }

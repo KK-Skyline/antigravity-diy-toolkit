@@ -3,7 +3,7 @@
 import {
   THREE, TYPE_LABEL, FONT, loadLibrary, shuffle, matches, previewTexture, createStage, damp, reducedMotion,
   Panel, roundRect, fitText, drawSliders, Pointer, createHud, createCanvasSearch, createEditorPreview, wallpaperMaterial,
-  setWallpaper, setLook, defaultParams, applyWallpaper, createToast, NEUTRAL, keepProgram, REAL_HUB,
+  setWallpaper, setLook, defaultParams, applyWallpaper, restoreWallpaperApplication, createToast, NEUTRAL, keepProgram, REAL_HUB, t,
 } from './shared/kit.js';
 import { superRes, noteLargeView, prefetch } from './shared/superres.js';
 
@@ -154,6 +154,7 @@ stage.onResize(({ w, h }) => {
 // ---------- state ----------
 
 let all = [], activeId = null, filter = 'all', query = '', seed = Date.now();
+let libraryState = 'loading', applicationBusy = false, applicationWatch = null;
 let pool = [], focus = 0, focusF = 0, mode = 'browse';
 // cards is sparse and indexed by pool position: only the cards within WINDOW of the focus exist.
 // cards 是按列表位置索引的稀疏数组：只有焦点前后 WINDOW 张以内的卡片存在。
@@ -161,6 +162,7 @@ let cards = [];
 let search = null;
 const params = defaultParams();
 let rig = null, rigT = 0;
+let editorItem = null;
 const FILTERS = [['all', '全部'], ['scene', '场景'], ['video', '视频'], ['web', '网页']];
 const typeCount = {};
 
@@ -188,6 +190,7 @@ function dropCard(i) {
   delete cards[i];
 }
 function buildCards() {
+  if (editorItem) leave();
   cards.forEach((c, i) => dropCard(i));
   cards = [];
   focus = 0; focusF = 0;
@@ -219,11 +222,11 @@ function makeCard(i) {
       onHover: on => { card.hovered = on; },
     });
     cards[i] = card;
-    previewTexture(item.id).then(t => {
+    if (item.hasPreview !== false) previewTexture(item.id).then(t => {
       if (cards[i] !== card) return;
       setWallpaper(card.mat, t);
       if (i === focus) onFocusChange();
-    }).catch(() => {});
+    }).catch(error => console.warn('[preview] Card preview unavailable:', error));
 }
 
 function setFocus(i) {
@@ -259,6 +262,19 @@ function enhanceBackdrop(tex) {
 function onFocusChange() {
   const card = cards[focus];
   titlePanel.redraw();
+  if (liveVideo && liveVideo.userData.card !== card) retireVideo();
+  if (!liveVideo) queueVideo(card);
+  ghostTitle.state.text = card?.item.title || '';
+  ghostTitle.redraw();
+  if (!card || card.item.hasPreview === false) {
+    const u = bgMat.uniforms;
+    releaseBackdrop?.(); releaseBackdrop = null; backdropBase = null;
+    bgSwap = null; bgPending = null;
+    u.mapA.value = null; u.mapB.value = null;
+    u.hasA.value = 0; u.hasB.value = 0; u.uMix.value = 0;
+    superRes.setUnavailable('');
+    accentTo.set('#ffffff');
+  }
   if (!card) return;
   const tex = card.mat.uniforms.map.value;
   if (tex?.image) {
@@ -278,11 +294,7 @@ function onFocusChange() {
     // The backdrop shows this card's texture full-screen: upgrade it, and warm the neighbours (current first).
     // 背景把这张卡的纹理铺成全屏：给它升级，并预热左右邻居（当前在前）。
     if (liveVideo?.userData.card !== card) enhanceBackdrop(tex);
-    prefetch([0, 1, -1, 2, -2, 3, -3].map(d => pool[focus + d]?.id).filter(Boolean));
-    if (liveVideo && liveVideo.userData.card !== card) retireVideo();
-    if (!liveVideo) queueVideo(card);
-    ghostTitle.state.text = card.item.title;
-    ghostTitle.redraw();
+    prefetch([0, 1, -1, 2, -2, 3, -3].map(d => pool[focus + d]).filter(item => item && item.hasPreview !== false).map(item => item.id));
   }
 }
 const accentTo = new THREE.Color('#ffffff');
@@ -362,15 +374,16 @@ function enter() {
   const card = cards[focus];
   if (!card) return;
   mode = 'preview';
+  editorItem = card.item;
   Object.assign(params, defaultParams());
   rig = createEditorPreview(3.6, { bg: '#0c0b10' });
   setLook(rig.mat, params);
   setWallpaper(rig.mat, card.mat.uniforms.map.value);
   const targetRig = rig;
-  previewTexture(card.item.id).then(t => {
-    if (rig === targetRig && cards[focus] === card && mode === 'preview') setWallpaper(targetRig.mat, t);
+  if (editorItem.hasPreview !== false) previewTexture(editorItem.id).then(t => {
+    if (rig === targetRig) setWallpaper(targetRig.mat, t);
   }).catch(err => console.warn('[preview] original retained:', err));
-    scene.add(rig.group);
+  scene.add(rig.group);
   rigT = 0;
   sidePanel.redraw();
   hint.redraw();
@@ -379,22 +392,60 @@ function enter() {
 function leave() {
   if (rig) { scene.remove(rig.group); rig.mat.dispose(); }
   rig = null;
+  editorItem = null;
   mode = 'browse';
   hint.redraw();
   titlePanel.redraw();
 }
 
 async function doApply() {
-  const item = cards[focus]?.item;
-  if (!item) return;
-  toast.show('正在换上「' + fitTitle(item.title) + '」…');
+  const item = editorItem;
+  if (!item || applicationBusy) return;
+  await trackApplication((onProgress, signal) => applyWallpaper(item.id, { ...params }, onProgress, signal),
+    t('stage.submitting', '正在换上「' + fitTitle(item.title) + '」…', { title: fitTitle(item.title) }), item);
+}
+
+function stageError(error) {
+  return error.code === 'HUB_SESSION_REQUIRED' ? t('error.HUB_SESSION_REQUIRED') : error.message;
+}
+
+function showApplicationProgress(text) { toast.show(text, Infinity); }
+
+async function trackApplication(run, initial, item) {
+  applicationWatch?.abort();
+  const watch = new AbortController();
+  applicationWatch = watch;
+  applicationBusy = true;
+  sidePanel.redraw();
+  if (initial) showApplicationProgress(initial);
   try {
-    const r = await applyWallpaper(item.id, params, text => toast.show(text));
-    activeId = item.id;
-    toast.show(r.simulated ? '已换上（原型演示，未真正应用）' : r.message || '已换上，Antigravity 正在重载');
-    sidePanel.redraw(); titlePanel.redraw();
+    const r = await run((text, current) => {
+      if (watch.signal.aborted) return;
+      if (applicationBusy && current?.status === 'prepared') {
+        applicationBusy = false;
+        sidePanel.redraw();
+      }
+      showApplicationProgress(text);
+    }, watch.signal);
+    if (watch.signal.aborted) return;
+    if (Object.hasOwn(r, 'activeId')) activeId = r.activeId;
+    else if (r.simulated) activeId = item?.id;
+    if (r.pending) showApplicationProgress(r.message);
+    else if (r.message) toast.show(r.message, 5000);
+    else if (r.simulated) toast.show('已换上（原型演示，未真正应用）');
   } catch (e) {
-    toast.show('没能换上：' + e.message + (e.hubReported ? '' : '。检查 Hub 服务是否在运行后重试。'), 5000);
+    if (watch.signal.aborted) return;
+    if (['APPLY_STATUS_UNAVAILABLE', 'APPLY_UNCONFIRMED', 'HUB_SESSION_REQUIRED', 'WALLPAPER_RECOVERY_PENDING'].includes(e.code)) {
+      showApplicationProgress(stageError(e));
+    } else {
+      toast.show(e.message, 5000);
+    }
+  } finally {
+    if (applicationWatch === watch) {
+      applicationWatch = null;
+      applicationBusy = false;
+      sidePanel.redraw(); titlePanel.redraw();
+    }
   }
 }
 const fitTitle = t => t.length > 18 ? t.slice(0, 17) + '…' : t;
@@ -464,7 +515,7 @@ const topRight = new Panel(420, 64, {
   draw(ctx, p) {
     ctx.textBaseline = 'middle';
     ctx.font = '15px ' + F.ui;
-    const items = [['search', query ? '搜索：' + fitText(ctx, query, 110) : '搜索', '/', () => search.show()]];
+    const items = [['search', query ? '搜索：' + fitText(ctx, query, 110) : '搜索', '/', showSearch]];
     let x = 420 - 28;
     for (const [k, label, key, fn] of items.reverse()) {
       const w = ctx.measureText(label).width;
@@ -533,7 +584,9 @@ const titlePanel = new Panel(980, 230, {
     const card = cards[focus];
     if (!card) {
       ctx.font = '36px ' + F.title; ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.fillText(all.length ? '没有匹配的壁纸。换个关键词，或按 Esc 清空搜索。' : '正在读取壁纸库…', 0, 120);
+      ctx.fillText(libraryState === 'loading' ? t('stage.loading', '正在读取壁纸库…') : libraryState === 'failed' ? t('stage.loadFailed', '无法读取壁纸库') :
+        all.length === 0 ? t('stage.empty', '壁纸库为空') : query ? t('stage.noMatch', '没有匹配的壁纸。换个关键词，或按 Esc 清空搜索。') :
+        t('stage.category', '这个分类没有壁纸。'), 0, 120);
       return;
     }
     const { item } = card;
@@ -544,7 +597,8 @@ const titlePanel = new Panel(980, 230, {
     ctx.fillText(String(pos).padStart(3, '0') + ' / ' + pool.length, 4, 40);
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.font = '15px ' + F.ui;
-    const meta = (TYPE_LABEL[item.type] || item.type) + (item.hasAnimated ? '，带动态预览' : '') + (item.id === activeId ? '，正在使用' : '');
+    const meta = (TYPE_LABEL[item.type] || item.type) + (item.hasPreview === false ? t('stage.noCover', '，无封面预览') :
+      item.hasAnimated ? t('stage.animated', '，带动态预览') : '') + (item.id === activeId ? t('stage.active', '，正在使用') : '');
     ctx.fillText(meta, 150, 40);
     ctx.fillStyle = '#ffffff';
     const maxW = Math.min(960, layout.w - 100);
@@ -568,14 +622,15 @@ const sidePanel = new Panel(360, SIDE_H, {
     ctx.font = '24px ' + F.title;
     ctx.fillText('放进 Antigravity 试试', 28, 50);
     ctx.font = '13px ' + F.ui; ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillText('左边就是编辑器里的样子。双击滑块恢复默认。', 28, 78);
+    ctx.fillText(editorItem?.hasPreview === false ? t('stage.noPreview', '暂无封面预览，可以直接应用。') :
+      t('stage.hint', '左边就是编辑器里的样子。双击滑块恢复默认。'), 28, 78);
     drawSliders(ctx, p, { x: 28, y: 104, w: 304, rowH: 52, params, theme, onChange: () => rig && setLook(rig.mat, params) });
     const by = 500;
     roundRect(ctx, 28, by, 304, 50, 25);
-    ctx.fillStyle = accentCss(); ctx.fill();
+    ctx.fillStyle = applicationBusy ? '#76767d' : accentCss(); ctx.fill();
     ctx.fillStyle = '#101014'; ctx.font = '700 17px ' + F.ui; ctx.textAlign = 'center';
-    ctx.fillText(cards[focus]?.item.id === activeId ? '重新应用这张' : '就用这张', 180, by + 31);
-    p.region(28, by, 304, 50, { key: 'apply', onClick: doApply });
+    ctx.fillText(applicationBusy ? t('stage.checking', '正在查询应用状态…') : editorItem?.id === activeId ? t('stage.again', '重新应用这张') : t('stage.use', '就用这张'), 180, by + 31);
+    if (!applicationBusy) p.region(28, by, 304, 50, { key: 'apply', onClick: doApply });
     ctx.fillStyle = p.hover?.key === 'back' ? '#fff' : 'rgba(255,255,255,0.6)'; ctx.font = '15px ' + F.ui;
     ctx.fillText('返回选关', 180, by + 84);
     p.region(120, by + 60, 120, 40, { key: 'back', onClick: leave });
@@ -616,7 +671,8 @@ search = createCanvasSearch(stage, {
   onChange() { titlePanel.redraw(); topRight.redraw(); hint.redraw(); },
 });
 
-function setFilter(k) { filter = k; query = ''; search.clear(); rebuildPool(); buildCards(); topPanel.redraw(); hint.redraw(); }
+function setFilter(k) { filter = k; search.clear(); topPanel.redraw(); }
+function showSearch() { if (editorItem) leave(); search.show(); }
 
 // ---------- input ----------
 
@@ -632,7 +688,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'Enter') enter();
   else if (e.key === 'q' || e.key === 'Q') setFilter(FILTERS[(fi + 3) % 4][0]);
   else if (e.key === 'e' || e.key === 'E') setFilter(FILTERS[(fi + 1) % 4][0]);
-  else if (e.key === '/') search.show();
+  else if (e.key === '/') showSearch();
   else return;
   e.preventDefault();
 });
@@ -750,8 +806,14 @@ function frame() {
 }
 
 loadLibrary().then(lib => {
+  libraryState = 'ready';
   all = lib.items; activeId = lib.activeId;
   for (const [k] of FILTERS) typeCount[k] = k === 'all' ? all.length : all.filter(w => w.type === k).length;
   rebuildPool(); buildCards(); topPanel.redraw(); hint.redraw();
-}).catch(e => toast.show(e.message + (REAL_HUB ? '' : '。确认原型服务已启动。'), 8000));
+  if (REAL_HUB) trackApplication(restoreWallpaperApplication);
+}).catch(e => {
+  libraryState = 'failed';
+  titlePanel.redraw();
+  toast.show(REAL_HUB ? stageError(e) : e.message + '。确认原型服务已启动。', 8000);
+});
 frame();

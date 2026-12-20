@@ -77,6 +77,9 @@ npm run test:readability
 npm run test:pre-commit
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
+# The first-apply suite covers Windows process ownership, selection, Hub status, HD previews and presentation.
+# 首次应用套件包括 Windows 进程归属、选源、管理页状态、高清预览和出画回归。
+node --test tools/first_apply_regression.mjs tools/original_wallpaper_session_regression.mjs
 npm run test:fast-asar
 npm run test:maintenance
 npm run test:adapt
@@ -101,7 +104,7 @@ node tools/agcdp.js shot now.png
 4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的侧栏导航容器（无侧栏旧版面为顶栏容器）做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
 5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播与失焦暂停逻辑。
 6. **壁纸画质与多层合成**：视频壁纸使用原生 `<video>`。按 `scene.json` 的 `origin / size / scale`（Y 轴向上）合成场景或提取嵌入视频。只有低清缩略图时，尝试沿用用户私有状态中记录的上次可用壁纸。空白图检测按像素方差判定，避免误伤暗色壁纸。
-7. **Windows 进程树误杀防护**：安装器关闭客户端会执行 `taskkill /f /im Antigravity.exe /t`；从客户端内部拉起需要跨重启存活的后台服务（如 `start-hub.js`）或外部自动重装脚本时，必须脱离客户端进程树，否则会被 `/t` 一并杀死。Agent 在用户明确授权后执行运行中重注时，需通过 `Win32_Process.Create` 脱离客户端进程树拉起 `node localization_engine.js --wallpaper --close-app`，并在重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
+7. **Windows 多安装隔离**：安装器只关闭目标安装目录下的 Antigravity 客户端。先核对可执行文件路径，在发出关闭请求和超时强制退出前再次确认进程身份。无法核验时应手动退出目标客户端。不能按映像名批量关闭，也不要结束无关进程树。启动器仍应让 Hub 在客户端重启期间独立运行。只有获得明确授权才能执行运行中重注，重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
 8. **严禁向客户端 `resources\` 目录写入备份文件夹**：NSIS 官方升级程序移动旧目录时遇到超长路径（>259 字符，如 `.unpacked` 备份）会报“无法关闭 Antigravity”假错；基线备份必须存放在 `%LOCALAPPDATA%\antigravity2-cn\baselines\`。
 9. **原生窗口控制按钮不是 DOM**：右上角最小化/最大化/关闭色块由 Electron `titleBarOverlay`（或 `2.35+` Insiders 自定义窗口控件开关）控制，需走 `window:set-title-bar-overlay` IPC 拦截而非纯 CSS。
 10. **勿用宽泛 `[class*="backdrop"]` 选择器**：会误伤宿主自带的 `backdrop-blur-*` 组件。

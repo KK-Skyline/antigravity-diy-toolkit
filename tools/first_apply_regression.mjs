@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fork, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
@@ -12,11 +12,30 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { createPackage, extractFile, getRawHeader } from '@electron/asar';
 
+import './client_shutdown_regression.mjs';
+import './hub_selection_regression.mjs';
+import './original_presentation_regression.mjs';
+
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const fixtureFiles = fileURLToPath(new URL('./fixtures/first-apply/', import.meta.url));
 const shim = path.join(fixtureFiles, 'host.cjs');
 const workshopId = '91000217';
 const archiveHash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+test('F01: management page application status', () => {
+    const result = spawnSync(process.execPath, ['tools/wallpaper_hub_status_regression.cjs'],
+        { cwd: repository, encoding: 'utf8', timeout: 20_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.equal(JSON.parse(result.stdout).failed, 0);
+});
+
+test('F08: HD preview recovery after scene read errors', () => {
+    const result = spawnSync('python', ['-B', 'tools/hd_source_regression.py'],
+        { cwd: repository, encoding: 'utf8', timeout: 20_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+});
 
 function writeSteamLibraries(steam, libraries) {
     const apps = path.join(steam, 'steamapps');
@@ -26,7 +45,7 @@ function writeSteamLibraries(steam, libraries) {
 }
 
 async function fixture(t, { stock = false, secondImage = false, noPython = false, restartFailure = false, legacyRegistry = false,
-    omitRuntimeDeps = false, staleSteam = false, customInstall = false } = {}) {
+    omitRuntimeDeps = false, staleSteam = false, customInstall = false, direct = false } = {}) {
     const parent = fs.realpathSync.native(os.tmpdir());
     const root = fs.mkdtempSync(path.join(parent, 'ag-first-apply-'));
     const host = { root };
@@ -43,7 +62,7 @@ async function fixture(t, { stock = false, secondImage = false, noPython = false
 
     const home = path.join(root, 'home');
     const toolkit = path.join(root, 'toolkit');
-    const resources = path.join(root, 'host', 'resources');
+    const resources = direct ? path.join(root, 'host') : path.join(root, 'host', 'resources');
     const live = path.join(resources, 'app.asar');
     const baselineStore = path.join(root, 'baselines');
     const env = {
@@ -117,7 +136,7 @@ async function fixture(t, { stock = false, secondImage = false, noPython = false
 
 function installFixture(host, wallpaper) {
     const args = ['--require', shim, path.join(host.toolkit, 'localization_engine.js'),
-        '--confirm-unverified-baseline', '--no-kill', '--install-dir', path.dirname(host.resources)];
+        '--confirm-unverified-baseline', '--no-kill', '--install-dir', path.join(host.root, 'host')];
     if (wallpaper) args.push('--wallpaper');
     const result = spawnSync(process.execPath, args, { cwd: host.toolkit, env: host.env, encoding: 'utf8', timeout: 20_000 });
     assert.equal(result.error?.code, undefined, 'Fixture installer did not complete');
@@ -206,6 +225,17 @@ test('F00: a clean Hub opens the stage page directly with its local scripts', as
     const html = await page.text();
     assert.match(html, /<title>壁纸选关<\/title>/);
     assert.doesNotMatch(html, /壁纸管理|hub\.js/);
+    assert.match(html, /<html data-install-locale="(?:zh-CN|zh-TW|en)?"/);
+    assert.match(html, /src="\/hub_i18n.js"[\s\S]*src="stage-entry.js"/);
+    const dictionary = await fetch(origin + '/hub_i18n.js', { signal: AbortSignal.timeout(5000) });
+    assert.equal(dictionary.status, 200);
+    const script = await dictionary.text();
+    for (const [locale, label] of [['zh-CN', '正在查询应用状态…'], ['zh-TW', '正在查詢套用狀態…'], ['en', 'Checking status…']]) {
+        const window = { document: { documentElement: { dataset: { installLocale: locale } },
+            querySelectorAll: () => [], getElementById: () => null } };
+        runInNewContext(script, { window });
+        assert.equal(window.HubI18n.t('stage.checking'), label);
+    }
     assert.ok(html.includes('src="stage-entry.js"'), 'stage-entry.js must be referenced by the page');
     for (const asset of ['stage-entry.js', 'b-select.js', 'shared/kit.js', 'shared/superres.js', 'vendor/three/three.module.js']) {
         const response = await fetch(origin + '/candidates/' + asset, { signal: AbortSignal.timeout(5000) });
@@ -297,6 +327,129 @@ for (const wallpaper of [true, false]) {
             'Replaying the same operation cannot repack or replace the pending installation');
     });
 }
+
+for (const direct of [false, true]) test('F01: a first paired commit is recoverable before an installation record exists, direct=' + direct, async t => {
+    const host = await fixture(t, { stock: true, direct });
+    installFixture(host, false);
+    if (direct) fs.mkdirSync(path.join(host.resources, 'resources'));
+    const hub = await openHub(host);
+    const [video] = (await catalog(hub)).wallpapers;
+    const { default: { createWallpaperState, installationKey } } =
+        await import(pathToFileURL(path.join(host.toolkit, 'core', 'wallpaper_state.js')));
+    const state = createWallpaperState(host.runtime);
+    const operationId = randomBytes(16).toString('hex');
+    state.writeApplication(installationKey(host.resources), { operationId, resourceId: video.resourceId,
+        workshopId: video.id, status: 'requested', requestedAt: Date.now() });
+    const marker = host.live + '.config.pending';
+    fs.writeFileSync(marker, JSON.stringify({ version: 3, mode: 'config', id: Date.now() + '-' + randomUUID(),
+        previous: archiveHash(host.live), next: 'a'.repeat(64) }));
+    fs.renameSync(host.live, host.live + '.rollback');
+    assert.equal(installation(host), null);
+    const poll = async client => (await client('/api/application?operationId=' + operationId)).json();
+    assert.equal((await poll(hub)).operation?.code, 'WALLPAPER_RECOVERY_PENDING');
+    host.server.kill();
+    await host.closed;
+    const reopened = await openHub(host);
+    assert.equal((await poll(reopened)).operation?.code, 'WALLPAPER_RECOVERY_PENDING');
+    const retry = await choose(reopened, video);
+    assert.equal(retry.status, 202, applicationResult(retry.status, retry.data));
+    assert.equal(installation(host).candidate.operationId, retry.operationId);
+    assert.ok(fs.existsSync(host.live) && !fs.existsSync(marker));
+});
+
+test('F01: a surviving Hub reports an interrupted installer until the next application', async t => {
+    const host = await fixture(t, { stock: true });
+    installFixture(host, false);
+    host.env.ATG_FIRST_APPLY_INTERRUPT = '1';
+    const hub = await openHub(host);
+    const [video] = (await catalog(hub)).wallpapers;
+    const interrupted = await choose(hub, video);
+    assert.ok(!fs.existsSync(host.live) && fs.existsSync(host.live + '.rollback'));
+    assert.equal(JSON.parse(fs.readFileSync(host.live + '.config.pending', 'utf8')).version, 3);
+    assert.equal(interrupted.data.operation?.code, 'WALLPAPER_RECOVERY_PENDING');
+    const poll = async client => (await client('/api/application?operationId=' + interrupted.operationId)).json();
+    assert.equal((await poll(hub)).operation.code, 'WALLPAPER_RECOVERY_PENDING');
+    host.server.kill();
+    await host.closed;
+    delete host.env.ATG_FIRST_APPLY_INTERRUPT;
+    const reopened = await openHub(host);
+    assert.equal((await poll(reopened)).operation.code, 'WALLPAPER_RECOVERY_PENDING');
+    const retry = await choose(reopened, video);
+    assert.equal(retry.status, 202, applicationResult(retry.status, retry.data));
+    assert.equal(installation(host).candidate.operationId, retry.operationId);
+    assert.ok(fs.existsSync(host.live) && !fs.existsSync(host.live + '.config.pending'));
+});
+
+test('F01: unreadable configuration cannot become defaults or a replaced application', async t => {
+    const host = await fixture(t, { stock: true });
+    installFixture(host, true);
+    const hub = await openHub(host);
+    const [video] = (await catalog(hub)).wallpapers;
+    const first = await choose(hub, video);
+    assert.equal(first.status, 202);
+    const url = '/api/application?operationId=' + first.operationId;
+    const file = path.join(host.runtime, 'wallpaper', 'wallpaper_config.json');
+    const original = fs.readFileSync(file);
+    fs.writeFileSync(file, '{');
+    assert.equal((await hub('/api/config')).status, 500);
+    assert.equal((await hub(url)).status, 500);
+    const library = await catalog(hub);
+    assert.equal(library.configurationUnavailable, true);
+    assert.equal(library.wallpapers[0].resourceId, video.resourceId);
+    fs.writeFileSync(file, original);
+    assert.equal((await hub('/api/config')).status, 200);
+    assert.equal((await (await hub(url)).json()).operation.status, 'prepared');
+});
+
+test('F01: a missing live ASAR during a paired commit keeps the target and recovers on reapply', async t => {
+    const host = await fixture(t, { customInstall: true, secondImage: true });
+    installFixture(host, true);
+    const { default: { createWallpaperState, installationKey } } =
+        await import(pathToFileURL(path.join(host.toolkit, 'core', 'wallpaper_state.js')));
+    const state = createWallpaperState(host.runtime);
+    const hub = await openHub(host);
+    const image = (await catalog(hub)).wallpapers.find(item => item.type === 'image');
+    const first = await choose(hub, image);
+    assert.equal(first.status, 202);
+    const expected = state.readInstallation(host.resources).presentation;
+    const attempt = randomBytes(16).toString('hex');
+    assert.ok(state.claimPresentation(host.resources, expected, attempt));
+    assert.ok(state.finishPresentation(host.resources, expected, 'visible', undefined, attempt));
+    const poll = async client => (await client('/api/application?operationId=' + first.operationId)).json();
+    assert.equal((await poll(hub)).operation.status, 'visible');
+
+    const other = path.join(host.root, 'other', 'resources');
+    fs.mkdirSync(other, { recursive: true });
+    fs.copyFileSync(host.live, path.join(other, 'app.asar'));
+    const account = state.read();
+    account.installations[installationKey(other)] = { resourcesDir: other, installDir: path.dirname(other), updated: 1 };
+    fs.writeFileSync(state.file, JSON.stringify(account));
+    const marker = host.live + '.config.pending';
+    const id = Date.now() + '-' + randomUUID();
+    const previous = archiveHash(host.live);
+    fs.writeFileSync(marker, JSON.stringify({ version: 3, mode: 'config', id, previous, next: 'a'.repeat(64) }));
+    fs.renameSync(host.live, host.live + '.rollback');
+    const checkPending = async client => {
+        const body = await poll(client);
+        assert.equal(body.enabled, false);
+        assert.equal(body.activeResourceId, null);
+        assert.equal(body.operation?.status, 'unavailable');
+        assert.equal(body.operation.code, 'WALLPAPER_RECOVERY_PENDING');
+        assert.equal(body.pendingOperation, null);
+    };
+    await checkPending(hub);
+    host.server.kill();
+    await host.closed;
+    const reopened = await openHub(host);
+    await checkPending(reopened);
+    const retry = await choose(reopened, image);
+    assert.equal(retry.status, 202, applicationResult(retry.status, retry.data));
+    assert.equal(retry.data.operation.status, 'prepared');
+    assert.equal(state.readInstallation(host.resources).candidate.operationId, retry.operationId);
+    assert.equal(fs.existsSync(marker), false);
+    assert.equal(fs.existsSync(host.live + '.rollback'), false);
+    assert.equal(archiveHash(path.join(other, 'app.asar')), previous);
+});
 
 test('F02: a stale Steam library list and a custom client location recover through first installation', async t => {
     const host = await fixture(t, { stock: true, staleSteam: true, customInstall: true });
@@ -410,6 +563,41 @@ test('F08: 超清 builds a real HD still per resource revision and remembers wal
     assert.equal((await hub(route(image))).status, 404, 'An image wallpaper has no separate HD still');
     assert.equal((await hub(route(video, 'f'.repeat(64)))).status, 409, 'A stale revision must not receive a picture');
     assert.equal((await hub('/api/preview-hd/' + video.resourceId)).status, 400);
+});
+
+test('F08: a temporary HD output error can retry the same revision', async t => {
+    const host = await fixture(t, { stock: true });
+    const hub = await openHub(host);
+    const [video] = (await catalog(hub)).wallpapers;
+    const url = '/api/preview-hd/' + video.resourceId + '?revision=' + video.previewRevision;
+    const cache = path.join(host.runtime, 'preview-hd');
+    const key = createHash('sha256').update(video.resourceId + '\0' + video.previewRevision).digest('hex').slice(0, 40);
+    const blocked = path.join(cache, key + '.jpg.part.jpg');
+    fs.mkdirSync(blocked, { recursive: true });
+    fs.writeFileSync(path.join(cache, key + '.none'), '');
+    const failed = await hub(url);
+    assert.equal(failed.status, 503);
+    assert.equal((await failed.json()).code, 'HUB_PREVIEW_HD_FAILED');
+    assert.equal((await (await hub('/api/preview-hd/warm')).json()).none, 0);
+    fs.rmdirSync(blocked);
+    assert.equal((await hub(url)).status, 200);
+    assert.equal((await (await hub('/api/preview-hd/warm')).json()).ready, 1);
+});
+
+test('F08: a definitive HD miss survives a restart', async t => {
+    const host = await fixture(t, { stock: true });
+    fs.writeFileSync(path.join(host.wallpaperDirs[0], 'project.json'), JSON.stringify({ title: 'Cover only' }));
+    const hub = await openHub(host);
+    const [item] = (await catalog(hub)).wallpapers;
+    const url = '/api/preview-hd/' + item.resourceId + '?revision=' + item.previewRevision;
+    assert.equal((await hub(url)).status, 404);
+    host.server.kill();
+    await host.closed;
+    const reopened = await openHub(host);
+    const status = await (await reopened('/api/preview-hd/warm')).json();
+    assert.equal(status.none, 1);
+    assert.equal(status.skipped, 0);
+    assert.equal((await reopened(url)).status, 404);
 });
 
 test('F08: turning on 超清 pre-samples the whole library and survives a Hub restart', async t => {
@@ -873,6 +1061,15 @@ test('F05: presented workbench frames make a decoded image the effective wallpap
         'a decoded image still cannot be promoted by an original-presented report');
     assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
     assert.equal(runtime.report(applied.operationId, 'wrong', 'media-presented'), false);
+    runtime.clock.advance(1100);
+    runtime.window.isMinimized = () => true;
+    runtime.window.emit('minimize');
+    runtime.clock.advance(1500);
+    runtime.window.isMinimized = () => false;
+    runtime.window.emit('restore');
+    assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), false, 'ignore late pre-hide reports');
+    assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
     assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), true);
 
     const promoted = state.readInstallation(host.resources);
@@ -1093,7 +1290,7 @@ test('F08: only stage select is served by the real Hub with local scripts', asyn
         'the stage HTML stays a canvas shell; the library entry is drawn in HUD code');
 });
 
-test('F05: promoting a presented video keeps its playing grant until the page reads the steady state', async t => {
+test('F05: promoting a presented video keeps its playing grant through steady range reads and revokes it when the scope changes', async t => {
     const host = await fixture(t, { stock: true });
     installFixture(host, true);
     const stateModule = await import(pathToFileURL(path.join(host.toolkit, 'core', 'wallpaper_state.js')));
@@ -1108,22 +1305,56 @@ test('F05: promoting a presented video keeps its playing grant until the page re
     // A protocol client stand-in: the grant attaches on start and detaches only when it is revoked.
     // 协议客户端替身：授权开始时附加，仅在撤销时分离。
     const protocol = { attached: false, attaches: 0, detaches: 0 };
-    runtime.sender.debugger = Object.assign(new EventEmitter(), {
+    const requests = new Map();
+    const debuggerClient = runtime.sender.debugger = Object.assign(new EventEmitter(), {
         isAttached: () => protocol.attached,
         attach() { protocol.attached = true; protocol.attaches++; },
         detach() { protocol.attached = false; protocol.detaches++; },
-        async sendCommand(method) { return method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'main' } } } : {}; }
+        async sendCommand(method, options) {
+            if (method === 'Fetch.continueRequest') requests.set(options.requestId, options.headers);
+            return method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'main' } } } : {};
+        }
     });
+    const movie = path.join(host.wallpaperDirs[0], 'media', 'clip.mp4');
+    const bytes = fs.readFileSync(movie);
+    const origin = new URL(runtime.frame.url).origin;
+    const requestRange = (url, offset, lastHeaders) => {
+        const headers = { Origin: origin, Range: 'bytes=' + offset + '-' + (offset + 15) };
+        const requestId = String(offset);
+        debuggerClient.emit('message', {}, 'Fetch.requestPaused', {
+            requestId, frameId: 'main', resourceType: 'Media',
+            request: { url, method: 'GET', headers }
+        });
+        const headerEntries = requests.get(requestId);
+        requests.delete(requestId);
+        const continued = headerEntries && Object.fromEntries(headerEntries.map(({ name, value }) => [name, value]));
+        const requestHeaders = continued ?? { ...lastHeaders, ...headers };
+        return fetch(url, { headers: requestHeaders, signal: AbortSignal.timeout(5000) })
+            .then(async response => ({ status: response.status, contentRange: response.headers.get('content-range'),
+                body: Buffer.from(await response.arrayBuffer()), headers: requestHeaders }));
+    };
     const shown = await runtime.workbench();
     assert.equal(shown?.type, 'video');
     assert.match(shown.videoUrl, /^http:\/\/127\.0\.0\.1:\d+\/wallpaper\/[0-9a-f]{48}$/);
     assert.equal(protocol.attaches, 1);
+    const firstRange = await requestRange(shown.videoUrl, 0);
+    assert.equal(firstRange.status, 206);
+    assert.deepEqual(firstRange.body, bytes.subarray(0, 16));
     const { nonce } = shown.presentation;
     assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), false);
     assert.equal(runtime.report(applied.operationId, nonce, 'media-ready'), true);
     assert.equal(runtime.report(applied.operationId, nonce, 'original-presented'), false,
         'a playing video grant cannot be promoted by an original-presented report');
     assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
+    runtime.window.isMinimized = () => true;
+    runtime.window.emit('minimize');
+    runtime.clock.advance(1500);
+    runtime.window.isMinimized = () => false;
+    runtime.window.emit('restore');
+    assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), false, 'ignore late pre-hide reports');
+    assert.equal(state.readInstallation(host.resources).presentation.status, 'prepared');
+    runtime.clock.advance(1100);
     assert.equal(runtime.report(applied.operationId, nonce, 'media-presented'), true);
     assert.equal(state.readInstallation(host.resources).presentation.status, 'visible');
     assert.equal(protocol.detaches, 0, 'promotion must not revoke the video that is playing');
@@ -1132,10 +1363,28 @@ test('F05: promoting a presented video keeps its playing grant until the page re
     const steady = await runtime.workbench();
     assert.equal(steady?.type, 'video');
     assert.equal(steady.presentation, undefined);
-    assert.notEqual(steady.videoUrl, shown.videoUrl);
-    assert.equal(steady.videoPlaybackId, shown.videoPlaybackId, 'the page resumes the same video at its position');
-    assert.equal(protocol.detaches, 1, 'the steady read replaces the presentation grant');
-    assert.equal(protocol.attaches, 2);
+    assert.equal(steady.videoUrl, shown.videoUrl);
+    assert.equal(steady.videoPlaybackId, shown.videoPlaybackId);
+    assert.equal((await runtime.workbench()).videoUrl, shown.videoUrl, 'repeated refreshes retain the playing URL');
+    assert.equal(protocol.attaches, 1);
+    assert.equal(protocol.detaches, 0);
+    const nextRange = await requestRange(shown.videoUrl, 16);
+    assert.equal(nextRange.status, 206);
+    assert.equal(nextRange.contentRange, 'bytes 16-31/' + bytes.length);
+    assert.deepEqual(nextRange.body, bytes.subarray(16, 32));
+
+    runtime.sender.emit('did-start-navigation', {}, { isMainFrame: true, isSameDocument: false });
+    assert.equal(protocol.detaches, 1);
+    assert.equal((await requestRange(shown.videoUrl, 32, firstRange.headers)).status, 404);
+    const afterNavigation = await runtime.workbench();
+    assert.notEqual(afterNavigation.videoUrl, shown.videoUrl);
+    const currentRange = await requestRange(afterNavigation.videoUrl, 32);
+    assert.equal(currentRange.status, 206);
+
+    fs.appendFileSync(movie, 'changed revision');
+    assert.equal(await runtime.workbench(), null);
+    assert.equal(protocol.detaches, 2);
+    assert.equal((await requestRange(afterNavigation.videoUrl, 48, currentRange.headers)).status, 404);
 });
 
 test('F05: Win32 automatic restart failure preserves the candidate and tells the Hub it needs a manual launch',
@@ -1259,7 +1508,7 @@ function loadOriginalPresentationFixture(t, host, directory = 'original-host') {
     const runtime = fs.readFileSync(path.join(dist, 'agWallpaperVideo.js'), 'utf8');
     runInNewContext(runtime, {
         require: request => Object.hasOwn(fixtures, request) ? fixtures[request] : installedRequire(request),
-        console, URL, setTimeout: trackedTimeout, clearTimeout: trackedClear, queueMicrotask, __dirname: dist,
+        console, URL, Buffer, setTimeout: trackedTimeout, clearTimeout: trackedClear, queueMicrotask, __dirname: dist,
         process: { resourcesPath: host.resources, pid: process.pid }
     }, { filename: 'agWallpaperVideo.js' });
     t.after(() => app.emit('will-quit'));
@@ -1580,18 +1829,25 @@ async function promoteOriginal(context) {
     // The main process counts the second itself: a page claim right after the first delivered frame is refused.
     // 主进程自己数这一秒：首个交付帧之后立刻到达的页面声明会被拒绝。
     assert.equal(report('original-presented'), false, 'the page cannot shorten the second of delivered frames');
-    await sleep(1100);
+    runtime.clock.advance(1100);
     assert.equal(runtime.report(applied.operationId, 'wrong', 'original-presented'), false);
     assert.equal(report('media-presented'), false, 'an original lease only accepts its own presented report');
     assert.equal(report('browser-hole-open'), true);
     assert.equal(report('original-presented'), false, 'a browser hole suspends the confirmation');
     assert.equal(report('browser-hole-closed'), true);
+    assert.equal(report('original-presented'), false, 'reopening the browser hole restarts the visible duration');
+    runtime.clock.advance(1100);
     runtime.sender.isDevToolsOpened = () => true;
     assert.equal(report('original-presented'), false, 'open DevTools cannot confirm a presentation');
     runtime.sender.isDevToolsOpened = () => false;
     runtime.window.isMinimized = () => true;
+    runtime.window.emit('minimize');
     assert.equal(report('original-presented'), false, 'a minimized window cannot confirm a presentation');
+    runtime.clock.advance(1500);
     runtime.window.isMinimized = () => false;
+    runtime.window.emit('restore');
+    assert.equal(report('original-presented'), false, 'restoring requires a new visible duration even without a new frame');
+    runtime.clock.advance(1100);
     assert.equal(report('original-presented'), true);
     assert.equal(state.readInstallation(host.resources).presentation.status, 'visible');
     assert.equal(runtime.deadlines(), 0, 'a promoted original is no longer subject to the presentation deadline');
