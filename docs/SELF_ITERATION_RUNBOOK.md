@@ -82,7 +82,7 @@ node tools/audit_harness_compat.mjs --cdp --json
 - 严禁把未经人工审阅的 `cdp.untranslatedCandidates` 原文直接粘贴进 PR 正文。
 
 ### Step 4 — 最小适配修复与本地全量验证
-1. 若 `verdict === "NEEDS_ADAPTATION"`：最小精确修复受影响的 `plugins/*`、`theme-acrylic.css`、`dicts/*.json` + `dicts_tw/*.json`（保持 100% 简繁对齐），并补充回归断言。
+1. 若 `verdict === "NEEDS_ADAPTATION"`：最小精确修复受影响的 `plugins/*`、`theme-acrylic.css` 或词典（简体改 `plugins/i18n-zh/vendor/antigravity-cn-community/src/dictionary.js`，繁体改 `dicts_tw/*.json`；若动到根目录旧 `dicts/` 则保持与 `dicts_tw/` 键对齐），并补充回归断言。
 2. 将 `harness_compat.json` 的 `lastVerifiedVersion` 更新为 **`auditedVersion`**（严禁超过 `auditedVersion`），追加 `verifiedHistory`，同步更新 `README.md` / `README_TW.md` / `HANDOFF.md` 已实测版本号。
 3. 运行 [HANDOFF.md 的全套本地回归](../HANDOFF.md#3-常用开发与调试命令)，并对改动的 JavaScript 文件运行 `node --check`。保留正在运行的 Wallpaper Hub。
 4. 逐文件显式 `git add <files>`（**严禁 `git add -A` 或 `git add .`**），并断言 `git diff --name-only origin/main..HEAD` 不包含 `wallpaper_config.json`、`last_good_wallpaper.json`、`plugins.config.json` 与 `_backup_before_*`。

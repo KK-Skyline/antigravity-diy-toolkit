@@ -1,10 +1,12 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> 本页记录主分支的架构；最近一次兼容验证是 **Antigravity 2.42.0**（2026-12-18），此前为 2.39.0（2026-12-09）。客户端实际安装版本和其他分支的试装结果需分别核对。2.40.0 上的原版 Scene/Web 试装记录仅适用于对应候选，不能据此提升主分支兼容声明。面向用户的安装、恢复与排障步骤统一见 [README.md](README.md)，版本升级诊断与维护规程见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。本文档只保留接手开发必须知道的现役架构与踩坑红线。
+> **v2.2.0 发布基线（2026-12-22）** 为 `496ed2a`。最近一次兼容验证是 **Antigravity 2.42.0**（[docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)）。`9e3ccab` 已合入第七版原生预览模块（DWM 隐去固定宿主、缩放复用预览、隐藏时暂停、返回后恢复、迟到故障有界重开）；`496ed2a` 已合入分区自适应透明亚克力左栏/输入舱（含进对话后的底部 `156px` 渐隐留空与采样器异常隔离）。视觉观感仍以实际打开对话与缩放窗口复核为准。面向用户的安装、恢复与排障见 [README.md](README.md)，升级诊断见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
 
-> **2.42.0 更新核验（2026-12-18 晚）**　自动更新把 2.41.3 的注入覆盖成了官方原版。官方 2.42.0 `app.asar`（`BBF8E02C…961D05`）经只读审计为 `COMPATIBLE`（14/14 锚点、三模式沙箱 PASS，未开 CDP），未改代码；以 `--wallpaper --confirm-unverified-baseline` 重注入后实测中文界面与场景壁纸正常。重注入产物 `0B519CFC…75E17`（10,323,991 B）。完整记录与未验证边界见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)。
+## [工具包 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.2.0)
 
-> **2.41.3 交接（2026-12-18）**　Windows 实测归档摘要前缀为 27B40E9E。挂起期间保留原壁纸状态和冻结帧，修复快速反复最小化后的短暂空窗。原生预览在确认停止后对 EBUSY 做有界重试。界面包含薄纱侧栏、中性标题、子对话透明和社区渲染层汉化。复验时请分别检查[首次选源](docs/FIRST_APPLY.md)、[原生预览](docs/ORIGINAL_PREVIEW_TRUST.md)和恢复后的持续播放。该次验证不覆盖其他版本、多显示器或长期压力测试。
+发布提交 `496ed2a` 已通过 [Windows 和 Ubuntu CI](https://github.com/KK-Skyline/antigravity-diy-toolkit/actions/runs/51108740134)。Antigravity 2.42.0 是客户端兼容性记录，工具包与客户端独立编号。
+
+原版预览仅在 DWM 隐去宿主成功时保持固定尺寸。回退路径仍可能重建，固定尺寸也可能裁边。最小化或隐藏时检查暂停与恢复，单纯失焦仍可播放。可恢复的暂停或设备失效在窗口返回后才上报时，检查 `scheduleReopen` 与 `settleEffective`。可呈现时约 2.05 秒后补发刷新，连续自动重开上限为两次。打开满五分钟后再次故障才重置计数，计时包含隐藏时间。刷新、首帧和持续运动应分别验证。
 
 ---
 
@@ -18,10 +20,10 @@
 | `core/host_env.js` / `plugin_loader.js` / `injector.js` | 跨平台安装目录探测、插件清单与配置 Schema 校验、按 `layerOrder` 注入与私有 `__agBus` 错误隔离 |
 | `plugins/i18n-zh` | 社区 DOM 引擎负责简繁 UI，主进程仍独立处理菜单、托盘和更新弹窗。运行 `npm run test:localization` 验证。 |
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
-| `plugins/wallpaper-engine` | 从本地 Steam 创意工坊选择视频或封面，按用户保留上次可用选择，由注入的 `agWallpaperVideo.js` 在受信任窗口加载 |
-| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.39+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），在内置浏览器三层视口激活（`body[data-has-browser-hole="true"]`）时自动让出透明挖洞；历史 `> .bg-card` 规则已排除 `[role="listbox"]` / `[data-mention-menu]` / `[data-chat-mention-menu]` 并重置空 `#typeahead-menu:empty`，主输入舱 `[data-ob-primary]` 已排除静态白边与 `:focus-within` 1px 描边环 |
-| `plugins/theme-studio` | 现代界面引擎：`showSwitcher: false` 默认隐藏前端切换器，常驻 8 秒光学输入舱边框、输入舱上方冬季飘雪（`holiday-snow-overlay`）、`Start Voice mode` 官配黑标保护、实色 `#11131A` 附属浮层与空 `#typeahead-menu` 排除；配置与契约见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 与 [输入舱设计规范](design/design.md) |
-| `plugins/readability-control` | 可读性遮罩悬浮窗（layerOrder 35）：消费主题的 `--ag-fg/--ag-ground/--ag-surface` 与表面 tokens，只调画布/表面 alpha、遮罩强度和自身面板透明度；不改壁纸像素、滤镜或 `--ag-blur*`。随 `--wallpaper` 启用，右下 `◐` / `Alt+R`，本机状态键 `ag.readabilityControl.v1`，详见 [plugins/readability-control/README.md](plugins/readability-control/README.md) |
+| `plugins/wallpaper-engine` | 接通本地 Steam 创意工坊图片、MP4/WebM Range 流（`agWallpaperVideo.js`）与 Windows x64 原版 Scene/Web 预览（第七版 `core/wallpaper_original_capture.node`：DWM 隐去固定宿主、缩放复用预览、最小化或隐藏时暂停与返回后恢复与迟到故障有界重开）；对图片、视频与原版画布执行 `sidebar`/`composer` 双区采样（2.5s），详见 [docs/ORIGINAL_PREVIEW_TRUST.md](docs/ORIGINAL_PREVIEW_TRUST.md) 与 [native-src/README.md](native-src/README.md) |
+| `plugins/theme-acrylic` / `theme-acrylic.css` | 失重亚克力主题：穿透 2.34+–2.42+ Shell/Sheet（`body[data-agy-theme]`、`.agy-shell`、`.agy-inset-shell`、`.surface-composer-card`），内置浏览器挖洞（`body[data-has-browser-hole="true"]`）自动让位；按壁纸分区生成 `--ag-sb-*`（`0.14–0.28` / `22px`）与 `--ag-comp-*`（`0.07–0.17` / `16px`）协调配色与 WCAG 对比度钳位（迟滞 `0.48`/`0.36`）；`[data-testid="conversation-view"]` 遮罩以 6 层纯 `background` 留空底部 `156px`（不用 `mask`）；输入舱局部重绑 `--card`/`--editor`/`--onyx-frame: transparent` 并保留弹层排除与透明边框占位 |
+| `plugins/theme-studio` | 现代界面引擎：`showSwitcher: false` 默认隐藏切换器；保留 8 秒光学巡航输入舱、冬季飘雪（`holiday-snow-overlay`）、`Start Voice mode` 白底黑标与实色 `#11131A` 附属浮层；玻璃模式新增第 11 节自适应透明亚克力左栏、第 9 节薄亚克力输入舱与内部不透明包装清理，以及 `studio_runtime.js` SPA 切对话重认领；详见 [plugins/theme-studio/README.md](plugins/theme-studio/README.md) 与 [输入舱设计规范](design/design.md) |
+| `plugins/readability-control` | 可读性遮罩悬浮窗（layerOrder 35）：消费主题 `--ag-fg/--ag-ground/--ag-surface` 调控通用表面 alpha、阅读遮罩与自身面板透明度；玻璃模式下左栏与输入舱改用独立自适应 `--ag-sb-*`/`--ag-comp-*`；浅色 `[data-testid="conversation-view"]` 遮罩同步留空底部 `156px`。随 `--wallpaper` 启用，右下 `◐` / `Alt+R`，详见 [plugins/readability-control/README.md](plugins/readability-control/README.md) |
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 左侧边栏导航（「新建会话 / 自动化 / 插件」下方）原生同款「壁纸 / 桌布 / Wallpaper」按钮（无侧栏旧版面回退顶栏） + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
@@ -36,6 +38,8 @@
 ### 注入后 `app.asar` 内的实际改动范围
 - `dist/preload.js`：末尾包裹 `SIGNATURE_START .. SIGNATURE_END` 的单 IIFE（样式层 + 各启用插件的渲染层运行时）
 - `dist/agWallpaperVideo.js`（`wallpaper-engine` 启用时新增）在动态回环端口提供 `.mp4` 和 `.webm` Range 视频流，逐个核验受信顶层视图的媒体请求。打开该视图的 DevTools 会释放授权并回到静态封面。
+- `dist/agWallpaperOriginal*.js`、`dist/agWallpaperOriginalCapture.node`、`dist/wallpaper_original_gpu.js`、`dist/wallpaper_original_windows.js`（原版 Scene/Web 预览链）：暂存签名校验后的 Wallpaper Engine 引擎并经共享纹理交付首帧。
+- `dist/agWallpaperDeployment.json`、`dist/agWallpaperState.js`、`dist/agWallpaperPaths.js`、`dist/wallpaper_deployment.js`：记录部署身份、状态与私有配置路径。
 - `dist/agWallpaperHubLauncher.js`（`wallpaper-hub-launcher` 启用时新增）：主进程验证 Hub 身份、后台拉起与同源导航守卫
 - `dist/agWallpaperHubSession.js`：共同的会话协议实现，运行时从用户私有目录读取密钥
 - `dist/main.js`：末尾按需加载上述两个主进程模块
@@ -48,16 +52,17 @@
 
 ```text
 body
-├── (body::before)              静态壁纸 / 视频首帧封面（受 --ag-wp-bright 等滤镜控制）
-├── video#ag-wallpaper-video    原生 GPU 解码视频壁纸（仅视频壁纸挂载）
-├── canvas#ag-rain-canvas       实时雨滴粒子层（仅检测到雨效或 mode=always 时挂载）
-├── (body::after)               边缘暗角遮罩（深度跟随 --ag-scrim）
-├── #root                       React 主界面（z-index: 1，亚克力毛玻璃作用层）
+├── #ag-wallpaper-image          静态壁纸 / 视频首帧封面（Shadow DOM 封闭宿主，z-index: 0）
+├── #ag-wallpaper-video          原生 GPU 解码视频壁纸（仅视频壁纸挂载）
+├── #ag-wallpaper-original       原版 Scene/Web 共享纹理画布（Windows x64）
+├── #ag-wallpaper-scrim          顶部标题栏微弱暗晕（移除左侧与底部重黑墙）
+├── canvas#ag-rain-canvas        实时雨滴粒子层（仅检测到雨效或 mode=always 时挂载）
+├── #root                        React 主界面（z-index: 1，自适应亚克力与阅读遮罩作用层）
 │   └── [data-testid="sidebar-navigation-items"]
 │       └── button#ag-hub-launcher-btn  原生侧栏导航入口（插在「新建会话 / 自动化 / 插件」下方，克隆相邻导航项尺寸与配色）
 ```
 
-- **自动取色与亮度平滑**：静态壁纸采样一次，视频每 2.5 秒采样一帧。强调色在前 6 次采样锁定，亮度经 EMA 平滑与 CSS `@property` 过渡。可在用户私有配置对应安装的 `settings` 中设置 `"accent": "#7dd4cb"` 固定强调色。
+- **分区采样与自适应对比度**：静态壁纸采样一次，视频与原版画布每 2.5 秒采样一帧（原版采样异常被独立隔离，绝不误拒已出画帧）。`analyzeFrame()` 同时输出全局 `bins`/`lum` 与 `sidebar`/`composer` 双区平均色、亮度、杂乱度和色相；`theme-acrylic` 据此写入 `--ag-sb-*` 与 `--ag-comp-*`（含迟滞 `0.48`/`0.36` 切换深浅极性与 WCAG 对比度钳位）。可在用户私有配置对应安装的 `settings` 中设置 `"accent": "#7dd4cb"` 固定强调色。
 - **原生侧栏导航挂载与无 `testid` 回退**：`plugins/wallpaper-hub-launcher/renderer.js` 优先挂载到 `[data-testid="sidebar-navigation-items"]` 内的「插件 / 自动化」下方，并通过 `getComputedStyle` 同步相邻中性导航项的行高、内边距、圆角、字号与前景色；若侧栏处于折叠或冷启动延迟阶段则静默等待 `500ms` 轮询到位，仅在无侧栏的旧版面回退至顶栏右侧锚定。
 
 ---
@@ -71,15 +76,18 @@ npm run audit:harness
 
 # 全套本地回归验证（test:security 使用独立的临时回环端口）
 npm run test:dicts
+npm run test:localization
 npm run test:hub-i18n
 npm run test:plugin
 npm run test:readability
+npm run test:aux-sidebar
 npm run test:pre-commit
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
 # The first-apply suite covers Windows process ownership, selection, Hub status, HD previews and presentation.
 # 首次应用套件包括 Windows 进程归属、选源、管理页状态、高清预览和出画回归。
 node --test tools/first_apply_regression.mjs tools/original_wallpaper_session_regression.mjs
+node --test tools/original_frozen_frame_regression.mjs tools/original_presentation_regression.mjs tools/original_visibility_regression.mjs tools/original_pause_regression.mjs tools/original_frame_rate_regression.mjs tools/original_native_wiring_regression.mjs tools/original_runtime_inventory_regression.mjs tools/original_stage_codes_regression.mjs
 npm run test:fast-asar
 npm run test:maintenance
 npm run test:adapt
@@ -102,7 +110,7 @@ node tools/agcdp.js shot now.png
 2. **亚克力祖先禁区**：毛玻璃元素的祖先节点不能带 `mask`、`filter`、`opacity < 1` 或 `clip-path`，否则会变成 Chromium backdrop root 导致 `backdrop-filter` 失效透字（如分屏失焦 `opacity-75` 已在 CSS 覆写）。
 3. **禁止用单次初始化布尔锁死 DOM 挂载**：Antigravity 启动阶段可能发生端口切换重载或路由重绘，挂载节点必须检查 `isConnected`。
 4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的侧栏导航容器（无侧栏旧版面为顶栏容器）做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
-5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播与失焦暂停逻辑。
+5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播逻辑，区分失焦与实际隐藏。
 6. **壁纸画质与多层合成**：视频壁纸使用原生 `<video>`。按 `scene.json` 的 `origin / size / scale`（Y 轴向上）合成场景或提取嵌入视频。只有低清缩略图时，尝试沿用用户私有状态中记录的上次可用壁纸。空白图检测按像素方差判定，避免误伤暗色壁纸。
 7. **Windows 多安装隔离**：安装器只关闭目标安装目录下的 Antigravity 客户端。先核对可执行文件路径，在发出关闭请求和超时强制退出前再次确认进程身份。无法核验时应手动退出目标客户端。不能按映像名批量关闭，也不要结束无关进程树。启动器仍应让 Hub 在客户端重启期间独立运行。只有获得明确授权才能执行运行中重注，重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
 8. **严禁向客户端 `resources\` 目录写入备份文件夹**：NSIS 官方升级程序移动旧目录时遇到超长路径（>259 字符，如 `.unpacked` 备份）会报“无法关闭 Antigravity”假错；基线备份必须存放在 `%LOCALAPPDATA%\antigravity2-cn\baselines\`。
@@ -112,7 +120,8 @@ node tools/agcdp.js shot now.png
 12. **禁止对输入舱/浮层覆写使用 `@layer`，且 `> .bg-card` 须排除浮层**：未分层 `!important` 永远压过 `@layer !important`；2.34+ 的 `/` 与 `@` 命令菜单（`<div role="listbox" data-mention-menu class="... bg-card">`）会经 `portalAnchorRef` 直接挂载为 `#antigravity.agentSidePanelInputBox` 的直接子元素，历史 `> .bg-card` 规则必须加 `:not([role="listbox"]):not([data-mention-menu]):not([data-chat-mention-menu])` 防透明劫持。
 13. **忽略 Lexical 空锚点 `#typeahead-menu:empty`**：输入 `/` 或 `@` 时 `LexicalTypeaheadMenuPlugin` 会在 `document.body` 挂载空 `<div id="typeahead-menu" role="listbox">`（由编辑器 `aria-controls` 指向）；浮层 CSS 与运行时 `isOpenLayer()` 必须要求 `:not(:empty)` / 非空内容，避免在光标下渲染多余黑块。
 14. **禁止向 `<html>` 逐帧写自定义属性或注册光学巡航变量为 `@property`**：见 [docs/COMPOSER_BEAM_PERF.md](docs/COMPOSER_BEAM_PERF.md)；`--ob-lx` / `--ob-ly` / `--ob-sparkle-phase` 必须保留 `.ob-optical-vessel > :not(.ob-optical-vessel)` 子元素重置，防止打开斜杠菜单等大子树时每帧整树重算。
-15. **输入舱卡片不得再画静态白边或顶光描边**：所有 composer 卡片（`[data-ob-primary]` / `[data-ob-secondary-composer]`，含 `.bg-card` 旧 DOM）边框保持 1px 透明占位，可见细边只来自光学伪元素；边框候选清单、“边框上方白线”根因与复现见 [docs/COMPOSER_BORDER_CANDIDATES.md](docs/COMPOSER_BORDER_CANDIDATES.md)。
+15. **输入舱卡片不得再画静态白边或顶光描边**：所有 composer 卡片（`[data-ob-primary]` / `[data-ob-secondary-composer]`，含 `.bg-card` 旧 DOM）边框保持 1px 透明占位，不得再加白色 `inset 0 1px 0` 顶边阴影，可见细边只来自光学伪元素；边框候选清单、“边框上方白线”根因与复现见 [docs/COMPOSER_BORDER_CANDIDATES.md](docs/COMPOSER_BORDER_CANDIDATES.md)。
+16. **原版壁纸切片测试隔离契约**：`original_frozen_frame_regression.mjs` 与 `original_presentation_regression.mjs` 会直接从 `plugins/wallpaper-engine/index.js` 切片抽出 `clearOriginalWallpaper`、`receiveOriginalTexture` 与 `confirmOriginalPresented` 放到最小 `vm` 沙盒执行。改这几个函数时必须保留函数边界标记，对跨函数辅助调用与定时器加 `typeof` 守卫，并把非核心逻辑（如自适应采样）放在 `confirmOriginalPresented(target)` 之后独立 `try/catch` 内。
 
 ---
 

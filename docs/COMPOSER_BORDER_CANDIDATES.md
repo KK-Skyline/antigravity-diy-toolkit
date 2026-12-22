@@ -22,8 +22,8 @@
 | C5 | cursorGlow 指针反光边 | `studio.css` 约 830–875 行（`976c3e4`） | `[data-testid*="card"]` 等元素的 `::after` 上画 140px 径向光，跟随 `--ag-lx` / `--ag-ly` | 排除了 `.ob-optical-vessel`；输入舱卡片没有带 card 的 `data-testid`，**碰不到** | `cursorGlow` |
 | C6 | 黑曜光学 v0（白条纹 + 白核） | 只存在于 2026-12-05 提交之前的工作区，**从未入库** | 在 `::before` 上叠加 `repeating-linear-gradient(115deg … rgba(255,255,255,.38))` 和 `background-blend-mode: screen`，光核用 `#FFFFFF → #E0F2FE`，外晕是冰白 | **已移除**。回归测试禁止这些色值重新出现（`theme_studio_v2_regression.mjs` 约 413 行） | 无 |
 | C7 | **黑曜光学边框（现役）** | `studio.css` 的 `SHARED OBSIDIAN OPTICS` 块（约 959–1050 行）加第 9 节未分层覆写；`studio_runtime.js` 的 `createObsidianOptics()` / `mountObsidianComposer()`；样板 `design/deep_obsidian_orbit.html`。引入 `2a6ecdb`，性能修复 `363b13c`、`82b9681`、`e6b923a`，去白边 `a1b5bdc`、`85f469e`、`94b4c31` | 见第 3 节 | **现役** | 风格不是 `native-baseline` 即开启；`prefers-reduced-motion` 时停止巡航 |
-| C8 | Three.js SDF 着色器实验室 | `design/threejs-composer-beam/`（**未跟踪**，2026-12-07/08） | 单 WebGL context、单 pass `ShaderMaterial`，5 种变体：obsidian-prism、liquid-mercury、aurora-caustic、magnetic-halo、chromatic-whisper | **原型，未接入**。`design.md` 把它列为独立候选 | 本地 `serve.mjs` |
-| C9 | 3×3×3 审美样板间 | `design/ui_overhaul_showcase.html`（**未跟踪**，2026-12-03） | `@property --ag-beam-angle` 驱动 conic 光束，每种风格各有 `--ag-border-hair` / `--ag-edge-top` | C2–C5 的设计来源，**未接入** | 无 |
+| C8 | Three.js SDF 着色器实验室 | `design/threejs-composer-beam/`（**历史原型，已移出主仓**，2026-12-07/08） | 单 WebGL context、单 pass `ShaderMaterial`，5 种变体：obsidian-prism、liquid-mercury、aurora-caustic、magnetic-halo、chromatic-whisper | **原型，未接入**。`design.md` 把它列为独立候选 | 原型归档中的 `serve.mjs` |
+| C9 | 3×3×3 审美样板间 | `design/ui_overhaul_showcase.html`（**历史原型，已移出主仓**，2026-12-03） | `@property --ag-beam-angle` 驱动 conic 光束，每种风格各有 `--ag-border-hair` / `--ag-edge-top` | C2–C5 的设计来源，**未接入** | 无 |
 | C10 | Obsidian Dark Blue | `plugins/theme-obsidian-blue`（`3e5f640`） | 只改 `--card-border` 等变量（`#21262d`），以及 `textarea:focus` 的 1px 蓝环，没有专门的输入舱边框 | 只在显式启用时生效（`defaultEnabled: false`） | `--dark-blue` / `--enable` |
 
 ## 3. 现役版本细节
@@ -45,7 +45,7 @@
 
 **驱动。** `createObsidianOptics()` 用一个 rAF 循环写 `--ob-lx`、`--ob-ly`、`--ob-sparkle-phase`。子元素在 `.ob-optical-vessel > :not(.ob-optical-vessel)` 处重置这些变量（见 COMPOSER_BEAM_PERF 红线）。
 
-**与设计稿的差异。** `design/design.md` 写的是“输入舱边线为 1px，静态底线使用 `rgba(255, 255, 255, 0.065)`”。共享块里的 `.ob-optical-vessel { border: 1px solid var(--ob-hairline) }` 仍保留这个值，样板页也照此显示。但在实机输入舱上，从 `a1b5bdc` 起这条静态细线被覆写为透明，**以实机为准**。下次修订 `design.md` 时应同步这一点。
+**与设计稿的差异。** `design/design.md` 写的是“输入舱边线为 1px，静态底线使用 `rgba(255, 255, 255, 0.065)`”。共享块里的 `.ob-optical-vessel { border: 1px solid var(--ob-hairline) }` 仍保留这个值，样板页也照此显示。但在实机输入舱上，从 `a1b5bdc` 起这条静态细线被覆写为透明；自 `496ed2a` 起，玻璃模式下所有输入舱卡片（含未标记的 `.surface-composer .surface-composer-card`）底色改为按壁纸区域自适应的薄透明亚克力（`--ag-comp-bg`，`16px` 模糊），同时保持 `1px solid transparent` 边框占位且不画 `inset 0 1px 0` 白色顶边阴影，**以实机为准**。
 
 ## 4. “边框上方白线”问题
 

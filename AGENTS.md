@@ -17,7 +17,7 @@ node tools/audit_harness_compat.mjs --cdp --json
     - 只要壁纸换肤：`node localization_engine.js --wallpaper --only-skin --confirm-unverified-baseline`
     - 只要简体汉化：`node localization_engine.js --confirm-unverified-baseline`
 - **若 `verdict === "NEEDS_ADAPTATION"`**（新版改了主进程钩子、CSS 壳层或菜单/托盘结构）：
-  1. 根据 `anchors.failed`、`sandboxModes` 错误与 `cdp` 结果，只修改受影响的 `plugins/*`、`theme-acrylic.css` 或 `dicts/*.json` + `dicts_tw/*.json`（保持简繁词典 100% 键对齐）。
+  1. 根据 `anchors.failed`、`sandboxModes` 错误与 `cdp` 结果，只修改受影响的 `plugins/*`、`theme-acrylic.css` 或词典（简体改 `plugins/i18n-zh/vendor/antigravity-cn-community/src/dictionary.js`，繁体改 `dicts_tw/*.json`；若涉及根目录旧 `dicts/`，保持与 `dicts_tw/` 键对齐）。
   2. 运行 [HANDOFF.md 的全套本地回归](HANDOFF.md#3-常用开发与调试命令)。`test:security` 在测试夹具上使用临时回环端口。保留正在运行的 Wallpaper Hub。
   3. 重跑 `node tools/audit_harness_compat.mjs --json`，确认 `verdict` 变为 `COMPATIBLE` 且退出码为 `0` 后，再给出上述本机重注入命令。
 
@@ -32,6 +32,7 @@ node tools/audit_harness_compat.mjs --cdp --json
 - `.githooks/pre-commit` 在每次提交时读取**暂存区 blob**（不读工作树）：拦截禁止入库的路径（大小写与 `/`、`\` 变体一律规范化后匹配）与高置信度凭据（只报 `文件:行号 + 规则`，绝不回显行内容）、校验 `.bat`（UTF-8 / 无 BOM / CRLF / 首行 `@chcp 65001 >nul`，之后仍继续走凭据扫描）、对 `.js`/`.mjs` 跑 `node --check`，并按改动路径触发对应回归门禁。
 - 路径到门禁的路由（`tools/pre_commit_guard.mjs` 的 `GUARD_ROUTES`，改这些文件前先看清会跑什么）：
   - `plugins/theme-studio/*`、`design/deep_obsidian_orbit.html`、`theme-acrylic.css`、`tools/theme_studio_v2_regression.mjs` → `node tools/theme_studio_v2_regression.mjs` + `npm run test:plugin`；
+  - `plugins/readability-control/*`、`tools/readability_control_regression.mjs` → `npm run test:readability`；
   - `localization_engine.js`、`core/*`、`asar_transaction.mjs`、`asar_transaction_regression.mjs`、`tools/fast_asar_regression.mjs`、`tools/harness_maintenance_regression.mjs` → `npm run test:asar`、`test:fast-asar`、`test:maintenance`；
   - `plugins/<插件名>/plugin.json`、`tools/plugin_architecture_regression.mjs` → `npm run test:plugin`（`plugins/wallpaper-hub-launcher/*` 还会额外触发 `test:hub-i18n`、`test:hub-launcher`、`test:security`）；
   - `hub.js`、`hub_i18n.*`、`wallpaper_hub_server.js`、`core/cli_help.js`、`plugins/wallpaper-hub-launcher/*`、`tools/hub_i18n_regression.mjs`、`tools/wallpaper_hub_launcher_regression.mjs`、`security_regression.js` → `npm run test:hub-i18n`、`test:hub-launcher`、`test:security`；

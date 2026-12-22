@@ -14,6 +14,8 @@ Chinese localization, live wallpapers and readability controls for Antigravity. 
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.42.0 · partial checks`](docs/VERIFY-2.42.0.md)  `Node.js ≥ 22.12`
 
+[Download v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.2.0) · Smoother wallpaper resizing and resume, plus adaptive acrylic by region
+
 ## What this is
 
 This is a localization, wallpaper and interface makeover made specifically for Antigravity. It brings in compatible wallpapers you've subscribed to in Wallpaper Engine and already downloaded locally, and plays them behind the app. A prettier background is nice, but code and text still have to be readable, so I added a bottom scrim and a little readability panel for adjusting surface opacity and scrim strength on the fly. I went through quite a few looks for the wallpaper picker, too, and decided to put this version out first—the old blue felt too washed out, and I wanted something easier on the eyes.
@@ -94,7 +96,7 @@ Google's update overwrites `app.asar`, and anything injected earlier disappears.
 1. Open this project's folder in Antigravity (or Claude Code, Cursor, Codex).
 2. Tell the assistant:
 
-   > `Antigravity 更新了，幫我按 AGENTS.md 檢查新版本相容性；如果相容就給我重新注入指令，如果有失效請先在本地修好並跑通回歸測試。`
+   > `Antigravity updated. Please follow AGENTS.md to check compatibility with the new version. If it is compatible, give me the re-injection command; if anything broke, fix it locally and pass the regression tests first.`
 
 3. The assistant starts with `npm run check:update` and `npm run audit:harness`, both read-only:
    - **Only files changed; the hooks still line up:** if the verdict is `COMPATIBLE`, quit the client and rerun the install from step 2 with `--confirm-unverified-baseline`;
@@ -155,7 +157,9 @@ There is no separate client and no new shell wrapped around Antigravity. It is s
 
 **Plugins and controls.** Nine plugins load in `layerOrder`. Styles and runtime code enter through `dist/preload.js`, with separate main-process patches for menus, the tray and update dialogs. The plugin list below includes developer tools and legacy effects that have no dedicated controls in the normal interface.
 
-**Four layers.** A still image, a video or the original Scene/Web canvas forms the base. Above it sit the vignette, the React interface and acrylic surfaces using `backdrop-filter`. Video sampling runs about every 2.5 seconds. The first six valid color samples establish the automatic accent. Brightness can continue to influence the scrim.
+**Four layers.** A still image, a video or the original Scene/Web canvas forms the base. Above it sit the vignette, the React interface and acrylic surfaces using `backdrop-filter`. Video and original canvases sample roughly every 2.5 seconds; in glass mode, the left sidebar and bottom prompt composer adapt translucency, accents and light/dark contrast independently to their underlying wallpaper regions, while the reading veil feathers out above the bottom composer.
+
+**Resizing and resuming.** On Windows x64, when DWM can cloak the preview window, resizing the workspace reuses the existing Scene/Web preview to avoid restart delays. Minimizing or hiding the window pauses the preview. It resumes when the window returns. Web wallpapers that follow the system clock may jump ahead. Large changes in aspect ratio can crop the edges. If cloaking is unavailable, resizing may still restart the preview.
 
 **Automatic effects.** On supported prompt composers, `theme-studio` adds an eight-second edge highlight and winter snow. Snow pauses in the background and respects reduced motion. These effects appear automatically.
 
@@ -172,10 +176,10 @@ Images can sit directly underneath the UI. MP4/WebM files are served to trusted 
 ## Command-line options and plugin settings
 
 ```bash
-# Traditional Chinese + wallpaper skin. It asks you to quit the client first;
+# Simplified Chinese + wallpaper skin. It asks you to quit the client first;
 # add --close-app to let the installer close it and reopen it when done.
-node localization_engine.js --tw --wallpaper
-node localization_engine.js --tw --wallpaper --close-app
+node localization_engine.js --wallpaper
+node localization_engine.js --wallpaper --close-app
 
 # Skin only, no localization (--only-skin is equivalent to --no-i18n)
 node localization_engine.js --wallpaper --only-skin
@@ -184,9 +188,9 @@ node localization_engine.js --wallpaper --only-skin
 node localization_engine.js --dark-blue --only-skin
 
 # The top-left brand name has three choices: english / hidden / translated
-node localization_engine.js --tw --brand-title hidden
+node localization_engine.js --brand-title hidden
 
-# Switch an individual plugin off by its exact ID
+# Switch an individual plugin off by its exact ID (add --tw for Traditional Chinese)
 node localization_engine.js --tw --wallpaper --disable fx-rain
 
 # Restore from the saved baseline
@@ -210,7 +214,7 @@ The nine plugin IDs are `i18n-zh` (Simplified/Traditional interface translation)
 - **Interface translation** goes through the [community rendering engine](plugins/i18n-zh/README.md). Simplified Chinese uses a pinned community dictionary; Traditional Chinese has its own dictionary in `dicts_tw/`. Older Simplified dictionaries remain for comparison only. After editing, run `npm run test:localization`; alignment of dictionary keys is checked by `npm run test:dicts`.
 - **Adding translations.** For Traditional Chinese, edit the relevant file in `dicts_tw/`, such as `common.json`, `page_settings.json` or `menu_nav.json`. Simplified Chinese uses the [community dictionary](plugins/i18n-zh/vendor/antigravity-cn-community/src/dictionary.js). Changes to the old `dicts/` have no effect.
 - **Known limits.** The translation engine matches interface text, so an English phrase in a conversation that is identical to one in the UI may also appear in Chinese; what actually gets sent is unchanged. Dictionary-key alignment only means the two sets of keys match; it does not mean the translations have been reviewed entry by entry, and dynamic rules can still show Simplified Chinese in a Traditional Chinese interface. In addition, new strings in 2.42.0—settings sections, plugin review confirmations and so on—have not been checked one by one and may still be untranslated.
-- **The interface has more than one surface.** The transparent layer from `theme-acrylic`, the modern interface from `theme-studio` and the scrim from `readability-control` are three different layers acting on the same UI. If text is hard to read, raise opacity or scrim strength in the readability panel first; you don't have to change the wallpaper.
+- **The interface has more than one surface.** The region-adaptive acrylic layer from `theme-acrylic`, the modern interface from `theme-studio` and the scrim from `readability-control` are three different layers acting on the same UI. In glass mode, the left sidebar and composer adapt polarity and contrast automatically to the wallpaper behind them; if reading text feels dim, raise opacity or scrim strength in the readability panel first before changing the wallpaper.
 
 ---
 

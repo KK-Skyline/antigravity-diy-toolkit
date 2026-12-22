@@ -13,9 +13,9 @@
 
 ## 参数与可读性边界
 
-`readability.css` 只在自己的 `html[data-ag-readability="on"]` 作用域内覆写表面与遮罩 token：`--ag-glass-a`、`--ag-glass-bg`、`--ag-glass-bg-hi`、`--ag-scrim`，以及亮色 Studio 正文遮罩的统一入口。普通玻璃底色沿用各主题的 `--ag-surface` 色相、抬升状态沿用 `--ag-surface-hi`（两种亮色主题的抬升色例外回取基础白）；只把 alpha 换成可读性预设。它不写 `--ag-wp-bright`、`--ag-blur-*`、`--ag-sat`、`--ag-glass-intensity`，也不选择壁纸的 `video`、`canvas` 或媒体宿主。主题自身过滤器的计算值应保持不变。
+`readability.css` 只在自己的 `html[data-ag-readability="on"]` 作用域内覆写表面与遮罩 token：`--ag-glass-a`、`--ag-glass-bg`、`--ag-glass-bg-hi`、`--ag-scrim`，以及亮色 Studio 正文遮罩的统一入口。普通玻璃底色沿用各主题的 `--ag-surface` 色相、抬升状态沿用 `--ag-surface-hi`（两种亮色主题的抬升色例外回取基础白）；只把 alpha 换成可读性预设。它不写 `--ag-wp-bright`、`--ag-blur-*`、`--ag-sat`、`--ag-glass-intensity`，也不选择壁纸的 `video`、`canvas` 或媒体宿主。主题自身过滤器的计算值应保持不变。浅色玻璃模式下的 `[data-testid="conversation-view"]` 阅读遮罩采用 6 层纯 `color-mix()` 渐隐，在底部 `156px` 输入舱区域留空（不使用 `mask`），避免遮罩压暗透明输入舱。
 
-启用本插件时，可读性层是玻璃表面 **alpha** 的最终控制者：它不恢复各主题原先分散定义的玻璃 alpha / `--ag-glass-intensity` 乘式，而是以统一的 70–100% 可读不透明度覆盖；Studio 原有的圆角、模糊、色相、动效及其他功能保留。要完全同时保留原主题的底色 alpha 公式并任意独立改不透明度，需要先给主题增加原始底色 RGB/alpha 的公共 token，不在本次最小改动内。
+启用本插件时，可读性层是通用玻璃表面 **alpha** 的最终控制者（70–100%）。但在玻璃模式且系统未开启减弱透明度/高对比度时，左栏与提示词输入舱由 `theme-acrylic` + `theme-studio` 使用按壁纸分区采样的独立自适应令牌（`--ag-sb-*`、`--ag-comp-*`）接管，不跟随 `--ag-glass-bg`；本插件继续控制正文阅读遮罩、代码编辑器底色与其余通用抬升表面。
 
 面板的“表面保底”读取当前主题前景色、普通/高亮表面色，按最糟的纯黑或纯白壁纸合成并取较低 WCAG 对比度，**不把蒙版算进保底**。所有内置 Studio 主题的四个预设至少 4.5:1 是颜色模型检查；亮色蒙版在浅色背景上的混合也随之统一控制。它不是对运动壁纸每一帧、每一像素、每个原生组件的实测，不能替代真机整窗截图和视觉验收。
 
@@ -27,6 +27,7 @@ node --check plugins/wallpaper-engine/main.js
 node --check plugins/readability-control/readability_runtime.js
 node tools/readability_control_regression.mjs
 node tools/theme_studio_v2_regression.mjs
+npm run test:aux-sidebar
 npm run test:plugin
 ```
 

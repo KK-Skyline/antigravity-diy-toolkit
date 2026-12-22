@@ -3,16 +3,17 @@
 When working on this project (Antigravity Chinese localization, themes, and Wallpaper Engine plugins), follow these guidelines alongside [AGENTS.md](AGENTS.md) (which defines post-update diagnostics, regression suites, and privacy boundaries):
 
 ## 1. Dictionary Consistency Check (Mandatory)
-Whenever you modify, add, or delete any translation keys in `dicts/` or `dicts_tw/`:
-- You **MUST** run the verification script in the terminal:
+Runtime Simplified Chinese localization comes from `plugins/i18n-zh/vendor/antigravity-cn-community/src/dictionary.js`; Traditional Chinese uses `dicts_tw/`. Root `dicts/` is kept only for historical comparison and key-alignment checks. Whenever you modify, add, or delete any translation keys in `dicts/`, `dicts_tw/`, or the community dictionary:
+- You **MUST** run the verification scripts in the terminal:
   ```bash
   node tools/compare_dicts.js
+  npm run test:localization
   ```
-- If the script outputs any errors (missing keys in either Simplified or Traditional Chinese dictionaries), you **MUST** fix them to ensure both directories are perfectly aligned. Do not finish your task until the command runs successfully and prints `All dictionaries are perfectly aligned!`.
+- If `compare_dicts.js` outputs any errors (missing keys in either `dicts/` or `dicts_tw/`), you **MUST** fix them to ensure both directories are perfectly aligned. Do not finish your task until `compare_dicts.js` prints `All dictionaries are perfectly aligned!` and `test:localization` passes.
 
 ## 2. Localization Standards & Mapping
-- `dicts/` contains Simplified Chinese (SC) localization.
-- `dicts_tw/` contains Traditional Chinese (TC) localization.
+- `plugins/i18n-zh/vendor/antigravity-cn-community/src/dictionary.js` is the active Simplified Chinese (SC) dictionary; root `dicts/` is legacy comparison data.
+- `dicts_tw/` contains the active Traditional Chinese (TC) localization.
 - Ensure proper terminology mappings between Simplified and Traditional Chinese. Refer to `README_TW.md` for terms.
   * 智能体 -> 代理
   * 设置 -> 設定
