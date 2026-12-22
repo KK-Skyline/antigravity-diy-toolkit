@@ -352,6 +352,7 @@ napi_value get_stats(napi_env env, napi_callback_info info) {
         count("takeUs", stats.take_us);
         count("takeMaxUs", stats.take_max_us);
         count("restarts", stats.restarts);
+        count("pauses", stats.pauses);
     count("uncheckedRevocation", stats.unchecked_revocation);
         return object;
     });
@@ -435,6 +436,9 @@ napi_value get_status(napi_env env, napi_callback_info info) {
         napi_value clean{};
         check(napi_get_boolean(env, state.cleanup_verified, &clean));
         check(napi_set_named_property(env, output, "cleanupVerified", clean));
+        napi_value pausable{};
+        check(napi_get_boolean(env, state.pausable, &pausable));
+        check(napi_set_named_property(env, output, "pausable", pausable));
         return output;
     });
 }

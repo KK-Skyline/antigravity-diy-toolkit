@@ -1564,6 +1564,8 @@ async function verifyOriginalPresentation(t, type, revokeAttempt = false, contin
         '    return { account: "Fixture Account", displays: 1 };',
         '};',
         'exports.openGate = null;',
+        'exports.pausable = false;',
+        'exports.stopFailure = null;',
         'exports.openPreview = async request => {',
         '    if (exports.openGate) { exports.openGate.entered?.resolve(); await exports.openGate.promise; }',
         '    const finished = Promise.withResolvers();',
@@ -1580,8 +1582,11 @@ async function verifyOriginalPresentation(t, type, revokeAttempt = false, contin
         '    return {',
         '        nextFrame() { pending = Promise.withResolvers(); return pending.promise; },',
         '        releaseFrame(sequence) { lease.released.push(sequence); },',
-        '        finished: finished.promise,',
-        '        stop() { lease.stops++; lease.send(null); finished.resolve(); }',
+        '        pausable: exports.pausable, finished: finished.promise,',
+        '        async stop() {',
+        '            lease.stops++; lease.send(null); finished.resolve();',
+        '            if (exports.stopFailure) throw exports.stopFailure;',
+        '        }',
         '    };',
         '};',
         ''
@@ -2189,12 +2194,13 @@ test('F06: a pending compensating refresh is cancelled when the original is torn
     });
 });
 
-// Only workbench and input-desktop losses are retried; any other native failure ends the playback for good.
-// 只有工作台与输入桌面的丢失会被重试；其他原生失败会让播放就此结束。
+// Only a lost workbench, input desktop or graphics device and an engine that could not be paused are retried; any other
+// native failure ends the playback for good.
+// 只有工作台、输入桌面或图形设备丢失，以及引擎无法暂停时才会重试；其他原生失败会让播放就此结束。
 const recoverableCodes = ['ORIGINAL_NATIVE_WORKBENCH', 'ORIGINAL_ADMISSION_WORKBENCH_HIDDEN',
     'ORIGINAL_ADMISSION_RESERVED_WORKBENCH_HIDDEN', 'ORIGINAL_ADMISSION_RESERVED_WORKBENCH_SMALL',
-    'ORIGINAL_NATIVE_INPUT_DESKTOP_LOST', 'ORIGINAL_NATIVE_INPUT_DESKTOP'];
-const terminalCodes = ['ORIGINAL_NATIVE_CAPTURE', 'ORIGINAL_NATIVE_ADMISSION_LOST', 'ORIGINAL_NATIVE_FAILED'];
+    'ORIGINAL_NATIVE_INPUT_DESKTOP_LOST', 'ORIGINAL_NATIVE_INPUT_DESKTOP', 'ORIGINAL_NATIVE_PAUSE', 'ORIGINAL_NATIVE_DEVICE_LOST'];
+const terminalCodes = ['ORIGINAL_NATIVE_CAPTURE', 'ORIGINAL_NATIVE_PROCESS', 'ORIGINAL_NATIVE_ADMISSION_LOST', 'ORIGINAL_NATIVE_FAILED'];
 for (const code of [...recoverableCodes, ...terminalCodes]) {
     test('F06: ' + code + (recoverableCodes.includes(code) ? ' leaves the original waiting for a retry' : ' ends the original for good'),
         async t => {
@@ -2209,6 +2215,147 @@ for (const code of [...recoverableCodes, ...terminalCodes]) {
                 assert.equal(refreshCount(messages), seen + (recoverableCodes.includes(code) ? 1 : 0));
             });
         });
+}
+
+// Answers every refresh the way the workbench page does: read the state, then report the receiver ready for a new source.
+// 像工作台页面那样响应每次刷新：读取状态，并为新的源报告接收器就绪。
+function answerRefreshes(context, messages) {
+    const { runtime, applied } = context;
+    const seen = new Set([context.accepted.presentation.nonce]);
+    const answers = [];
+    runtime.sender.send = (...message) => {
+        messages.push(message);
+        if (message[0] !== 'antigravity:wallpaper-refresh') return;
+        answers.push(runtime.workbench().then(state => {
+            const nonce = state?.presentation?.nonce;
+            if (nonce && !seen.has(nonce)) {
+                seen.add(nonce);
+                assert.equal(runtime.report(applied.operationId, nonce, 'original-receiver-ready'), true);
+            }
+            return state;
+        }));
+    };
+    return { answers, nonces: seen, async settled() { await settle(); await Promise.all(answers); await settle(); } };
+}
+const pausableDriver = runtime => { runtime.driver.pausable = true; };
+const nativeFailure = code => Object.assign(new Error('Fixture native failure'), { code });
+function setAway(runtime, away) {
+    runtime.window.isMinimized = () => away;
+    for (const event of away ? ['minimize'] : ['restore', 'show', 'focus']) runtime.window.emit(event);
+}
+async function firstFrame(context, lease, nonce) {
+    const { runtime } = context;
+    const before = runtime.transfers.length;
+    assert.equal(lease.send({ sequence: 1, width: 64, height: 32, sourceTime: 400_000, handle: Buffer.alloc(8, 1) }), true);
+    await settle();
+    assert.equal(runtime.transfers.length, before + 1, 'the first frame of the reopened source reaches the page');
+    assert.equal(runtime.transfers.at(-1).packet.nonce, nonce);
+}
+
+for (const code of ['ORIGINAL_NATIVE_PAUSE', 'ORIGINAL_NATIVE_DEVICE_LOST', 'ORIGINAL_NATIVE_WORKBENCH']) {
+    for (const late of [true, false]) {
+        test(`F06: ${code} reported ${late ? 'after' : 'before'} the window is back reopens once and plays again`, async t => {
+            await verifyOriginalPresentation(t, 'scene', false, async context => {
+                const { runtime, lease, applied, receipt } = context;
+                const { messages } = await promoteOriginal(context);
+                const page = answerRefreshes(context, messages);
+                setAway(runtime, true);
+                await settle();
+                assert.equal(lease.stops, 0, 'a source that halts itself stays open');
+                if (!late) { lease.fail(nativeFailure(code)); await settle(); }
+                setAway(runtime, false);
+                if (late) { lease.fail(nativeFailure(code)); await settle(); }
+                assert.equal(lease.stops, 1);
+                await sleep(2300);
+                await page.settled();
+                assert.equal(runtime.driver.leases.length, 2, 'one source replaces the failed one');
+                assert.equal(page.nonces.size, 2);
+                await firstFrame(context, runtime.driver.leases[1], [...page.nonces][1]);
+                const { operation } = await receipt();
+                assert.equal(operation.operationId, applied.operationId);
+                assert.equal(operation.status, 'visible');
+                const quiet = refreshCount(messages);
+                await sleep(2300);
+                assert.equal(refreshCount(messages), quiet, 'nothing asks again while it plays');
+                assert.equal(runtime.driver.leases.length, 2);
+                assert.equal(runtime.driver.leases[1].stops, 0);
+                assert.equal(runtime.deadlines(), 0);
+            }, null, pausableDriver);
+        });
+    }
+}
+
+test('F06: a source that halts itself keeps its process and its page token across hiding and returning', async t => {
+    await verifyOriginalPresentation(t, 'scene', false, async context => {
+        const { runtime, lease } = context;
+        const { messages } = await promoteOriginal(context);
+        const page = answerRefreshes(context, messages);
+        const quiet = refreshCount(messages);
+        for (let round = 0; round < 3; round++) { setAway(runtime, true); await settle(); setAway(runtime, false); await settle(); }
+        await sleep(2300);
+        await page.settled();
+        assert.equal(refreshCount(messages), quiet);
+        assert.equal(lease.stops, 0);
+        assert.equal(runtime.driver.leases.length, 1);
+        assert.equal(revoked(messages), false);
+    }, null, pausableDriver);
+});
+
+test('F06: a device that is lost again and again stops being reopened', async t => {
+    await verifyOriginalPresentation(t, 'scene', false, async context => {
+        const { runtime } = context;
+        const { messages } = await promoteOriginal(context);
+        const page = answerRefreshes(context, messages);
+        for (const expected of [2, 3, 3]) {
+            runtime.driver.leases.at(-1).fail(nativeFailure('ORIGINAL_NATIVE_DEVICE_LOST'));
+            await settle();
+            await sleep(2300);
+            await page.settled();
+            assert.equal(runtime.driver.leases.length, expected);
+        }
+        assert.ok(runtime.driver.leases.every(lease => lease.stops === 1), 'every lost source is stopped');
+        assert.equal(runtime.deadlines(), 0);
+        assert.equal(await runtime.workbench().then(state => state?.type), 'original', 'an explicit read may still reopen it');
+    }, null, pausableDriver);
+});
+
+// Whatever ends or replaces the wallpaper before the pending reopen must win over it.
+// 在待执行的重开之前结束或替换壁纸的任何操作都必须优先。
+const beforeReopen = {
+    'the window closes': ({ runtime }) => { runtime.window.emit('closed'); },
+    'the page navigates': ({ runtime }) => {
+        runtime.sender.emit('did-start-navigation', {}, { isMainFrame: true, isSameDocument: false });
+    },
+    'the wallpaper is disabled': ({ host }) => editVisibleCandidate(host, candidate => { candidate.settings.enabled = false; }),
+    'another resource replaces it': ({ host }) => editVisibleCandidate(host, candidate => {
+        candidate.resourceId = 'f'.repeat(64);
+        candidate.media.resourceId = candidate.resourceId;
+    }),
+    'the engine was not proven to be gone': null
+};
+for (const [name, act] of Object.entries(beforeReopen)) {
+    test('F06: a pending reopen starts no engine once ' + name, async t => {
+        await verifyOriginalPresentation(t, 'scene', false, async context => {
+            const { runtime, lease } = context;
+            const { messages } = await promoteOriginal(context);
+            const page = answerRefreshes(context, messages);
+            if (!act) runtime.driver.stopFailure = nativeFailure('ORIGINAL_NATIVE_CLEANUP');
+            lease.fail(nativeFailure('ORIGINAL_NATIVE_DEVICE_LOST'));
+            await settle();
+            assert.equal(runtime.deadlines(), 1, 'the reopen is pending');
+            act?.(context);
+            await sleep(2300);
+            await page.settled();
+            assert.equal(runtime.driver.leases.length, 1);
+            const quiet = refreshCount(messages);
+            setAway(runtime, false);
+            await sleep(2300);
+            await page.settled();
+            assert.equal(refreshCount(messages), quiet, 'its record no longer listens to the window');
+            assert.equal(runtime.driver.leases.length, 1);
+            assert.equal(runtime.deadlines(), 0);
+        }, null, pausableDriver);
+    });
 }
 
 test('F06: unlocking or resuming the machine retries a lost input desktop within the cooldown', async t => {

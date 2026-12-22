@@ -95,6 +95,7 @@ OwnedPreview::~OwnedPreview() noexcept {
 }
 
 void OwnedPreview::close_handles() noexcept {
+    pause_.close();
     if (job_) CloseHandle(job_);
     if (thread_) CloseHandle(thread_);
     if (process_) CloseHandle(process_);

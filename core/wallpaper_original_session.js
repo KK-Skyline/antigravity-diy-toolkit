@@ -71,7 +71,7 @@ async function startOriginalTextureSource(startSource, binding, { source, signal
         if (!handle || typeof handle.stop !== 'function') throw stageError('ORIGINAL_SOURCE_START', 'Original wallpaper source did not start');
         if (stage && !staged) throw stageError('ORIGINAL_SOURCE_STAGE', 'Original wallpaper source did not prepare an isolated project');
         await staged;
-        return { async stop() {
+        return { pausable: handle.pausable === true, async stop() {
             await handle.stop();
             try { await remove(); }
             catch (error) { throw cleanupPending(error); }
@@ -187,9 +187,13 @@ function openOriginalSession({ source, binding, isCurrent, startSource, sendFram
         return true;
     }
 
+    let pausable = false;
     const startup = Promise.resolve().then(() => current() ? startSource({ source, signal, offer, fail }) : null);
     const ready = startup.then(handle => {
-        if (handle && typeof handle.stop === 'function' && current()) return true;
+        if (handle && typeof handle.stop === 'function' && current()) {
+            pausable = handle.pausable === true;
+            return true;
+        }
         if (current()) fail(stageError('ORIGINAL_SOURCE_START', 'Original wallpaper source did not start'));
         else void close().catch(error => onFailure(binding, error));
         return false;
@@ -202,7 +206,7 @@ function openOriginalSession({ source, binding, isCurrent, startSource, sendFram
         return false;
     });
 
-    return { ready, close };
+    return { ready, close, get pausable() { return pausable && !closing; } };
 }
 
 module.exports = { openOriginalSession, sendOriginalTexture, startOriginalTextureSource };

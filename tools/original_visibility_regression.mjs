@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 // Exercise the real visibility sweep from the shipped main process with a deterministic native-workbench fixture.
@@ -10,6 +11,11 @@ const source = fs.readFileSync(new URL('../plugins/wallpaper-engine/main.js', im
 const begin = source.indexOf('function settleEffective(record, error) {');
 const end = source.indexOf('function updatePresentationOwner(owner) {', begin);
 assert.ok(begin >= 0 && end > begin, 'main.js must keep the effective-original lifecycle together');
+// The recovery rules are taken from the shipped file, so the tests below cannot drift from them.
+// 恢复规则直接取自交付文件，使下方测试不会与其脱节。
+const rules = source.slice(source.indexOf('const UNANNOUNCED_ORIGINAL ='), source.indexOf('let powerWatched = false;')) +
+    source.slice(source.indexOf('function scheduleReopen('), begin);
+assert.ok(rules.includes('AUTO_REOPEN_LIMIT') && rules.includes('notifyRefresh'));
 
 function harness({ visible = true, minimized = false } = {}) {
     const view = { visible, minimized, closed: [], notified: [], torn: [], now: 0 };
@@ -18,6 +24,7 @@ function harness({ visible = true, minimized = false } = {}) {
         'canPresent', 'notifyRefresh', 'closeOriginalPlayback', 'teardownEffective', `
         let effectiveOriginal;
         let powerWatched = false;
+        ${rules}
         ${source.slice(begin, end)}
         return {
             settleEffective, watchEffective,
@@ -78,6 +85,54 @@ test('ordinary blur while visible keeps native playback; minimize releases it on
     assert.equal(fixture.record.windowWasAway, false);
     assert.deepEqual(fixture.notified, [fixture.record.sender], 'restore asks the renderer for a fresh new-nonce playback');
     assert.equal(fixture.record.phase, 'suspended', 'the dirty native source stays torn down until reopen succeeds');
+});
+
+test('a playback that can pause survives minimize, hide and restore instead of starting over', () => {
+    const fixture = harness();
+    const playback = { pausable: true };
+    fixture.record.originalPlayback = playback;
+    fixture.install();
+    for (const [away, back] of [['minimize', 'restore'], ['hide', 'show']]) {
+        fixture.visible = away !== 'hide';
+        fixture.minimized = away === 'minimize';
+        fixture.record.window.emit('blur');
+        fixture.record.window.emit(away);
+        assert.equal(fixture.record.phase, 'open', `${away} keeps the playback`);
+        fixture.visible = true;
+        fixture.minimized = false;
+        fixture.record.window.emit(back);
+        fixture.record.window.emit('focus');
+        assert.equal(fixture.record.phase, 'open');
+    }
+    assert.equal(fixture.record.closes, 0, 'the engine keeps its place, so nothing is torn down');
+    assert.equal(fixture.record.originalPlayback, playback, 'the same playback is still in use');
+    assert.deepEqual(fixture.notified, [], 'coming back asks for no fresh playback');
+    // A real loss is still settled, and is not mistaken for the earlier departure.
+    // 真正的丢失仍会结算，且不会被误认为之前那次离开。
+    fixture.build.settleEffective(fixture.record, { code: 'ORIGINAL_NATIVE_WORKBENCH' });
+    assert.equal(fixture.record.phase, 'suspended');
+    assert.equal(fixture.record.closes, 1);
+    assert.equal(fixture.record.suspendedByHost, false);
+});
+
+test('whether a playback can pause comes from the running native source, and ends with the session', async () => {
+    const require = createRequire(import.meta.url);
+    const { openOriginalSession, startOriginalTextureSource } = require('../core/wallpaper_original_session.js');
+    const binding = { installation: 'i', deploymentId: 'd', operationId: 'o', resourceId: 'r', attempt: 'a' };
+    for (const pausable of [true, false, undefined]) {
+        const session = openOriginalSession({
+            source: { resourceId: 'r' }, binding, isCurrent: () => true, sendFrame: async () => {},
+            onFailure: (_binding, error) => { throw error; },
+            startSource: request => startOriginalTextureSource(async () => ({ pausable, async stop() {} }), binding, request)
+        });
+        assert.equal(session.pausable, false, 'nothing can pause before it runs');
+        assert.equal(await session.ready, true);
+        assert.equal(session.pausable, pausable === true);
+        await session.close();
+        assert.equal(session.pausable, false);
+    }
+    const capture = fs.readFileSync(new URL('../core/wallpaper_original_capture.node', import.meta.url));
+    assert.ok(capture.includes('pausable'), 'the shipped native module reports whether it can pause');
 });
 
 test('raw hide without blur releases once; a focus or show event cannot reopen while still hidden', () => {
@@ -145,7 +200,18 @@ function reopenHarness({ now = 100000, visible = true } = {}) {
     const loadBegin = source.indexOf('async function loadEffectiveOriginal(');
     const loadEnd = source.indexOf('function reconcileEffective(', loadBegin);
     assert.ok(loadBegin >= 0 && loadEnd > loadBegin);
-    const observed = { closes: 0, closeOptions: [], pending: [], notified: [], teardowns: [], visible, now };
+    const observed = { closes: 0, closeOptions: [], pending: [], notified: [], teardowns: [], visible, now, timers: new Set() };
+    const advance = milliseconds => {
+        const until = observed.now + milliseconds;
+        for (;;) {
+            const next = [...observed.timers].filter(timer => timer.at <= until).sort((left, right) => left.at - right.at)[0];
+            if (!next) break;
+            observed.timers.delete(next);
+            observed.now = next.at;
+            next.run();
+        }
+        observed.now = until;
+    };
     const window = Object.assign(new EventEmitter(), {
         isDestroyed: () => false, isVisible: () => observed.visible, isMinimized: () => !observed.visible
     });
@@ -154,9 +220,10 @@ function reopenHarness({ now = 100000, visible = true } = {}) {
     const build = new Function(
         'RECOVERABLE_ORIGINAL', 'RECOVERY_COOLDOWN_MS', 'powerMonitor', 'app', 'performance',
         'canPresent', 'notifyRefresh', 'closeOriginalPlayback', 'teardownEffective', 'openOriginalPlayback',
-        'presentationOwner', 'activeHubOrigin', 'reportOriginalFailure', 'Date', 'crypto', 'sameAttempt', `
+        'presentationOwner', 'activeHubOrigin', 'reportOriginalFailure', 'Date', 'crypto', 'sameAttempt', 'setTimeout', 'clearTimeout', `
         let effectiveOriginal;
         let powerWatched = false;
+        ${rules}
         ${source.slice(begin, end)}
         ${source.slice(loadBegin, loadEnd)}
         return {
@@ -165,7 +232,7 @@ function reopenHarness({ now = 100000, visible = true } = {}) {
         };
         `
     )(
-        new Set(['ORIGINAL_NATIVE_WORKBENCH', 'ORIGINAL_ADMISSION_WORKBENCH_HIDDEN']),
+        new Set(['ORIGINAL_NATIVE_WORKBENCH', 'ORIGINAL_ADMISSION_WORKBENCH_HIDDEN', 'ORIGINAL_NATIVE_PAUSE', 'ORIGINAL_NATIVE_DEVICE_LOST']),
             2000,
         { on() {} },
         { once() {} },
@@ -185,13 +252,15 @@ function reopenHarness({ now = 100000, visible = true } = {}) {
         { now: () => observed.now },
         crypto,
         (left, right) => left.operationId === right.operationId && left.resourceId === right.resourceId &&
-            left.transaction === right.transaction && left.deploymentId === right.deploymentId
+            left.transaction === right.transaction && left.deploymentId === right.deploymentId,
+        (run, delay) => { const timer = { run, at: observed.now + delay, unref() {} }; observed.timers.add(timer); return timer; },
+        timer => observed.timers.delete(timer)
     );
     const view = { sender, frame: {}, origin: 'http://fixture-origin' };
     const operation = { operationId: 'operation', resourceId: 'resource', transaction: 't', deploymentId: 'd' };
     const args = [view, {}, {}, { frameRate: 30 }, () => true, operation];
     return {
-        observed, window, sender, build, args,
+        observed, window, sender, build, args, advance,
         load: () => build.loadEffectiveOriginal(...args),
         get current() { return build.current; }
     };
@@ -599,4 +668,153 @@ test('a suspended effective original answers a state read with a held original i
     fixture.select(undefined);
     assert.equal(fixture.suspendedOriginalState(view, null), null);
     assert.match(source, /reconcileEffective\(sender, loaded, installation, account\);\s+return suspendedOriginalState\(view, loaded\);/);
+});
+
+// Opens an original that halts itself, the way the native source does once it is running.
+// 打开一个能自行暂停的原版壁纸，与原生源运行后的行为一致。
+async function playing(fixture, load = fixture.load) {
+    const reading = load();
+    const record = fixture.current;
+    record.originalPlayback = { pausable: true };
+    fixture.observed.pending.at(-1).deferred.resolve(true);
+    assert.equal((await reading)?.type, 'original');
+    assert.equal(record.phase, 'open');
+    return record;
+}
+function leave(fixture) {
+    fixture.observed.visible = false;
+    fixture.window.emit('minimize');
+}
+function comeBack(fixture) {
+    fixture.observed.visible = true;
+    for (const event of ['restore', 'show', 'focus']) fixture.window.emit(event);
+}
+
+for (const code of ['ORIGINAL_NATIVE_PAUSE', 'ORIGINAL_NATIVE_DEVICE_LOST', 'ORIGINAL_NATIVE_WORKBENCH']) {
+    test(code + ' reported after the window is back asks for exactly one reopen once the cooldown is over', async () => {
+        for (const played of [0, 60_000]) {
+            const fixture = reopenHarness();
+            const { observed, build, load, advance } = fixture;
+            const record = await playing(fixture);
+            advance(played);
+            leave(fixture);
+            comeBack(fixture);
+            assert.equal(record.phase, 'open', 'a normal departure keeps the playback');
+            assert.deepEqual(observed.notified, []);
+            build.settleEffective(record, { code });
+            assert.equal(record.phase, 'suspended');
+            assert.equal(observed.closeOptions[0].preserveFreeze, false, 'a failure is not treated as a normal departure');
+            advance(1900);
+            assert.deepEqual(observed.notified, [], 'nothing is asked for inside the cooldown');
+            advance(200);
+            assert.equal(observed.notified.length, 1);
+            void load();
+            assert.equal(record.openingGeneration, 2, 'the refresh is accepted at once');
+            advance(600_000);
+            assert.equal(observed.notified.length, 1, 'only one refresh is sent');
+            assert.equal(observed.timers.size, 0);
+        }
+    });
+}
+
+test('a device lost without any window event is reopened too', async () => {
+    const fixture = reopenHarness();
+    const record = await playing(fixture);
+    fixture.build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+    fixture.advance(2100);
+    assert.equal(fixture.observed.notified.length, 1);
+});
+
+test('a window that is hidden, or hidden again, is left to its own return event', async () => {
+    for (const again of [false, true]) {
+        const fixture = reopenHarness();
+        const { observed, build, load, advance } = fixture;
+        const record = await playing(fixture);
+        leave(fixture);
+        if (again) comeBack(fixture);
+        build.settleEffective(record, { code: 'ORIGINAL_NATIVE_PAUSE' });
+        assert.equal(observed.timers.size, again ? 1 : 0);
+        if (again) leave(fixture);
+        advance(600_000);
+        assert.deepEqual(observed.notified, [], 'nothing is asked for while the window is hidden');
+        assert.equal(await load(), null);
+        assert.equal(record.openingGeneration, 1);
+        comeBack(fixture);
+        assert.equal(observed.notified.length, 3, 'its return is enough on its own');
+        void load();
+        void load();
+        assert.equal(record.openingGeneration, 2, 'repeated refreshes share one reopen');
+        assert.equal(observed.pending.length, 2);
+    }
+});
+
+test('a window event ahead of the pending reopen replaces it', async () => {
+    const fixture = reopenHarness();
+    const { observed, window, build, load, advance } = fixture;
+    const record = await playing(fixture);
+    advance(10_000);
+    build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+    window.emit('focus');
+    assert.equal(observed.notified.length, 1);
+    void load();
+    assert.equal(record.openingGeneration, 2);
+    assert.equal(observed.timers.size, 0, 'the pending reopen is dropped');
+    advance(600_000);
+    assert.equal(observed.notified.length, 1);
+});
+
+test('a source that keeps failing stops after two attempts of its own until one has played for a while', async () => {
+    const fixture = reopenHarness();
+    const { observed, window, build, advance } = fixture;
+    const lose = async played => {
+        const record = await playing(fixture);
+        advance(played);
+        build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+        const before = observed.notified.length;
+        advance(3000);
+        return observed.notified.length - before;
+    };
+    assert.equal(await lose(10_000), 1);
+    assert.equal(await lose(60_000), 1);
+    assert.equal(await lose(60_000), 0, 'the third loss in a row is left alone');
+    advance(24 * 3600_000);
+    assert.equal(observed.notified.length, 2, 'time alone never starts another attempt');
+    window.emit('focus');
+    assert.equal(observed.notified.length, 3, 'a real window event may still ask for one');
+    assert.equal(await lose(60_000), 0, 'which does not refill the attempts');
+    window.emit('focus');
+    assert.equal(await lose(5 * 60_000), 1, 'a source that played for a while starts afresh');
+});
+
+test('a reopen that fails while starting spends the same attempts', async () => {
+    const fixture = reopenHarness();
+    const { observed, build, load, advance } = fixture;
+    const record = await playing(fixture);
+    build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+    for (const attempt of [1, 2]) {
+        advance(3000);
+        assert.equal(observed.notified.length, attempt);
+        void load();
+        assert.equal(record.phase, 'opening');
+        advance(500);
+        build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+    }
+    advance(600_000);
+    assert.equal(observed.notified.length, 2);
+    assert.equal(observed.pending.length, 3);
+    assert.equal(record.phase, 'suspended');
+});
+
+test('a process that could not be resumed is final, also after a pending reopen', async () => {
+    const fixture = reopenHarness();
+    const { observed, build, load, advance } = fixture;
+    const record = await playing(fixture);
+    build.settleEffective(record, { code: 'ORIGINAL_NATIVE_DEVICE_LOST' });
+    build.settleEffective(record, { code: 'ORIGINAL_NATIVE_PROCESS' });
+    advance(600_000);
+    comeBack(fixture);
+    assert.deepEqual(observed.notified, []);
+    assert.equal(record.phase, 'failed');
+    assert.equal(await load(), null);
+    assert.equal(record.openingGeneration, 1);
 });

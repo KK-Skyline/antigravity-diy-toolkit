@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -50,6 +51,7 @@ struct Placement {
     SIZE size;
     SIZE pending{};
     ULONGLONG pending_since{};
+    bool cloaked{};
 };
 
 // The host keeps this many physical pixels free inside the workbench client area on every side, so a moving window never exposes it.
@@ -101,19 +103,68 @@ SIZE fit_host(LONG client_width, LONG client_height) {
 
 SIZE host_size(const RECT& client) { return fit_host(client.right - client.left, client.bottom - client.top); }
 
+// A cloaked host is composed for capture but never reaches the screen or the mouse, whatever the workbench does above it.
+// 被隐去的宿主仍会合成以供捕获，但无论其上方的工作台如何变化，都不会出现在屏幕上或接收鼠标。
+bool cloaked(HWND host) {
+    DWORD state{};
+    return SUCCEEDED(DwmGetWindowAttribute(host, DWMWA_CLOAKED, &state, sizeof(state))) && (state & DWM_CLOAKED_APP);
+}
+
+bool cloak(HWND host) {
+    const BOOL on = TRUE;
+    return SUCCEEDED(DwmSetWindowAttribute(host, DWMWA_CLOAK, &on, sizeof(on))) && cloaked(host);
+}
+
+// A cloaked host needs no room inside the workbench, so it takes the client aspect at the size of the display and stays put:
+// a later resize only scales the page's canvas. Even moving the host makes the engine reload a web wallpaper.
+// 被隐去的宿主不需要在工作台内留出空间，因此按客户区宽高比取显示器大小并固定不动：
+// 之后调整窗口只会缩放页面画布。仅仅移动宿主也会让引擎重新加载网页壁纸。
+RECT display_place(HWND workbench, const RECT& client) {
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    require(GetMonitorInfoW(MonitorFromWindow(workbench, MONITOR_DEFAULTTOPRIMARY), &monitor),
+            "Could not verify original preview physical coordinates");
+    const double width = client.right - client.left;
+    const double height = client.bottom - client.top;
+    require(width >= 1 && height >= 1, "Original preview workbench window cannot cover the host");
+    const double scale = std::min({(monitor.rcMonitor.right - monitor.rcMonitor.left) / width,
+                                   (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / height, kLongestSide / std::max(width, height)});
+    const SIZE size{static_cast<LONG>(std::lround(width * scale)), static_cast<LONG>(std::lround(height * scale))};
+    require(size.cx >= kFloor.cx && size.cy >= kFloor.cy, "Original preview workbench window cannot cover the host");
+    const LONG left = (monitor.rcMonitor.left + monitor.rcMonitor.right - size.cx) / 2;
+    const LONG top = (monitor.rcMonitor.top + monitor.rcMonitor.bottom - size.cy) / 2;
+    return {left, top, left + size.cx, top + size.cy};
+}
+
+void require_owned(HWND workbench) {
+    require(IsWindow(workbench) && owns_preview_window(workbench), "Original preview workbench window is no longer available");
+}
+
+bool shown(HWND workbench) {
+    DWORD cloak{};
+    return IsWindowVisible(workbench) && !IsIconic(workbench) &&
+        !(SUCCEEDED(DwmGetWindowAttribute(workbench, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && cloak);
+}
+
 // A workbench that is gone, minimized, hidden or cloaked would leave the host visible on its own, so it revokes admission.
 // 工作台消失、最小化、隐藏或被 DWM 隐去时宿主会单独露出，所以撤销准入。
 void require_workbench(HWND workbench) {
-    require(IsWindow(workbench) && owns_preview_window(workbench), "Original preview workbench window is no longer available");
-    DWORD cloak{};
-    require(IsWindowVisible(workbench) && !IsIconic(workbench) &&
-            !(SUCCEEDED(DwmGetWindowAttribute(workbench, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && cloak),
-            "Original preview workbench window is minimized or hidden");
+    require_owned(workbench);
+    require(shown(workbench), "Original preview workbench window is minimized or hidden");
 }
+
+bool away(HWND workbench) { return !shown(workbench) || !input_desktop(); }
 
 // Re-asserts position and z-order without activating anything; the host stays centred in the workbench client area.
 // 重申位置与 Z 序且不激活任何窗口；宿主始终居中于工作台客户区内，被其覆盖。
 void place_host(HWND host, Placement& place) {
+    if (place.cloaked) {
+        require(cloaked(host), "Original preview window is no longer admitted");
+        if (!IsWindowVisible(host)) {
+            SetWindowPos(host, place.workbench, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        return;
+    }
     const auto client = client_of(place.workbench);
     const auto wanted = host_size(client);
     const LONG room_x = client.right - client.left - place.size.cx;
@@ -299,13 +350,21 @@ bool PreviewDriver::cycle(const PreviewLaunch& launch, bool& clean, bool first) 
         }
 
         Host host;
+        bool live{};
         const auto admitted = [&] {
             if (cancelled_.load()) return false;
             pump();
-            require_workbench(launch.workbench);
-            // Locking the session, a UAC prompt or sleep moves input elsewhere; this is reported on its own so it can be retried.
-            // 锁屏、UAC 提示或睡眠会让输入桌面离开；单独报告以便之后重试。
-            require(input_desktop(), "Original preview input desktop is no longer available");
+            if (live && place.cloaked) {
+                // The workbench can leave at any moment, so a single look decides between pausing and carrying on.
+                // 工作台随时可能离开，因此只用一次判断来决定暂停还是继续。
+                require_owned(launch.workbench);
+                if (away(launch.workbench)) throw WorkbenchAway{};
+            } else {
+                require_workbench(launch.workbench);
+                // Locking the session, a UAC prompt or sleep moves input elsewhere; this is reported on its own so it can be retried.
+                // 锁屏、UAC 提示或睡眠会让输入桌面离开；单独报告以便之后重试。
+                require(input_desktop(), "Original preview input desktop is no longer available");
+            }
             if (host.window) place_host(host.window, place);
             return true;
         };
@@ -315,8 +374,16 @@ bool PreviewDriver::cycle(const PreviewLaunch& launch, bool& clean, bool first) 
             0, 0, place.size.cx, place.size.cy, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         require(host.window != nullptr, "Could not create original preview window");
         clean = false;
+        if (cloak(host.window)) {
+            const auto target = display_place(launch.workbench, client_of(launch.workbench));
+            place.size = {target.right - target.left, target.bottom - target.top};
+            require(SetWindowPos(host.window, nullptr, target.left, target.top, place.size.cx, place.size.cy, SWP_NOZORDER | SWP_NOACTIVATE),
+                    "Could not place original preview window");
+            place.cloaked = true;
+        }
         require(admitted(), "Original preview window is not admitted");
-        Hook hook(launch.workbench, host.window, place.size);
+        std::optional<Hook> hook;
+        if (!place.cloaked) hook.emplace(launch.workbench, host.window, place.size);
 
         const std::wstring quote(1, L'"');
         const auto command = quote + launch.executable.wstring() + quote + L" -screensaver -host " +
@@ -347,20 +414,37 @@ bool PreviewDriver::cycle(const PreviewLaunch& launch, bool& clean, bool first) 
             OwnedPreviewCapture capture(source, child, launch.adapter, frames_, stats_, launch.frame_rate, admitted);
             {
                 const std::lock_guard lock{mutex_};
-                status_ = {PreviewStatus::running, {}};
+                status_ = {PreviewStatus::running, {}, false, place.cloaked};
             }
-            try {
-                while (!cancelled_.load()) {
-                    // The capture wakes on each frame; the timeout keeps revocation checks running while the scene is idle.
-                    // 捕获随每一帧唤醒；超时则保证场景静止时仍会检查撤销条件。
-                    capture.wait(8);
-                    capture.poll();
+            live = true;
+            // The engine is halted where it stands while the workbench is away, and carries on from there.
+            // 工作台离开期间引擎停在原处，返回后从原处继续。
+            struct {
+                PreviewDriver& self;
+                const PreviewLaunch& launch;
+                const Placement& place;
+                OwnedPreview& source;
+                OwnedPreviewCapture& capture;
+                bool cancelled() const { return self.cancelled_.load(); }
+                bool away() const { return place.cloaked && ag::away(launch.workbench); }
+                void freeze() {
+                    source.freeze();
+                    ++self.stats_.pauses;
                 }
-            } catch (...) {
-                capture.close();
-                throw;
-            }
-            capture.close();
+                void idle() const {
+                    pump();
+                    require_owned(launch.workbench);
+                    Sleep(15);
+                }
+                void thaw() { source.thaw(); }
+                ULONGLONG now() const { return GetTickCount64(); }
+                // The capture wakes on each frame; the timeout keeps revocation checks running while the scene is idle.
+                // 捕获随每一帧唤醒；超时则保证场景静止时仍会检查撤销条件。
+                void wait() { capture.wait(8); }
+                void poll() { capture.poll(); }
+                void close() { capture.close(); }
+            } preview{*this, launch, place, source, capture};
+            capture_while_present(preview, recovery_);
         } catch (...) {
             source.stop();
             require(host.close(), "Could not release original preview window");

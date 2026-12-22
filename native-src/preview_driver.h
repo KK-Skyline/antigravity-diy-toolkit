@@ -33,6 +33,9 @@ struct PreviewStatus {
     enum Phase { starting, running, stopped, failed } phase;
     std::string error;
     bool cleanup_verified{};
+    // The engine is halted while the workbench is away and carries on afterwards, so the owner need not close it.
+    // 工作台离开期间引擎会停在原处，之后继续，所以所有者不必关闭它。
+    bool pausable{};
 };
 
 class PreviewDriver {
@@ -60,6 +63,7 @@ private:
     PreviewStats stats_;
     SharedPreviewFrames frames_{stats_};
     std::atomic_bool cancelled_{};
+    DeviceRecovery recovery_;
     mutable std::mutex mutex_;
     PreviewStatus status_{PreviewStatus::starting, {}};
     winrt::handle cancellable_job_;

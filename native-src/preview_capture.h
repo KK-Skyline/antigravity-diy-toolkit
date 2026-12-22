@@ -34,6 +34,7 @@ struct PreviewStats {
     std::atomic<std::uint64_t> take_us{};       // total publish-to-take latency
     std::atomic<std::uint64_t> take_max_us{};
     std::atomic<std::uint64_t> restarts{};      // sessions rebuilt after a geometry change
+    std::atomic<std::uint64_t> pauses{};        // times the running engine was halted while its workbench was away
     std::atomic<std::uint64_t> unchecked_revocation{}; // staged executables accepted without revocation data
 };
 
@@ -78,10 +79,6 @@ private:
     bool stopped_{};
 };
 
-// Raised when the workbench no longer fits the running preview, so the owner rebuilds it at the new size.
-// 工作台尺寸与当前预览不再匹配时抛出，由所有者按新尺寸重建。
-struct GeometryChanged {};
-
 class OwnedPreviewCapture {
 public:
     OwnedPreviewCapture(OwnedPreview& source, HWND child, LUID adapter, SharedPreviewFrames& frames,
@@ -118,6 +115,7 @@ private:
     std::int64_t last_time_{};
 
     void verify() const;
+    bool device_lost() const;
 };
 
 } // namespace ag

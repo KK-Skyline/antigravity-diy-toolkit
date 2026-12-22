@@ -94,7 +94,7 @@ function createOriginalSource(driver, verifyCurrent) {
             return closing;
         }
 
-        return { stop };
+        return { stop, pausable: stream.pausable === true };
     };
 }
 

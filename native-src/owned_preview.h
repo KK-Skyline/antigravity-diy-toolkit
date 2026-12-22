@@ -1,5 +1,7 @@
 #pragma once
 
+#include "preview_pause.h"
+
 #include <windows.h>
 
 #include <filesystem>
@@ -19,6 +21,8 @@ public:
     HANDLE job() const noexcept { return job_; }
     bool matches(HWND window) const;
     void stop();
+    void freeze() { pause_.freeze(job_); }
+    void thaw() { pause_.thaw(); }
 
 private:
     HWND host_{};
@@ -27,6 +31,7 @@ private:
     HANDLE thread_{};
     DWORD pid_{};
     bool resumed_{};
+    JobPause pause_;
 
     void close_handles() noexcept;
     bool host_is_owned() const noexcept;

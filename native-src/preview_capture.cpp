@@ -168,6 +168,10 @@ void OwnedPreviewCapture::verify() const {
     }
 }
 
+bool OwnedPreviewCapture::device_lost() const {
+    return device_ && recoverable_device_loss(device_->GetDeviceRemovedReason());
+}
+
 OwnedPreviewCapture::OwnedPreviewCapture(OwnedPreview& source, HWND child, LUID adapter, SharedPreviewFrames& frames,
                                          PreviewStats& stats, int frame_rate, std::function<bool()> is_admitted)
     : source_(source), child_(child), frames_(frames), stats_(stats), is_admitted_(std::move(is_admitted)),
@@ -182,7 +186,11 @@ OwnedPreviewCapture::OwnedPreviewCapture(OwnedPreview& source, HWND child, LUID 
     winrt::com_ptr<IDXGIFactory4> factory;
     winrt::check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory4), factory.put_void()));
     winrt::com_ptr<IDXGIAdapter1> selected;
-    winrt::check_hresult(factory->EnumAdapterByLuid(adapter, __uuidof(IDXGIAdapter1), selected.put_void()));
+    const auto found = factory->EnumAdapterByLuid(adapter, __uuidof(IDXGIAdapter1), selected.put_void());
+    // A driver restart gives the same GPU a new identity, which only a new admission can confirm.
+    // 驱动重启会让同一块 GPU 换用新标识，只有重新准入才能确认。
+    if (found == DXGI_ERROR_NOT_FOUND) throw DeviceLost{};
+    winrt::check_hresult(found);
     DXGI_ADAPTER_DESC1 gpu{};
     winrt::check_hresult(selected->GetDesc1(&gpu));
     if (gpu.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) throw std::runtime_error("Original preview requires the admitted GPU");
@@ -253,6 +261,9 @@ void OwnedPreviewCapture::poll() try {
     using ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
     if (!session_) return;
     verify();
+    // A lost device may simply stop delivering frames, so it is asked rather than waited for.
+    // 设备失效后可能只是不再送来帧，因此主动查询而不是等待。
+    if (device_lost()) throw DeviceLost{};
     // Only the newest queued frame is worth showing; older ones are returned to the pool at once.
     // 只有最新的排队帧值得显示；较旧的立即还给帧池。
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame frame{nullptr};
@@ -289,6 +300,13 @@ void OwnedPreviewCapture::poll() try {
         }
     }
     frame.Close();
+} catch (const WorkbenchAway&) {
+    throw;
+} catch (const winrt::hresult_error&) {
+    const bool lost = device_lost();
+    close();
+    if (lost) throw DeviceLost{};
+    throw;
 } catch (...) {
     close();
     throw;

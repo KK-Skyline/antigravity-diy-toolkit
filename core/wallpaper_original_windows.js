@@ -25,7 +25,13 @@ const NATIVE_STAGES = Object.freeze([
         'Could not create the suspended preview process', 'Could not resume the owned preview process',
         'Could not stop the owned preview job', 'Could not stop the unassigned preview process',
         'Could not verify the preview job exited', 'The owned preview job did not fully exit',
-        'Owned preview requires a local host and an exact executable', 'Could not retain original preview cancellation']],
+        'Owned preview requires a local host and an exact executable', 'Could not retain original preview cancellation',
+        'Could not resume a paused preview process', 'Could not resume a preview process after a failed pause']],
+    // The engine was stopped because it could not be paused; it may be opened afresh once the workbench is back.
+    // 引擎因无法暂停而被停止；工作台返回后可以重新打开。
+    ['ORIGINAL_NATIVE_PAUSE', ['Could not list the preview processes to pause', 'Could not open a preview process to pause',
+        'Could not verify a preview process belongs to its job', 'Could not pause a preview process']],
+    ['ORIGINAL_NATIVE_DEVICE_LOST', ['Original preview graphics device was lost']],
     ['ORIGINAL_NATIVE_CHILD', ['Original preview child did not start', 'Original preview child changed before capture',
         'The preview host has an unexpected direct child', 'The preview host has more than one source window',
         'The preview source does not fill the admitted host', 'Could not check the owned preview extent',
@@ -203,6 +209,9 @@ function createWindowsPreviewDriver(addon, app, window, inspectLocalPreview, obs
             if (unchecked) console.warn('[Antigravity] Original wallpaper engine accepted without revocation data: ORIGINAL_ENGINE_REVOCATION_UNCHECKED');
             return {
                 finished,
+                // The native side halts the engine while the workbench is away, so the owner may keep this stream open.
+                // 工作台离开期间由原生端暂停引擎，所以所有者可以保留此数据流。
+                pausable: native.status().pausable === true,
                 async nextFrame() {
                     while (!signal.aborted) {
                         if (native.status().phase !== 'running') return null;

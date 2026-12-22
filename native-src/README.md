@@ -1,6 +1,6 @@
 # 从源码构建 Windows 原生预览模块
 
-这里是 [原生预览](../docs/ORIGINAL_PREVIEW_TRUST.md) 对应的第六版构建输入。仓库已有 [预编译模块](../core/wallpaper_original_capture.node)。常规安装无需编译。下列步骤只在空的临时目录中生成 driver.node，不会替换已安装的客户端或仓库文件。
+这里是 [原生预览](../docs/ORIGINAL_PREVIEW_TRUST.md) 对应的第七版构建输入。仓库已有 [预编译模块](../core/wallpaper_original_capture.node)。常规安装无需编译。下列步骤只在空的临时目录中生成 driver.node，不会替换已安装的客户端或仓库文件。
 
 ## 准备环境
 
@@ -25,7 +25,7 @@ try {
 }
 ~~~
 
-[build.cmd](build.cmd) 只编译 owned_preview、preview_capture、preview_driver、signature_verify 和 napi_driver 五个翻译单元。probe_resize、synth_d3d、synth_fps 和 synthetic_wallpaper 是辅助实验源，未链接进模块。编译成功后保留临时目录以便比对。不要把生成的对象文件、导入库或临时模块提交进仓库。
+[build.cmd](build.cmd) 只编译 owned_preview、preview_capture、preview_driver、signature_verify 和 napi_driver 五个翻译单元。probe_resize、synth_d3d、synth_fps、synthetic_wallpaper 和 pause_test 是辅助实验源，未链接进模块。编译成功后保留临时目录以便比对。不要把生成的对象文件、导入库或临时模块提交进仓库。
 
 ## 来源与核验范围
 
@@ -39,5 +39,20 @@ try {
 | 该模块 .text 原始节数据，偏移 1024，长度 181760 | bd2ab918543f6e9c55569d4f81a40e6d88e9be4adc260e2e153fa6c4e5a5cc05 |
 
 两次独立复编均得到 294912 字节，.text 与仓库模块完全一致。启用 /Brepro 后整文件摘要仍不同。两次与原件各差 56 字节，包括文件头、两条调试目录和导出目录的时间戳字段，REPRO 记录及 Cancelled 类型名中的匿名命名空间标识。逐项核对后其他字节一致。这些位置和数量仅描述本次构建，不能用作新版本的忽略规则。
+
+### 第七版
+
+第七版在第六版源码上改动 napi_driver、owned_preview、preview_capture 和 preview_driver，并新增头文件 preview_pause。编译单元仍是五个。宿主窗口由 DWM 隐去后固定为显示器大小，调整工作台不再重建引擎。工作台离开期间引擎进程原地暂停，返回后继续。系统不允许隐去时，仍按第六版的方式留边、跟随并重建。
+
+暂停或恢复中任何一步失败都会保留原因，并停止引擎所在的作业。只有捕获设备自己报告被移除或重置时，才会在恢复后五秒内重建，最多两次。
+
+[pause_test.cpp](pause_test.cpp) 是 preview_pause 的测试源，未链接进模块。运行 `node --test tools/original_pause_regression.mjs` 会编译它，先注入失败，再在自有作业的真实进程上验证。没有 Visual Studio 2022 Build Tools 时这两项跳过。
+
+| 核对对象 | SHA-256 |
+|---|---|
+| 第七版预编译模块 | 7f5bdcc851a14725c46782fdf53b62f6bf4308834631e417b91def921ccf9a27 |
+| 该模块 .text 原始节数据，偏移 1024，长度 187392 | 75b1b483f1588e5cf853021754ce00f93bc1d8802afefaf194e4f7fa22187766 |
+
+上表之前的第六版记录仅供追溯。
 
 重新验证时先核对输入摘要，再比对完整文件。若不同，按实际 PE 节表核对每个差异及其来源。不要仅凭大小或代码段一致就替换模块。构建核验不覆盖加载、画面、进程退出或发布验收。

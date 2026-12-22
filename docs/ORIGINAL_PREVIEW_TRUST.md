@@ -92,4 +92,4 @@
 | `tools/original_runtime_inventory_regression.mjs` | 名单与 near-miss 的回归断言 |
 | [native-src/](../native-src/README.md) | Windows 原生预览模块的构建输入、脚本及摘要。预编译模块位于 `core/wallpaper_original_capture.node`。 |
 
-按[隔离构建与比对说明](../native-src/README.md)复编。第六版两次复编的机器码与仓库模块一致，完整文件存在已记录的差异。仅修改 JS 侧名单无需重建原生模块。
+按[隔离构建与比对说明](../native-src/README.md)复编。第七版复编的机器码与仓库模块一致，完整文件存在时间戳等差异。仅修改 JS 侧名单无需重建原生模块。

@@ -37,11 +37,20 @@ const PRESENTATION_TIMEOUT_MS = 15_000;
 const PREPARATION_TIMEOUT_MS = 120_000;
 const RECOVERY_COOLDOWN_MS = 2000;
 const PRESENTED_MIN_MS = 1000;
-// A workbench or input desktop that went away ends the native source but not the wallpaper itself; other failures stay terminal.
-// 工作台或输入桌面暂时离开只会结束原生源而非壁纸本身；其他失败仍是终止性的。
+// A workbench, input desktop or graphics device that went away, or an engine that could not be paused, ends the native source
+// but not the wallpaper itself; other failures stay terminal.
+// 工作台、输入桌面或图形设备暂时离开，或引擎无法暂停，只会结束原生源而非壁纸本身；其他失败仍是终止性的。
 const RECOVERABLE_ORIGINAL = new Set(['ORIGINAL_NATIVE_WORKBENCH', 'ORIGINAL_ADMISSION_WORKBENCH_HIDDEN',
     'ORIGINAL_ADMISSION_RESERVED_WORKBENCH_HIDDEN', 'ORIGINAL_ADMISSION_RESERVED_WORKBENCH_SMALL',
-    'ORIGINAL_NATIVE_INPUT_DESKTOP_LOST', 'ORIGINAL_NATIVE_INPUT_DESKTOP']);
+    'ORIGINAL_NATIVE_INPUT_DESKTOP_LOST', 'ORIGINAL_NATIVE_INPUT_DESKTOP', 'ORIGINAL_NATIVE_PAUSE',
+    'ORIGINAL_NATIVE_DEVICE_LOST']);
+// These can be reported after the window is already back, or with no window event at all, so nothing else would ask for a
+// reopen. A source that keeps failing gets this many attempts of its own until one has played for a while.
+// 这些失败可能在窗口已返回后才上报，或根本没有窗口事件，因此没有别的信号会请求重开。
+// 持续失败的源只有这么多次自动机会，直到某一次稳定播放一段时间。
+const UNANNOUNCED_ORIGINAL = new Set(['ORIGINAL_NATIVE_PAUSE', 'ORIGINAL_NATIVE_DEVICE_LOST']);
+const AUTO_REOPEN_LIMIT = 2;
+const STEADY_PLAY_MS = 5 * 60_000;
 let powerWatched = false;
 
 function hostOrigin(sender, frame) {
@@ -348,6 +357,22 @@ function teardownEffective(record) {
     closeOriginalPlayback(record);
 }
 
+// One pending refresh per record: reopening or tearing the record down cancels it, and a hidden window is left to its own
+// return event.
+// 每条记录至多一个待发刷新：重开或拆除记录都会取消它；窗口仍隐藏时留给它自己的恢复事件。
+function scheduleReopen(record, wait, onSent) {
+    clearTimeout(record.retryTimer);
+    const pending = setTimeout(() => {
+        if (record.retryTimer !== pending) return;
+        record.retryTimer = undefined;
+        if (effectiveOriginal !== record || record.phase !== 'suspended' || !canPresent(record.window)) return;
+        onSent?.();
+        notifyRefresh(record.sender);
+    }, wait);
+    pending.unref?.();
+    record.retryTimer = pending;
+}
+
 // A later failure never rewrites the visible operation; it only ends or suspends the playback.
 // 之后的失败不会改写已可见的操作，只会结束或挂起播放。
 function settleEffective(record, error) {
@@ -362,6 +387,9 @@ function settleEffective(record, error) {
     record.visibilityLossRequested = false;
     const reopenAfterSuspend = record.resumeAfterSuspend === true;
     record.resumeAfterSuspend = false;
+    const unannounced = UNANNOUNCED_ORIGINAL.has(error?.code) ||
+        (error?.code === 'ORIGINAL_NATIVE_WORKBENCH' && record.leftWhilePausable === true);
+    record.leftWhilePausable = false;
     record.phase = RECOVERABLE_ORIGINAL.has(error?.code) ? 'suspended' : 'failed';
     // Only a host hide/minimize may skip the recovery backoff, and only for the host-away settlement it caused.
     // 只有窗口主动隐藏/最小化引起的宿主离开挂起才跳过恢复退避，其他原生故障仍按冷却时间重开。
@@ -376,6 +404,16 @@ function settleEffective(record, error) {
         record.retryTimer = undefined;
     }
     closeOriginalPlayback(record, { preserveFreeze: suspendedByAway });
+    if (unannounced) {
+        // The window may have returned before this report, so its present state decides instead of a later event.
+        // 窗口可能在本次上报之前就已返回，因此由它当前的状态决定，而不是等待之后的事件。
+        if (Date.now() - record.lastOpenAt >= STEADY_PLAY_MS) record.autoReopens = 0;
+        const used = record.autoReopens ?? 0;
+        if (wasPlayingOrOpening && record.phase === 'suspended' && canPresent(record.window) && used < AUTO_REOPEN_LIMIT) {
+            scheduleReopen(record, RECOVERY_COOLDOWN_MS + 50, () => { record.autoReopens = used + 1; });
+        }
+        return;
+    }
     // Native cleanup may report a lost workbench just after Electron reports it visible again, or an interrupted
     // startup may report after focus returned. Refresh once in either case; never reopen while it is still away.
     // 原生清理可能在 Electron 报告工作台恢复可见之后才上报工作台丢失；被中断的启动也可能在重新聚焦后才结算。
@@ -414,6 +452,12 @@ function watchEffective(record) {
             return;
         }
         record.visibleBlur = false;
+        // A source that halts itself keeps its place, so the same playback carries on when the window returns.
+        // 能自行暂停的源会停在原处，窗口返回后由同一次播放继续。
+        if (record.phase === 'open' && record.originalPlayback?.pausable) {
+            record.leftWhilePausable = true;
+            return;
+        }
         record.windowWasAway = true;
         record.returnBeforeFailureAt = undefined;
         if (reason === 'hide' || reason === 'minimize') record.intentionalAway = true;
@@ -1026,6 +1070,7 @@ async function startOriginalPlayback(view, selected, deployment, owner, config, 
         }
     });
     owner.originalPlayback = {
+        get pausable() { return playback.pausable; },
         async close() {
             try {
                 await playback.close();
@@ -1079,15 +1124,7 @@ async function loadEffectiveOriginal(view, selected, deployment, config, availab
     if (record && !intentionalReopen && Date.now() - record.lastOpenAt < RECOVERY_COOLDOWN_MS) {
         // One compensating refresh retries the reopen once the cooldown ends, without waiting for another window event.
         // 冷却结束后补发一次刷新来重试重开，不必等待下一个窗口事件。
-        if (!record.retryTimer) {
-            const wait = RECOVERY_COOLDOWN_MS - (Date.now() - record.lastOpenAt) + 50;
-            const pending = setTimeout(() => {
-                if (record.retryTimer === pending) record.retryTimer = undefined;
-                if (effectiveOriginal === record && record.phase === 'suspended') notifyRefresh(record.sender);
-            }, wait);
-            pending.unref?.();
-            record.retryTimer = pending;
-        }
+        if (!record.retryTimer) scheduleReopen(record, RECOVERY_COOLDOWN_MS - (Date.now() - record.lastOpenAt) + 50);
         return null;
     }
     if (!record) {
@@ -1104,6 +1141,7 @@ async function loadEffectiveOriginal(view, selected, deployment, config, availab
     reopening.intentionalAway = false;
     reopening.visibilityLossRequested = false;
     reopening.windowWasAway = false;
+    reopening.leftWhilePausable = false;
     const opening = (reopening.openingGeneration || 0) + 1;
     reopening.openingGeneration = opening;
     reopening.phase = 'opening';
