@@ -14,10 +14,55 @@
   --ag-accent-ink: 6 14 16;
   --ag-tint-h: 174;
 
-  --ag-glass-a: .32;
-  --ag-blur: 0px;                    /* 侧栏 / 输入框：清玻璃 */
-  --ag-blur-sticky: 12px;            /* 吸顶消息背后是正文，必须保留模糊，否则透字 */
-  --ag-sat: 170%;
+  --ag-glass-a: .18;
+  --ag-blur: 22px;                   /* 侧栏 / 输入框：透明亚克力真模糊 */
+  --ag-blur-sticky: 14px;            /* 吸顶消息背后是正文，必须保留模糊，否则透字 */
+  --ag-sat: 185%;
+  --ag-sb-bg: rgba(18, 26, 38, 0.18);
+  --ag-sb-blur: 22px;
+  --ag-sb-saturate: 185%;
+  --ag-sb-text: rgba(242, 245, 250, 0.96);
+  --ag-sb-text-muted: rgba(204, 214, 226, 0.92);
+  --ag-sb-icon: rgba(232, 238, 246, 0.95);
+  --ag-sb-accent: #7dd4cb;
+  --ag-sb-border: rgba(255, 255, 255, 0.18);
+  --ag-sb-edge-top: rgba(255, 255, 255, 0.26);
+  --ag-sb-inner-rim: rgba(255, 255, 255, 0.20);
+  --ag-sb-pill-bg: rgba(255, 255, 255, 0.12);
+  --ag-sb-pill-hover-bg: rgba(255, 255, 255, 0.20);
+  --ag-sb-pill-border: rgba(255, 255, 255, 0.20);
+  --ag-sb-pill-text: rgba(242, 245, 250, 0.98);
+  --ag-sb-pill-primary-bg: rgba(125, 212, 203, 0.24);
+  --ag-sb-pill-primary-hover-bg: rgba(125, 212, 203, 0.34);
+  --ag-sb-pill-primary-border: rgba(125, 212, 203, 0.55);
+  --ag-sb-pill-primary-text: rgba(242, 245, 250, 1);
+  --ag-sb-folder-bg: rgba(125, 212, 203, 0.22);
+  --ag-sb-folder-hover-bg: rgba(125, 212, 203, 0.32);
+  --ag-sb-folder-border: rgba(255, 255, 255, 0.22);
+  --ag-sb-folder-fg: rgba(242, 245, 250, 0.98);
+  --ag-sb-card-bg: rgba(18, 26, 38, 0.16);
+  --ag-sb-card-hover-bg: rgba(18, 26, 38, 0.26);
+  --ag-sb-tab-hover-bg: rgba(255, 255, 255, 0.09);
+  --ag-sb-tab-selected-bg: rgba(255, 255, 255, 0.15);
+  --ag-sb-tab-selected-border: rgba(255, 255, 255, 0.22);
+  --ag-sb-tab-selected-text: rgba(242, 245, 250, 1);
+  --ag-comp-bg: rgba(18, 26, 38, 0.09);
+  --ag-comp-bg-focus: rgba(24, 34, 48, 0.14);
+  --ag-comp-blur: 16px;
+  --ag-comp-saturate: 190%;
+  --ag-comp-text: rgba(242, 245, 250, 0.96);
+  --ag-comp-text-muted: rgba(204, 214, 226, 0.92);
+  --ag-comp-placeholder: rgba(204, 214, 226, 0.85);
+  --ag-comp-icon: rgba(232, 238, 246, 0.95);
+  --ag-comp-accent: #7dd4cb;
+  --ag-comp-inner-rim: rgba(255, 255, 255, 0.20);
+  --ag-comp-shadow: 0 10px 26px rgba(0, 0, 0, 0.20), 0 1px 4px rgba(0, 0, 0, 0.12);
+  --ag-comp-pill-bg: rgba(255, 255, 255, 0.10);
+  --ag-comp-pill-hover-bg: rgba(255, 255, 255, 0.17);
+  --ag-comp-pill-border: rgba(255, 255, 255, 0.22);
+  --ag-comp-pill-text: rgba(242, 245, 250, 0.98);
+  --ag-comp-btn-bg: rgba(125, 212, 203, 0.86);
+  --ag-comp-btn-fg: #060e10;
   --ag-r-lg: 22px;
   --ag-r-md: 14px;
   --ag-r-sm: 10px;
@@ -171,12 +216,14 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
   width: calc(100% - var(--ag-gap)) !important;
   height: calc(100% - var(--ag-gap)) !important;
   border-radius: var(--ag-r-lg) !important;
-  background: var(--ag-glass-tint) !important;
-  -webkit-backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
-  backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
-  border: 1px solid var(--ag-glass-edge) !important;
-  border-top-color: var(--ag-glass-edge-top) !important;
-  box-shadow: var(--ag-shadow) !important;
+  background: var(--ag-sb-bg, var(--ag-glass-tint)) !important;
+  -webkit-backdrop-filter: blur(var(--ag-sb-blur, var(--ag-blur))) saturate(var(--ag-sb-saturate, var(--ag-sat))) !important;
+  backdrop-filter: blur(var(--ag-sb-blur, var(--ag-blur))) saturate(var(--ag-sb-saturate, var(--ag-sat))) !important;
+  border: 1px solid var(--ag-sb-border, var(--ag-glass-edge)) !important;
+  border-top-color: var(--ag-sb-edge-top, var(--ag-glass-edge-top)) !important;
+  box-shadow: inset 0 1px 0 var(--ag-sb-inner-rim, rgb(255 255 255 / .18)), var(--ag-shadow) !important;
+  color: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+  text-shadow: var(--ag-sb-text-shadow, none);
   overflow: hidden !important;
 }
 /* 2.34+ 侧栏收起后悬停呼出（Peek 模式）需要更深的磨砂以防文字透底，并贴齐左缘防悬停断触 */
@@ -201,38 +248,44 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
 [data-testid="settings-button"], [data-testid="conversation-row-sidebar"], .agy-sidebar-row, .group\/headerbtn {
   border-radius: var(--ag-r-sm) !important;
 }
-/* 主操作"新建对话"：强调色淡染 */
+/* 主操作"新建对话"：随背景自适应协调的高对比强调胶囊 */
 [data-testid="new-conversation-button"] {
-  background: var(--ag-state-primary) !important;
-  border-color: transparent !important;
-  color: rgb(var(--ag-fg)) !important;
+  background: var(--ag-sb-pill-primary-bg, var(--ag-state-primary)) !important;
+  border-color: var(--ag-sb-pill-primary-border, transparent) !important;
+  color: var(--ag-sb-pill-primary-text, rgb(var(--ag-fg))) !important;
 }
-[data-testid="new-conversation-button"]:hover { background: var(--ag-state-primary-hover) !important; }
-[data-testid="new-conversation-button"] svg { color: rgb(var(--ag-accent)) !important; }
-/* 选中对话：白色叠加 + 左侧强调色竖条 */
+[data-testid="new-conversation-button"]:hover { background: var(--ag-sb-pill-primary-hover-bg, var(--ag-state-primary-hover)) !important; }
+[data-testid="new-conversation-button"] svg { color: var(--ag-sb-pill-primary-text, rgb(var(--ag-accent))) !important; }
+/* 选中对话：协调玻璃片 + 左侧强调色竖条 */
 [data-testid="conversation-row-sidebar"][data-selected="true"],
 .agy-sidebar-row[data-selected="true"] {
   position: relative !important;
-  background: var(--ag-state-selected) !important;
+  background: var(--ag-sb-tab-selected-bg, var(--ag-state-selected)) !important;
+  color: var(--ag-sb-tab-selected-text, rgb(var(--ag-fg))) !important;
 }
 [data-testid="conversation-row-sidebar"][data-selected="true"] .text-secondary-foreground,
 .agy-sidebar-row[data-selected="true"] .text-secondary-foreground {
-  color: rgb(var(--ag-fg)) !important;
+  color: var(--ag-sb-tab-selected-text, rgb(var(--ag-fg))) !important;
 }
 [data-testid="conversation-row-sidebar"][data-selected="true"]::before,
 .agy-sidebar-row[data-selected="true"]::before {
   content: ""; position: absolute; left: 10px; top: 50%; width: 3px; height: 14px; margin-top: -7px;
-  border-radius: 3px; background: rgb(var(--ag-accent)); box-shadow: 0 0 10px rgb(var(--ag-accent) / .6);
+  border-radius: 3px; background: var(--ag-sb-accent, rgb(var(--ag-accent))); box-shadow: 0 0 10px rgb(var(--ag-accent) / .6);
   pointer-events: none;
 }
 
 /* ==================================================================
    主区
    ================================================================== */
-/* 阅读列遮罩：柔和、无边界（background 不会影响子元素的 backdrop-filter） */
+/* 阅读列遮罩：柔和、无边界；底部 156px 留空给输入舱，避免遮罩压暗透明亚克力 */
 [data-testid="conversation-view"] {
-  background: linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 18%, rgb(2 6 8 / var(--ag-scrim)) 82%, transparent)
-              center / min(1040px, 100%) 100% no-repeat !important;
+  background:
+    linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 18%, rgb(2 6 8 / var(--ag-scrim)) 82%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 82%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 82%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 82%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 82%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 82%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
 }
 [data-testid="install-editor"],
 [data-testid="open-editor-single"],
@@ -276,9 +329,13 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
 }
 
 /* ---------- 输入区（兼容 2.19 .bg-card 与 2.34 .surface-composer > .surface-composer-card） ---------- */
+div.absolute.bottom-0.z-10.pointer-events-none:is(.left-4, .inset-x-4)[style*="linear-gradient(to top, var(--background), transparent)"] {
+  background-image: none !important;
+}
 [id="antigravity.agentSidePanelInputBox"],
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer,
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer,
+.surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]),
 .surface-composer:has(> [data-ob-primary]),
 .surface-composer:has(> [data-ob-secondary-composer]) {
   background: transparent !important;
@@ -294,18 +351,26 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
 [id="antigravity.agentSidePanelInputBox"] > .surface-composer-card,
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card,
 body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card,
+.surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [data-testid="running-items-panel"].grid-rows-\[1fr\] > div {
-  background: var(--ag-glass-tint) !important;
-  background-color: var(--ag-glass-tint) !important;
-  -webkit-backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
-  backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-sat)) !important;
-  box-shadow: var(--ag-shadow) !important;
+  --card: transparent !important;
+  --color-card: transparent !important;
+  --glass: transparent !important;
+  --onyx-frame: transparent !important;
+  --editor: transparent !important;
+  --color-editor: transparent !important;
+  background: var(--ag-comp-bg, var(--ag-glass-tint)) !important;
+  background-color: var(--ag-comp-bg, var(--ag-glass-tint)) !important;
+  -webkit-backdrop-filter: blur(var(--ag-comp-blur, var(--ag-blur))) saturate(var(--ag-comp-saturate, var(--ag-sat))) !important;
+  backdrop-filter: blur(var(--ag-comp-blur, var(--ag-blur))) saturate(var(--ag-comp-saturate, var(--ag-sat))) !important;
+  box-shadow: var(--ag-comp-shadow, var(--ag-shadow)) !important;
 }
 [data-testid="running-items-panel"].grid-rows-\[1fr\] > div {
   border: 1px solid var(--ag-glass-edge) !important;
 }
 [id="antigravity.agentSidePanelInputBox"] > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
-[id="antigravity.agentSidePanelInputBox"] > .surface-composer-card {
+[id="antigravity.agentSidePanelInputBox"] > .surface-composer-card,
+.surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
   border-radius: var(--ag-r-lg) !important;
   transition: box-shadow .3s ease, background .3s ease, border-color .3s ease !important;
 }
@@ -316,10 +381,11 @@ body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-comp
 [id="antigravity.agentSidePanelInputBox"]:focus-within > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
 [id="antigravity.agentSidePanelInputBox"]:focus-within > .surface-composer-card,
 body[data-agy-theme] [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card,
-body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card {
-  background: var(--ag-glass-tint-hi) !important;
-  background-color: var(--ag-glass-tint-hi) !important;
-  box-shadow: var(--ag-shadow) !important;
+body[data-agy-theme].dark [id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card,
+.surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]):focus-within .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
+  background: var(--ag-comp-bg-focus, var(--ag-glass-tint-hi)) !important;
+  background-color: var(--ag-comp-bg-focus, var(--ag-glass-tint-hi)) !important;
+  box-shadow: var(--ag-comp-shadow, var(--ag-shadow)) !important;
 }
 /* Keep the 1px layout box for the optical beam ::before (inset: -1px) while hiding the static white hairline and focus ring on ALL composer cards (primary and sub-conversation/subagent). */
 /* 保留 1px 占位让光学边框 ::before（inset: -1px）精准对齐，同时隐藏所有输入舱（主舱及子对话/子智能体）的静态白色细边框与彩色聚焦环。 */

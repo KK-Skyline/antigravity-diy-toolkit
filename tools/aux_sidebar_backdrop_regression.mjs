@@ -9,9 +9,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = fs.readFileSync(path.join(ROOT, 'plugins', 'theme-studio', 'studio.css'), 'utf8');
 const runtime = require(path.join(ROOT, 'plugins', 'readability-control', 'readability_runtime.js'));
 const marker = '/* ---------- 10. Luminous Glass Side Panels (Left + Right) ---------- */';
+const endMarker = '/* ---------- 11. Adaptive Transparent Acrylic Left Sidebar (Glass Mode) ---------- */';
 const start = css.indexOf(marker);
+const end = css.indexOf(endMarker);
 assert.ok(start > 0, 'luminous side-panel section must exist');
-const block = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
+assert.ok(end > start, 'adaptive transparent acrylic left sidebar section must exist');
+const block = css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '');
+const adaptiveBlock = css.slice(end).replace(/\/\*[\s\S]*?\*\//g, '');
 const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => {
   const at = block.indexOf(selector);
@@ -129,3 +133,12 @@ for (const match of themes) {
   headerChecks.push(checks.at(-2), checks.at(-1));
 }
 console.log(`aux-sidebar-backdrop: OK (left+right theme veils dark ${Math.round(darkAlpha * 100)}% / light ${Math.round(lightAlpha * 100)}%, both section headers native-tone neutral glass, nested project conversations bare except hover/selection, strongest ink, ${themes.length} themes; panel/header minimum ${Math.min(...checks, ...headerChecks).toFixed(2)}:1)`);
+assert.match(adaptiveBlock, /--ag-sb-bg/);
+assert.match(adaptiveBlock, /backdrop-filter:\s*blur\(var\(--ag-sb-blur,\s*22px\)\)/);
+for (const tok of ['--ag-sb-text', '--ag-sb-icon', '--ag-sb-pill-bg', '--ag-sb-folder-bg', '--ag-sb-tab-selected-bg']) {
+  assert.ok(adaptiveBlock.includes(tok), `Section 11 must consume ${tok}`);
+}
+assert.match(cleanCss, /\[data-ag-material="glass"\][^\{]*\[data-ob-primary\][\s\S]*?--ag-comp-bg[\s\S]*?backdrop-filter:\s*blur\(var\(--ag-comp-blur,\s*16px\)\)/);
+assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?calc\(100%\s*-\s*236px\)/, 'conversation-view glass scrim must feather out above the bottom composer dock');
+assert.match(cleanCss, /\[data-ag-material="glass"\]\s+body\s+\.surface-composer:not\(\.agy-floating-composer-pill\):not\(\[data-mode="collapsed"\]\)\s+\.surface-composer-card[\s\S]*?--card:\s*transparent\s*!important;[\s\S]*?--editor:\s*transparent\s*!important;/, 'glass-mode composer rules must cover untracked .surface-composer .surface-composer-card and rebind --card/--editor transparent');
+console.log('adaptive-acrylic-glass: OK (sidebar & composer true acrylic tokens verified)');

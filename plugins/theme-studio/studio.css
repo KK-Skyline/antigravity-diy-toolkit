@@ -666,13 +666,25 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) .ag-live-dot {
 }
 
 /* Reading Line-Height & Editorial Polish (Never touch code/editor/terminal) */
+/* Feather reading veil out above bottom 156px composer dock without backdrop-root masks. */
+/* 在底部 156px 输入舱区域前渐隐阅读遮罩，不用 mask 避免破坏亚克力采样链。 */
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-testid="conversation-view"] {
-  background: linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 16%, rgb(2 6 8 / var(--ag-scrim)) 84%, transparent)
-              center / min(1040px, 100%) 100% no-repeat !important;
+  background:
+    linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 16%, rgb(2 6 8 / var(--ag-scrim)) 84%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 84%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 84%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 84%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 84%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 84%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"] {
-  background: linear-gradient(90deg, transparent, rgb(245 247 250 / .52) 16%, rgb(245 247 250 / .52) 84%, transparent)
-              center / min(1040px, 100%) 100% no-repeat !important;
+  background:
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .52) 16%, rgb(245 247 250 / .52) 84%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .43) 16%, rgb(245 247 250 / .43) 84%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .33) 16%, rgb(245 247 250 / .33) 84%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .24) 16%, rgb(245 247 250 / .24) 84%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .15) 16%, rgb(245 247 250 / .15) 84%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
+    linear-gradient(90deg, transparent, rgb(245 247 250 / .06) 16%, rgb(245 247 250 / .06) 84%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) .leading-relaxed.select-text {
   line-height: var(--ag-body-lh);
@@ -1158,6 +1170,99 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-composer-con
   background: #293952 !important;
   color: #dbeafe !important;
 }
+/* Glass-mode adaptive transparent acrylic composer (keeps 1px transparent border for optical prism beam). */
+/* 玻璃模式下输入舱启用自适应透明亚克力（保留 1px 透明边框以对齐 8 秒巡航光学边框）。 */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] div.absolute.bottom-0.z-10.pointer-events-none:is(.left-4, .inset-x-4)[style*="linear-gradient(to top, var(--background), transparent)"] {
+    background-image: none !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([id="antigravity.agentSidePanelInputBox"], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"])) {
+    background: transparent !important;
+    background-color: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-primary], [data-ob-primary]),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body :is([id="antigravity.agentSidePanelInputBox"].surface-composer > .surface-composer-card[data-ob-secondary-composer], [data-ob-secondary-composer]),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body [id="antigravity.agentSidePanelInputBox"] > :is(.surface-composer-card, .bg-card):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body [data-testid="running-items-panel"].grid-rows-\[1fr\] > div {
+    --card-border: transparent !important;
+    --card-edge: transparent !important;
+    --glass-border: transparent !important;
+    --glass-highlight: transparent !important;
+    --card: transparent !important;
+    --color-card: transparent !important;
+    --glass: transparent !important;
+    --onyx-frame: transparent !important;
+    --onyx-raised: var(--ag-comp-pill-bg, rgba(255, 255, 255, 0.10)) !important;
+    --editor: transparent !important;
+    --color-editor: transparent !important;
+    --background: transparent !important;
+    --color-background: transparent !important;
+    --ag-glass-bg: var(--ag-comp-bg, rgba(18, 24, 34, 0.09)) !important;
+    --ag-glass-bg-hi: var(--ag-comp-bg-focus, rgba(24, 32, 46, 0.14)) !important;
+    background: var(--ag-comp-bg, rgba(18, 24, 34, 0.09)) !important;
+    background-color: var(--ag-comp-bg, rgba(18, 24, 34, 0.09)) !important;
+    backdrop-filter: blur(var(--ag-comp-blur, 16px)) saturate(var(--ag-comp-saturate, 190%)) !important;
+    -webkit-backdrop-filter: blur(var(--ag-comp-blur, 16px)) saturate(var(--ag-comp-saturate, 190%)) !important;
+    border: 1px solid transparent !important;
+    border-color: transparent !important;
+    border-top-color: transparent !important;
+    color: var(--ag-comp-text, var(--ob-fg-primary)) !important;
+    text-shadow: var(--ag-comp-text-shadow, none);
+    box-shadow: var(--ag-comp-shadow, var(--ob-shadow-composer)) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-primary], [data-ob-primary]:focus-within),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body :is([id="antigravity.agentSidePanelInputBox"].surface-composer:focus-within > .surface-composer-card[data-ob-secondary-composer], [data-ob-secondary-composer]:focus-within),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body [id="antigravity.agentSidePanelInputBox"]:focus-within > :is(.surface-composer-card, .bg-card):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]),
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]):focus-within .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]) {
+    background: var(--ag-comp-bg-focus, rgba(24, 32, 46, 0.14)) !important;
+    background-color: var(--ag-comp-bg-focus, rgba(24, 32, 46, 0.14)) !important;
+    box-shadow: var(--ag-comp-shadow, var(--ob-shadow-composer)) !important;
+  }
+  /* Clear opaque inner wrappers inside composer cards while preserving popups and voice pill. */
+  /* 清除输入舱内部的不透明容器底色，同时保留弹层菜单与语音胶囊的原样配色。 */
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-primary], [data-ob-secondary-composer], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card) :is(.bg-card, .bg-background, .surface-glass, [class*="bg-[var(--editor"], [class*="bg-[var(--onyx-frame"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]):not([data-ob-composer-layer]):not([data-testid="voice-live-pill"]):not([data-ob-composer-layer] *):not([role="listbox"] *):not([role="menu"] *):not([data-testid="voice-live-pill"] *) {
+    background: transparent !important;
+    background-color: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-editor], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card :is(textarea, [contenteditable="true"])) {
+    color: var(--ag-comp-text, var(--ob-fg-primary)) !important;
+    caret-color: var(--ag-comp-accent, var(--ob-caret)) !important;
+    text-shadow: var(--ag-comp-text-shadow, none);
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-editor], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card :is(textarea, [contenteditable="true"]))::placeholder {
+    color: var(--ag-comp-placeholder, #9ca3b4) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-control="model"], [data-ob-composer-control="mode"], [data-ob-composer-control="attachment"], [data-ob-composer-control="voice"]:not([data-testid="voice-live-pill"])) {
+    background: var(--ag-comp-pill-bg, rgba(255, 255, 255, 0.10)) !important;
+    border: 1px solid var(--ag-comp-pill-border, rgba(255, 255, 255, 0.20)) !important;
+    color: var(--ag-comp-pill-text, var(--ob-fg-primary)) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-control="model"], [data-ob-composer-control="mode"], [data-ob-composer-control="attachment"], [data-ob-composer-control="voice"]:not([data-testid="voice-live-pill"])):hover {
+    background: var(--ag-comp-pill-hover-bg, rgba(255, 255, 255, 0.17)) !important;
+    color: var(--ag-comp-pill-text, var(--ob-fg-primary)) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-primary], [data-ob-secondary-composer], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"]) .surface-composer-card) svg:not([data-testid="voice-live-pill"] svg):not([class*="text-green"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-rose"]):not([class*="text-amber"]):not([class*="text-yellow"]):not([class*="text-orange"]) {
+    color: var(--ag-comp-icon, var(--ob-fg-primary));
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-control="send"], [data-testid="send-button"][data-ob-composer-control="send"]):not(:disabled, [aria-disabled="true"], .cursor-not-allowed) {
+    background: var(--ag-comp-btn-bg, var(--ob-caret)) !important;
+    color: var(--ag-comp-btn-fg, #121926) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is([data-ob-composer-control="send"], [data-testid="send-button"][data-ob-composer-control="send"]):not(:disabled, [aria-disabled="true"], .cursor-not-allowed) svg {
+    color: var(--ag-comp-btn-fg, #121926) !important;
+  }
+  html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-ob-composer-control="stop"] {
+    background: var(--ag-comp-stop-bg, #293952) !important;
+    color: var(--ag-comp-stop-fg, #dbeafe) !important;
+  }
+}
 html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-ob-layer-static] { position: relative; }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) body :is([data-ob-composer-layer][data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] [data-ob-composer-layer], [id="antigravity.agentSidePanelInputBox"] > [role="listbox"][data-mention-menu], [role="listbox"][data-mention-menu], [data-chat-mention-menu]):not(:empty) {
   --ob-prism-opacity: .32;
@@ -1496,5 +1601,98 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="l
   html[data-ag-style]:not([data-ag-style="native-baseline"]) [data-testid="aux-pane-split"] > :nth-child(3) :is(input, textarea)::placeholder {
     color: rgb(var(--ag-fg, 242 245 248)) !important;
     opacity: 1 !important;
+  }
+}
+
+/* ---------- 11. Adaptive Transparent Acrylic Left Sidebar (Glass Mode) ---------- */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] :is(.bg-sidebar:has(> .px-2 [data-testid="new-conversation-button"]), .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"])) {
+    background: var(--ag-sb-bg, rgba(18, 24, 34, 0.18)) !important;
+    background-color: var(--ag-sb-bg, rgba(18, 24, 34, 0.18)) !important;
+    background-image: none !important;
+    -webkit-backdrop-filter: blur(var(--ag-sb-blur, 22px)) saturate(var(--ag-sb-saturate, 185%)) !important;
+    backdrop-filter: blur(var(--ag-sb-blur, 22px)) saturate(var(--ag-sb-saturate, 185%)) !important;
+    border: 1px solid var(--ag-sb-border, var(--ag-border-hair)) !important;
+    border-top-color: var(--ag-sb-edge-top, var(--ag-edge-top)) !important;
+    box-shadow: inset 0 1px 0 var(--ag-sb-inner-rim, rgba(255, 255, 255, 0.18)), var(--ag-shadow) !important;
+    color: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+    text-shadow: var(--ag-sb-text-shadow, none);
+    --ag-glass-bg: var(--ag-sb-card-bg, rgba(18, 26, 38, 0.16));
+    --ag-glass-bg-hi: var(--ag-sb-card-hover-bg, rgba(18, 26, 38, 0.26));
+    --ag-section-header-bg: var(--ag-sb-section-bg, rgba(18, 26, 38, 0.15));
+    --ag-section-header-rim: var(--ag-sb-section-border, rgba(255, 255, 255, 0.16));
+    --ag-hover-bg: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09));
+    --ag-sel-bg: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15));
+    --foreground: var(--ag-sb-text, rgb(var(--ag-fg)));
+    --secondary-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted)));
+    --muted-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted)));
+  }
+
+  /* Text, muted labels & icons inside left acrylic sidebar */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is(h2, span, p, label, a, button, .text-foreground) {
+    color: var(--ag-sb-text, rgb(var(--ag-fg)));
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is(.text-secondary-foreground, .text-muted-foreground) {
+    color: var(--ag-sb-text-muted, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) svg:not([class*="text-green"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-rose"]):not([class*="text-amber"]):not([class*="text-yellow"]):not([class*="text-orange"]) {
+    color: var(--ag-sb-icon, rgb(var(--ag-fg))) !important;
+  }
+
+  /* Harmonized capsules / pills */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="new-conversation-button"] {
+    background: var(--ag-sb-pill-primary-bg, rgb(var(--ag-accent) / .24)) !important;
+    border: 1px solid var(--ag-sb-pill-primary-border, rgb(var(--ag-accent) / .52)) !important;
+    color: var(--ag-sb-pill-primary-text, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="new-conversation-button"]:hover {
+    background: var(--ag-sb-pill-primary-hover-bg, rgb(var(--ag-accent) / .34)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="new-conversation-button"] svg {
+    color: var(--ag-sb-pill-primary-text, rgb(var(--ag-accent))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) .rounded-full:not([data-testid="new-conversation-button"]):not([class*="w-1"]):not([class*="w-2"]):not([class*="h-1"]):not([class*="h-2"]):not([class*="bg-green"]):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-amber"]):not([class*="bg-yellow"]) {
+    background: var(--ag-sb-pill-bg, rgba(255, 255, 255, 0.12)) !important;
+    border: 1px solid var(--ag-sb-pill-border, rgba(255, 255, 255, 0.20)) !important;
+    color: var(--ag-sb-pill-text, rgb(var(--ag-fg))) !important;
+  }
+
+  /* Frosted tonal square folder tiles & project cards */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="project-header"][data-project-card] {
+    background: var(--ag-sb-card-bg, rgba(18, 26, 38, 0.16)) !important;
+    border-color: var(--ag-sb-border, rgba(255, 255, 255, 0.18)) !important;
+    color: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="project-header"][data-project-card]:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: var(--ag-sb-card-hover-bg, rgba(18, 26, 38, 0.26)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is([data-testid="project-header"], [data-sidebar-row-folder-id]) :is(.rounded-md, .rounded-lg, [class*="rounded-["]):has(svg) {
+    background: var(--ag-sb-folder-bg, rgba(125, 212, 203, 0.22)) !important;
+    border: 1px solid var(--ag-sb-folder-border, rgba(255, 255, 255, 0.22)) !important;
+    color: var(--ag-sb-folder-fg, rgb(var(--ag-fg))) !important;
+    box-shadow: inset 0 1px 0 var(--ag-sb-inner-rim, rgba(255, 255, 255, 0.18)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is([data-testid="project-header"], [data-sidebar-row-folder-id]) :is(.rounded-md, .rounded-lg, [class*="rounded-["]):has(svg) svg {
+    color: var(--ag-sb-folder-fg, rgb(var(--ag-fg))) !important;
+  }
+
+  /* Harmonized tabs, nav rows & section headers */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is([role="tab"], [data-testid="sidebar-navigation-items"] button, [data-testid="conversation-row-sidebar"], .agy-sidebar-row):is([aria-selected="true"], [aria-current="page"], [data-selected="true"]) {
+    background: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15)) !important;
+    border-color: var(--ag-sb-tab-selected-border, rgba(255, 255, 255, 0.22)) !important;
+    color: var(--ag-sb-tab-selected-text, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) :is([role="tab"], [data-testid="sidebar-navigation-items"] button, [data-testid="conversation-row-sidebar"], .agy-sidebar-row):hover {
+    background: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="section-header"] {
+    background-color: var(--ag-sb-section-bg, rgba(18, 26, 38, 0.15)) !important;
+    color: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="section-header"] h2 {
+    color: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) button:has(svg):hover {
+    background: var(--ag-sb-icon-hover-bg, rgba(255, 255, 255, 0.12)) !important;
   }
 }

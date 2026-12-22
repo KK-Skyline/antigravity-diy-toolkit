@@ -181,7 +181,7 @@ function createObsidianOptics(win, doc, configuration) {
 /* END SHARED OBSIDIAN OPTICS */
 
     const COMPOSER_INPUT = '[id="antigravity.agentSidePanelInputBox"], .surface-composer:not(.agy-floating-composer-pill):not([data-mode="collapsed"])';
-    const COMPOSER_CARD = ':scope > .surface-composer-card, :scope > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu])';
+    const COMPOSER_CARD = ':scope > .surface-composer-card, .surface-composer-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu]), :scope > .bg-card:not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([data-mention-menu]):not([data-chat-mention-menu])';
     const COMPOSER_EDITOR = 'textarea, [contenteditable="true"]';
     const COMPOSER_CONTROLS = {
         attachment: '[data-testid="add-attachment-button"], [data-testid="attachment-button"], button[aria-label="Add attachment"], button[aria-label="添加附件"]',
@@ -966,7 +966,13 @@ function createObsidianOptics(win, doc, configuration) {
             if (node && node !== telemetry) trackInteraction(node);
         }, true);
         document.addEventListener('click', event => {
-            if (!enabled || !composer?.contains(event.target)) return;
+            if (!enabled) return;
+            if (!composer?.isConnected) {
+                queue();
+            } else if (event.target?.closest?.('[data-testid="conversation-row-sidebar"], .agy-sidebar-row, [data-testid="new-conversation-button"], [data-testid="sidebar-navigation-items"]')) {
+                setTimeout(queue, 80);
+            }
+            if (!composer?.contains(event.target)) return;
             const node = event.target?.closest?.('button, [role="button"], [role="combobox"]');
             if (node && node !== telemetry && (node !== trigger || performance.now() > expiry)) trackInteraction(node);
             else queue();

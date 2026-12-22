@@ -101,9 +101,7 @@ function buildWallpaperBaseCss(wp) {
         '  z-index: 0 !important;',
         '  pointer-events: none !important;',
         '  background:',
-        '    linear-gradient(180deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .94)) 0, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .41)) 60px, transparent 140px),',
-        '    linear-gradient(0deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * 1.24)) 0, transparent 240px),',
-        '    linear-gradient(90deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .88)) 0, transparent 380px) !important;',
+        '    linear-gradient(180deg, rgb(0 0 0 / calc(min(var(--ag-scrim, .34), .36) * .72)) 0, rgb(0 0 0 / calc(min(var(--ag-scrim, .34), .36) * .28)) 48px, transparent 110px) !important;',
         '}',
         '#root {',
         '  position: relative !important;',
@@ -301,6 +299,62 @@ module.exports = {
         return [h * 60, s, l];
     }
 
+    function _srgbLin(c) {
+        const v = Math.max(0, Math.min(255, c)) / 255;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    function _newRegionAcc() {
+        return { n: 0, sumR: 0, sumG: 0, sumB: 0, sumL: 0, sumL2: 0, hBins: new Float64Array(24), sBins: new Float64Array(24), cWeight: 0 };
+    }
+
+    function _pushRegion(acc, r, g, b, lum, hsl) {
+        acc.n++;
+        acc.sumR += r; acc.sumG += g; acc.sumB += b;
+        acc.sumL += lum; acc.sumL2 += lum * lum;
+        if (hsl[1] >= 0.14 && hsl[2] >= 0.10 && hsl[2] <= 0.92) {
+            const w = hsl[1] * (1 - Math.abs(hsl[2] - 0.5) * 1.15);
+            if (w > 0) {
+                const bi = Math.floor(((hsl[0] % 360) + 360) % 360 / 15) % 24;
+                acc.hBins[bi] += w;
+                acc.sBins[bi] += hsl[1] * w;
+                acc.cWeight += w;
+            }
+        }
+    }
+
+    function _finishRegion(acc) {
+        if (!acc.n) return { avgRgb: [16, 22, 34], lum: 0.008, busyness: 0.05, hue: 215, sat: 0.24, hasChroma: false };
+        const avgRgb = [Math.round(acc.sumR / acc.n), Math.round(acc.sumG / acc.n), Math.round(acc.sumB / acc.n)];
+        const meanL = acc.sumL / acc.n;
+        const busyness = Math.max(0, Math.min(0.5, Math.sqrt(Math.max(0, acc.sumL2 / acc.n - meanL * meanL))));
+        let hue = 215, sat = 0.24, hasChroma = false;
+        if (acc.cWeight > acc.n * 0.015) {
+            let domBin = 0, domScore = -1;
+            for (let b = 0; b < 24; b++) {
+                const sc = acc.hBins[b] + 0.5 * (acc.hBins[(b + 23) % 24] + acc.hBins[(b + 1) % 24]);
+                if (sc > domScore) { domScore = sc; domBin = b; }
+            }
+            let sinSum = 0, cosSum = 0, wSum = 0, satSum = 0;
+            for (let off = -2; off <= 2; off++) {
+                const bi = (domBin + off + 24) % 24;
+                const w = acc.hBins[bi];
+                if (w <= 0) continue;
+                const rad = ((bi * 15 + 7.5) * Math.PI) / 180;
+                sinSum += Math.sin(rad) * w;
+                cosSum += Math.cos(rad) * w;
+                wSum += w;
+                satSum += acc.sBins[bi];
+            }
+            if (wSum > 0) {
+                hue = (Math.atan2(sinSum, cosSum) * 180 / Math.PI + 360) % 360;
+                sat = Math.max(0.16, Math.min(0.85, satSum / wSum));
+                hasChroma = true;
+            }
+        }
+        return { avgRgb, lum: meanL, busyness, hue, sat, hasChroma };
+    }
+
     function analyzeFrame(src, sw, sh) {
         const w = 120, h = Math.max(1, Math.round(120 * sh / sw));
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -309,17 +363,37 @@ module.exports = {
         const d = ctx2d.getImageData(0, 0, w, h).data;
         const bins = [];
         for (let i = 0; i < 36; i++) bins.push({ w: 0, r: 0, g: 0, b: 0 });
+        const sbAcc = _newRegionAcc();
+        const compAcc = _newRegionAcc();
+        const sbXMax = w * 0.24;
+        const compXMin = w * 0.22;
+        const compXMax = w * 0.96;
+        const compYMin = h * 0.72;
         let lumSum = 0, n = 0;
-        for (let i = 0; i < d.length; i += 4) {
-            lumSum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; n++;
-            const hsl = rgb2hsl(d[i], d[i + 1], d[i + 2]);
-            if (hsl[1] < 0.18 || hsl[2] < 0.1 || hsl[2] > 0.93) continue;
-            const wt = hsl[1] * hsl[1] * (1 - Math.abs(hsl[2] - 0.5) * 1.3);
-            if (wt <= 0) continue;
-            const bn = bins[Math.floor(hsl[0] / 10) % 36];
-            bn.w += wt; bn.r += d[i] * wt; bn.g += d[i + 1] * wt; bn.b += d[i + 2] * wt;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = (y * w + x) * 4;
+                const r = d[i], g = d[i + 1], b = d[i + 2];
+                const relL = 0.2126 * _srgbLin(r) + 0.7152 * _srgbLin(g) + 0.0722 * _srgbLin(b);
+                lumSum += relL; n++;
+                const hsl = rgb2hsl(r, g, b);
+                if (x < sbXMax) _pushRegion(sbAcc, r, g, b, relL, hsl);
+                if (x >= compXMin && x <= compXMax && y >= compYMin) _pushRegion(compAcc, r, g, b, relL, hsl);
+                if (hsl[1] < 0.18 || hsl[2] < 0.1 || hsl[2] > 0.93) continue;
+                const wt = hsl[1] * hsl[1] * (1 - Math.abs(hsl[2] - 0.5) * 1.3);
+                if (wt <= 0) continue;
+                const bn = bins[Math.floor(hsl[0] / 10) % 36];
+                bn.w += wt; bn.r += r * wt; bn.g += g * wt; bn.b += b * wt;
+            }
         }
-        return { bins: bins, lum: n ? lumSum / n : 0 };
+        return {
+            bins: bins,
+            lum: n ? lumSum / n : 0,
+            regions: {
+                sidebar: _finishRegion(sbAcc),
+                composer: _finishRegion(compAcc)
+            }
+        };
     }
 
     function getManualAccent(wp) {
@@ -340,7 +414,7 @@ module.exports = {
                 if (wp !== currentWp) return;
                 try {
                     const r = analyzeFrame(img, img.naturalWidth, img.naturalHeight);
-                    bus.emit('wallpaper:frame', { bins: r.bins, lum: r.lum, manualAccent: manual, config: wp.config || {}, isVideoSample: false });
+                    bus.emit('wallpaper:frame', { bins: r.bins, lum: r.lum, regions: r.regions, manualAccent: manual, config: wp.config || {}, isVideoSample: false });
                 } catch (e) { console.warn('[Antigravity] 壁纸分析失败，使用默认参数:', e); }
             }).catch(e => console.warn('[Antigravity] 壁纸分析失败，使用默认参数:', e.name));
         } catch (e) {}
@@ -352,9 +426,7 @@ module.exports = {
     let pendingVideo;
     const browserHole = () => document.body?.getAttribute('data-has-browser-hole') === 'true';
     const scrim = [
-        'linear-gradient(180deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .94)) 0, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .41)) 60px, transparent 140px)',
-        'linear-gradient(0deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * 1.24)) 0, transparent 240px)',
-        'linear-gradient(90deg, rgb(0 0 0 / calc(var(--ag-scrim, .34) * .88)) 0, transparent 380px)'
+        'linear-gradient(180deg, rgb(0 0 0 / calc(min(var(--ag-scrim, .34), .36) * .72)) 0, rgb(0 0 0 / calc(min(var(--ag-scrim, .34), .36) * .28)) 48px, transparent 110px)'
     ].join(', ');
 
     function createMediaHost(id, media) {
@@ -441,6 +513,7 @@ module.exports = {
             bus.emit('wallpaper:frame', {
                 bins: r.bins,
                 lum: r.lum,
+                regions: r.regions,
                 manualAccent: getManualAccent(currentWp),
                 config: currentWp.config || {},
                 isVideoSample: true
@@ -786,11 +859,36 @@ module.exports = {
         return true;
     }
 
+    let originalSampleTimer = null;
+    function stopOriginalSampler() {
+        if (originalSampleTimer) {
+            if (typeof clearInterval === 'function') clearInterval(originalSampleTimer);
+            originalSampleTimer = null;
+        }
+    }
+    function sampleOriginalCanvas() {
+        try {
+            if (!originalTarget?.drawn || document.hidden || browserHole()) return;
+            const c = originalTarget.canvas;
+            if (!c || !c.width || !c.height) return;
+            const r = analyzeFrame(c, c.width, c.height);
+            bus.emit('wallpaper:frame', {
+                bins: r.bins,
+                lum: r.lum,
+                regions: r.regions,
+                manualAccent: getManualAccent(originalTarget.wp),
+                config: (originalTarget.wp && originalTarget.wp.config) || {},
+                isVideoSample: true
+            });
+        } catch (e) {}
+    }
+
     function clearOriginalWallpaper(operationId, nonce, options = {}) {
         const target = originalTarget;
         if (operationId !== undefined && (!target || operationId !== target.operationId || nonce !== target.nonce)) return;
         if (!options.keepPaused && !options.preserveDrawn) dropPausedOriginal();
         if (!target) return;
+        if (typeof stopOriginalSampler === 'function') stopOriginalSampler();
         originalTarget = null;
         originalRun = null;
         if (options.preserveDrawn && target.drawn) {
@@ -817,6 +915,16 @@ module.exports = {
                 dropPausedOriginal();
                 videoEl?.pause();
                 confirmOriginalPresented(target);
+                // Keep adaptive sampling isolated so sampler errors cannot reject an already-drawn frame.
+                // 隔离自适应采样器，避免采样异常误拒已成功绘制的原版壁纸帧或破坏切片测试。
+                try {
+                    if (typeof sampleOriginalCanvas === 'function') sampleOriginalCanvas();
+                    if (typeof stopOriginalSampler === 'function') stopOriginalSampler();
+                    if (typeof setInterval === 'function' && typeof sampleOriginalCanvas === 'function') {
+                        originalSampleTimer = setInterval(sampleOriginalCanvas, 2500);
+                        if (originalSampleTimer && typeof originalSampleTimer.unref === 'function') originalSampleTimer.unref();
+                    }
+                } catch (e) {}
             }
         } catch (error) {
             if (target && originalTarget === target && packet?.operationId === target.operationId &&
