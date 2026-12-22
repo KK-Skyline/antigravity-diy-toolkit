@@ -14,7 +14,7 @@
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.42.0 · 部分核验`](docs/VERIFY-2.42.0.md)  `Node.js ≥ 22.12`
 
-[下载 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.2.0) · 动态壁纸缩放与恢复、分区自适应亚克力
+[下载 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · 动态壁纸缩放与恢复、分区自适应亚克力
 
 ## 这是什么
 
