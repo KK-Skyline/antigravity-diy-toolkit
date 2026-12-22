@@ -611,28 +611,39 @@ const titlePanel = new Panel(980, 230, {
   },
 });
 
-// 612 = the old 560 plus one slider-sized row for the frame rate.
-// 612 = 原来的 560 加上帧率这一行（和一行滑块等高）。
-const SIDE_H = 612;
+const SIDE_H = 536;
+function previewLayout(w, h) {
+  // Reserve the header and both bottom controls before fitting the preview and its buttons.
+  // 先为顶部导航和底部两个控件留位，再安放预览和操作面板。
+  const stacked = w < 600;
+  const room = Math.max(1, h - 72 - 64);
+  const previewH = stacked ? Math.min(w / 1.6, Math.max(room * 0.23, room - SIDE_H), room * 0.36) : 0;
+  const scale = Math.min(1, (room - previewH) / SIDE_H, Math.max(1, w - 24) / 360);
+  const x = stacked ? w / 2 : w - Math.min(40, w * 0.035) - 180 * scale;
+  const y = 72 + previewH + (room - previewH) / 2;
+  return { scale, x, y, stacked, previewH, previewW: stacked ? w : x - 180 * scale };
+}
 const sidePanel = new Panel(360, SIDE_H, {
   draw(ctx, p) {
     roundRect(ctx, 0, 0, 360, SIDE_H, 18);
     ctx.fillStyle = 'rgba(12,12,15,0.82)'; ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.font = '24px ' + F.title;
-    ctx.fillText('放进 Antigravity 试试', 28, 50);
+    ctx.fillText('放进 Antigravity 试试', 28, 40);
     ctx.font = '13px ' + F.ui; ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.fillText(editorItem?.hasPreview === false ? t('stage.noPreview', '暂无封面预览，可以直接应用。') :
-      t('stage.hint', '左边就是编辑器里的样子。双击滑块恢复默认。'), 28, 78);
-    drawSliders(ctx, p, { x: 28, y: 104, w: 304, rowH: 52, params, theme, onChange: () => rig && setLook(rig.mat, params) });
-    const by = 500;
+      t('stage.hint', '左边就是编辑器里的样子。双击滑块恢复默认。'), 28, 67, 304);
+    drawSliders(ctx, p, { x: 28, y: 90, w: 304, rowH: 45, params, theme, onChange: () => rig && setLook(rig.mat, params) });
+    const by = 420;
     roundRect(ctx, 28, by, 304, 50, 25);
     ctx.fillStyle = applicationBusy ? '#76767d' : accentCss(); ctx.fill();
     ctx.fillStyle = '#101014'; ctx.font = '700 17px ' + F.ui; ctx.textAlign = 'center';
     ctx.fillText(applicationBusy ? t('stage.checking', '正在查询应用状态…') : editorItem?.id === activeId ? t('stage.again', '重新应用这张') : t('stage.use', '就用这张'), 180, by + 31);
     if (!applicationBusy) p.region(28, by, 304, 50, { key: 'apply', onClick: doApply });
     ctx.fillStyle = p.hover?.key === 'back' ? '#fff' : 'rgba(255,255,255,0.6)'; ctx.font = '15px ' + F.ui;
-    ctx.fillText('返回选关', 180, by + 84);
+    keycap(ctx, 124, by + 80, 'Esc');
+    ctx.font = '15px ' + F.ui;
+    ctx.fillText('返回选关', 172, by + 80);
     p.region(120, by + 60, 120, 40, { key: 'back', onClick: leave });
     ctx.textAlign = 'left';
   },
@@ -642,9 +653,7 @@ const hint = new Panel(760, 40, {
   draw(ctx) {
     let x = 0;
     const items = search?.open ? [['Enter', '选定'], ['Esc', '取消搜索']]
-      : mode === 'browse'
-      ? [['← →', '选择'], ['Home End', '首尾'], ['Enter', '进入'], ['/', '搜索']]
-      : [['Esc', '返回选关']];
+      : [['← →', '选择'], ['Home End', '首尾'], ['Enter', '进入'], ['/', '搜索']];
     ctx.textBaseline = 'middle';
     for (const [k, label] of items) {
       x += keycap(ctx, x, 20, k) + 8;
@@ -658,12 +667,19 @@ for (const p of [topPanel, topRight, titlePanel, sidePanel, hint]) { hud.scene.a
 
 let layout = { w: 1, h: 1 };
 stage.onResize(({ w, h }) => {
-  layout = { w, h };
-  hud.place(topPanel, 100, 0);
-  hud.place(topRight, w - 420, 0);
+  const preview = previewLayout(w, h);
+  layout = { w, h, preview };
+  const headerScale = Math.min(1, w / 900);
+  topPanel.mesh.scale.setScalar(headerScale);
+  hud.placeCenter(topPanel, Math.min(100, Math.max(0, w - 900)) + 430 * headerScale, 32);
+  topRight.mesh.scale.setScalar(headerScale);
+  hud.placeCenter(topRight, w - 210 * headerScale, 32);
   hud.place(hint, 28, h - 52);
-  hud.place(toast.panel, (w - 420) / 2, h - 110);
-  hud.place(sidePanel, w - 400, Math.max(80, (h - SIDE_H) / 2));
+  const toastW = Math.min(420, (preview.stacked ? w : preview.previewW) - 16);
+  toast.panel.mesh.scale.setScalar(Math.max(1, toastW) / 420);
+  hud.placeCenter(toast.panel, preview.previewW / 2, preview.stacked ? 72 + preview.previewH / 2 : h - 92);
+  sidePanel.mesh.scale.setScalar(preview.scale);
+  hud.placeCenter(sidePanel, preview.x, preview.y);
 });
 
 search = createCanvasSearch(stage, {
@@ -677,8 +693,10 @@ function showSearch() { if (editorItem) leave(); search.show(); }
 // ---------- input ----------
 
 addEventListener('keydown', e => {
-  if (search.open || e.defaultPrevented || e.target?.closest?.('a,button,input,textarea,select,[contenteditable]')) return;
-  if (e.key === 'Escape') { if (mode === 'preview') leave(); else if (query) search.clear(); return; }
+  if (search.open || e.defaultPrevented) return;
+  if (e.key === 'Escape' && mode === 'preview') { leave(); return; }
+  if (e.target?.closest?.('a,button,input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'Escape') { if (query) search.clear(); return; }
   if (mode === 'preview') return;
   const fi = FILTERS.findIndex(f => f[0] === filter);
   if (e.key === 'ArrowRight') setFocus(focus + 1);
@@ -783,13 +801,17 @@ function frame() {
     rigT = damp(rigT, 1, reducedMotion ? 60 : 6, dt);
     const vh = 2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), vw = vh * camera.aspect;
     const margin = Math.min(0.35, vw * 0.04);
-    const available = layout.w < 800 ? vw - 2 * margin : vw * (1 - 460 / layout.w) - 2 * margin;
-    const rw = Math.max(0.01, Math.min(available, vh * 0.72 * 1.6));
+    const { previewW, previewH, stacked } = layout.preview;
+    const available = vw * previewW / layout.w - 2 * margin;
+    const maxH = stacked ? vh * previewH / layout.h : vh * 0.72;
+    const rw = Math.max(0.01, Math.min(available, maxH * 1.6));
     const sc = (rw / 3.6) * (0.6 + 0.4 * rigT);
     rig.group.scale.setScalar(sc);
-    rig.group.position.set(-vw / 2 + margin + rw / 2, 0.02 - (1 - rigT) * 0.6, 0);
+    const py = stacked ? camera.position.y + vh * (0.5 - (72 + previewH / 2) / layout.h) : 0.02;
+    rig.group.position.set(stacked ? 0 : -vw / 2 + margin + rw / 2, py - (1 - rigT) * 0.6, 0);
   }
-  sidePanel.mesh.visible = inPrev && (layout.w >= 800 || rig?.ghost.visible);
+  sidePanel.mesh.visible = inPrev;
+  hint.mesh.visible = !inPrev || search.open;
   titlePanel.mesh.visible = !inPrev || search.open;
   hud.place(titlePanel, 44, Math.max(70, layout.h * 0.14));
   if (search.open) search.place(44, Math.max(70, layout.h * 0.14) + 60, Math.min(960, layout.w - 100), 100);

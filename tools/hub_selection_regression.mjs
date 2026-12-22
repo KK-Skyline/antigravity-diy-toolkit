@@ -321,3 +321,26 @@ test('A4 retries a temporary HD failure once, only for the same revision', async
     assert.equal(calls, status === 404 || status === 'changed' ? 1 : 2);
   }
 });
+
+test('Stage preview keeps Apply and Esc together above the footer across resize', () => {
+  const labels = [], regions = [];
+  const run = vmFixture({
+    Panel: class { constructor(w, h, opts) { this.draw = opts.draw; } },
+    roundRect: noop, drawSliders: noop, keycap: (_, x, y, label) => labels.push(label),
+    applicationBusy: false, F: {}, editorItem: { id: 'B' }, activeId: 'A', params: {}, theme: {},
+    accentCss: () => '#fff', doApply: noop, leave: noop,
+    ctx: { fill: noop, fillText: noop },
+    panel: { region: (x, y, w, h, { key }) => regions.push({ x, y, w, h, key }) },
+  });
+  run(slice(stage, 'const SIDE_H =', 'const hint = new Panel') + 'sidePanel.draw(ctx, panel);');
+  assert.deepEqual(labels, ['Esc']);
+  assert.deepEqual(regions.map(r => r.key), ['apply', 'back']);
+  for (const [w, h] of [[1280, 550], [1024, 480], [750, 485], [390, 780], [1280, 720], [1920, 1080]]) {
+    const { scale, x, y } = run('previewLayout(' + w + ',' + h + ')');
+    const top = y - run('SIDE_H') * scale / 2;
+    for (const r of regions) {
+      assert.ok(x + (r.x - 180) * scale >= 0 && x + (r.x + r.w - 180) * scale <= w);
+      assert.ok(top + r.y * scale >= 64 && top + (r.y + r.h) * scale < h - 54);
+    }
+  }
+});
