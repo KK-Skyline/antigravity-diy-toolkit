@@ -116,8 +116,10 @@ function windowsProcessCommand(script, input = {}) {
     const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const prefix = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
     try {
+        // Cold Windows PowerShell 5.1 startup on fresh runners can exceed 5s.
+        // 全新环境冷启动 Windows PowerShell 5.1 可能超过 5 秒。
         return child_process.execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', prefix + script], {
-            encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 5000,
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 15000,
             env: { ...process.env, ...input }
         }).trim();
     } catch (error) {

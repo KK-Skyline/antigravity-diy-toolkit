@@ -85,6 +85,13 @@ function windowsHost({
     return { host: context.module.exports, calls, actions, commands, warnings };
 }
 
+test('Windows process scan reserves enough timeout for cold PowerShell startup', () => {
+    const { host, commands } = windowsHost({ clients: [] });
+    assert.equal(host.checkIfAppIsRunning(installation), false);
+    assert.equal(commands.length, 1);
+    assert.ok(commands[0].options.timeout >= 15_000, `expected timeout >= 15000ms, got ${commands[0].options.timeout}`);
+});
+
 test('another Windows installation does not count as the target or receive a close request', async () => {
     const { host, calls } = windowsHost({ clients: [other] });
     assert.equal(host.checkIfAppIsRunning(installation), false);
