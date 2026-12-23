@@ -1696,3 +1696,105 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="l
     background: var(--ag-sb-icon-hover-bg, rgba(255, 255, 255, 0.12)) !important;
   }
 }
+
+/* ---------- 12. Sidebar Composer Weather Control ---------- */
+#ag-weather-sidebar-btn {
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  min-height: var(--ag-wx-height, 32px);
+  padding: 0 var(--ag-wx-px-r, 10px) 0 var(--ag-wx-px-l, 10px);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ag-wx-gap, 8px);
+  flex-shrink: 0;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: var(--ag-wx-radius, var(--ag-r-sm, 8px));
+  background: transparent;
+  color: var(--ag-wx-fg, var(--secondary-foreground, var(--foreground, inherit)));
+  font-family: inherit;
+  font-size: var(--ag-wx-font-size, 13px);
+  font-weight: var(--ag-wx-font-weight, 500);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+}
+#ag-weather-sidebar-btn:hover,
+#ag-weather-sidebar-btn:focus-visible {
+  background-color: var(--sidebar-muted, var(--ag-hover-bg, var(--ag-state-hover, rgba(128, 138, 156, .12))));
+  color: var(--foreground, inherit);
+}
+#ag-weather-sidebar-btn[aria-expanded="true"],
+#ag-weather-sidebar-btn:active {
+  background-color: var(--sidebar-secondary, var(--ag-sel-bg, rgba(128, 138, 156, .18)));
+}
+#ag-weather-sidebar-btn:focus-visible {
+  outline: 2px solid var(--focus-ring-color, currentColor);
+  outline-offset: -2px;
+}
+#ag-weather-sidebar-btn .ag-weather-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+#ag-weather-sidebar-btn .ag-weather-icon svg {
+  width: var(--ag-wx-icon-size, 16px);
+  height: var(--ag-wx-icon-size, 16px);
+  opacity: .88;
+}
+#ag-weather-sidebar-btn:hover .ag-weather-icon svg,
+#ag-weather-sidebar-btn:focus-visible .ag-weather-icon svg,
+#ag-weather-sidebar-btn[aria-expanded="true"] .ag-weather-icon svg {
+  opacity: 1;
+}
+#ag-weather-sidebar-btn .ag-weather-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+#ag-weather-sidebar-btn .ag-weather-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: .72;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(var(--ag-fg, 242 245 248) / .08);
+  color: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn:hover {
+  background: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09)) !important;
+}
+html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn[aria-expanded="true"] {
+  background: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15)) !important;
+  border-color: var(--ag-sb-tab-selected-border, rgba(255, 255, 255, 0.22)) !important;
+}
+html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn .ag-weather-badge {
+  background: var(--ag-sb-pill-bg, rgba(255, 255, 255, 0.12)) !important;
+  color: var(--ag-sb-pill-text, var(--ag-sb-text-muted, rgb(var(--ag-fg)))) !important;
+  border: 1px solid var(--ag-sb-pill-border, rgba(255, 255, 255, 0.16));
+  opacity: .92;
+}
+@media (forced-colors: active) {
+  #ag-weather-sidebar-btn:hover,
+  #ag-weather-sidebar-btn:focus-visible {
+    border-color: ButtonText;
+  }
+  #ag-weather-sidebar-btn:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

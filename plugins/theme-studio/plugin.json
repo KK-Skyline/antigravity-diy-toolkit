@@ -24,6 +24,11 @@
     "bootSplash": {
       "type": "boolean",
       "default": true
+    },
+    "composerWeather": {
+      "type": "enum",
+      "values": ["frost-storm", "snow", "off"],
+      "default": "frost-storm"
     }
   }
 }

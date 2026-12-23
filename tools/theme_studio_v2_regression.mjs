@@ -24,6 +24,9 @@ assert.equal(pluginJson.settingsSchema?.showSwitcher?.type, 'boolean');
 assert.equal(pluginJson.settingsSchema?.showSwitcher?.default, false, 'plugin.json showSwitcher must default to false');
 assert.equal(pluginJson.settingsSchema?.bootSplash?.type, 'boolean');
 assert.equal(pluginJson.settingsSchema?.bootSplash?.default, true);
+assert.equal(pluginJson.settingsSchema?.composerWeather?.type, 'enum');
+assert.deepEqual(pluginJson.settingsSchema?.composerWeather?.values, ['frost-storm', 'snow', 'off']);
+assert.equal(pluginJson.settingsSchema?.composerWeather?.default, 'frost-storm');
 
 // 2. Validate studio.css & theme-acrylic.css: 12 solid tokens, opaque floating rule, exclusion guards, voice-mode icon, zero white ripples
 const css = fs.readFileSync(path.join(PLUGIN_DIR, 'studio.css'), 'utf8');
@@ -978,7 +981,7 @@ for (const stop of [
     };
 
     vm.runInNewContext(runtimeSrc, lexDom.sandbox);
-    lexDom.sandbox.module.exports({});
+    lexDom.sandbox.module.exports({ composerWeather: 'snow' });
     flushLexRaf(16);
 
     assert.equal(collapsedCard.hasAttribute('data-ob-primary'), false, 'Collapsed floating composer pill must NOT receive data-ob-primary');
@@ -1002,6 +1005,484 @@ for (const stop of [
     arcCount = 0;
     flushLexRaf(216);
     assert.equal(arcCount, 61, 'Clearing Lexical editor to empty must trigger 22 puff particles (34 flakes + 5 + 22 = 61 arcs)');
+}
+
+// 4b-bis. Verify new default frost-storm micro-weather (ice-flowers + slanted rain + restrained micro-lightning + send cooldown + off/snow switching + reduced motion)
+{
+    let strokeCount = 0;
+    let moveToCount = 0;
+    let lineToCount = 0;
+    let gradCount = 0;
+    const makeStormEl = (tag, init = {}) => {
+        const attrs = new Map(Object.entries(init.attrs || {}));
+        const classes = new Set(init.classes || []);
+        const inline = new Map();
+        const children = [];
+        const el = {
+            tagName: tag.toUpperCase(),
+            id: init.id || '',
+            textContent: init.textContent || '',
+            parentElement: null,
+            children,
+            clientWidth: 520,
+            offsetWidth: 520,
+            isConnected: true,
+            style: {
+                cssText: '',
+                setProperty: (k, v) => inline.set(k, String(v)),
+                getPropertyValue: (k) => inline.get(k) || '',
+                removeProperty: (k) => inline.delete(k)
+            },
+            classList: {
+                add: (...c) => c.forEach(x => classes.add(x)),
+                remove: (...c) => c.forEach(x => classes.delete(x)),
+                toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+                contains: (c) => classes.has(c)
+            },
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+            hasAttribute(k) { return attrs.has(k); },
+            removeAttribute(k) { attrs.delete(k); },
+            getBoundingClientRect: () => ({ left: 20, top: 400, width: 520, height: 96, bottom: 496, right: 540 }),
+            getClientRects: () => [{}],
+            matches: (sel) => sel.split(',').some(s => {
+                const t = s.trim();
+                if (t === '[data-ob-owned]') return attrs.has('data-ob-owned');
+                if (t === '[data-testid="send-button"]') return attrs.get('data-testid') === 'send-button';
+                return false;
+            }),
+            closest: (sel) => {
+                let cur = el;
+                while (cur) {
+                    if (sel.includes('button') && cur.tagName === 'BUTTON') return cur;
+                    if (sel.includes('agentSidePanelInputBox') && cur.id === 'antigravity.agentSidePanelInputBox') return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+            contains(target) {
+                let cur = target;
+                while (cur) { if (cur === el) return true; cur = cur.parentElement; }
+                return false;
+            },
+            appendChild(child) { child.parentElement = el; children.push(child); return child; },
+            insertBefore(child, ref) {
+                child.parentElement = el;
+                const idx = ref ? children.indexOf(ref) : -1;
+                if (idx >= 0) children.splice(idx, 0, child);
+                else children.push(child);
+                return child;
+            },
+            remove() {
+                if (el.parentElement) {
+                    const idx = el.parentElement.children.indexOf(el);
+                    if (idx >= 0) el.parentElement.children.splice(idx, 1);
+                    el.parentElement = null;
+                }
+                el.isConnected = false;
+            },
+            addEventListener() {},
+            getContext: () => ({
+                save() {}, restore() {}, setTransform() {}, clearRect() {},
+                beginPath() {}, closePath() {}, arc() {}, fill() {},
+                moveTo() { moveToCount++; },
+                lineTo() { lineToCount++; },
+                stroke() { strokeCount++; },
+                createLinearGradient: () => ({ addColorStop() {} }),
+                createRadialGradient: () => { gradCount++; return { addColorStop() {} }; }
+            }),
+            querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+            querySelectorAll: (sel) => {
+                const res = [];
+                const parts = sel.split(',').map(s => s.trim());
+                const matchOne = (node) => parts.some(p => {
+                    if (p === ':scope > .surface-composer-card' || p === '.surface-composer-card') return node.classList.contains('surface-composer-card');
+                    if (p === '[contenteditable="true"]') return node.getAttribute('contenteditable') === 'true';
+                    if (p === '[data-testid="send-button"]') return node.getAttribute('data-testid') === 'send-button';
+                    return false;
+                });
+                const walk = (node) => { for (const c of node.children) { if (matchOne(c)) res.push(c); walk(c); } };
+                walk(el);
+                return res;
+            }
+        };
+        return el;
+    };
+
+    const sScope = makeStormEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'] });
+    const sCard = makeStormEl('div', { classes: ['surface-composer-card'] });
+    const sEditor = makeStormEl('div', { attrs: { contenteditable: 'true' } });
+    const sSend = makeStormEl('button', { attrs: { 'data-testid': 'send-button' } });
+    sCard.appendChild(sEditor);
+    sCard.appendChild(sSend);
+    sScope.appendChild(sCard);
+
+    const stormRaf = new Map();
+    let stormSeq = 0;
+    let stormNow = 1000;
+    const reducedMedia = { matches: false };
+    const stormDom = createDomStub();
+    stormDom.sandbox.window.matchMedia = (q) => q.includes('reduced-motion') ? reducedMedia : { matches: false };
+    stormDom.sandbox.document.createElement = (tag) => makeStormEl(tag);
+    stormDom.sandbox.document.querySelectorAll = (sel) => sel.includes('agentSidePanelInputBox') ? [sScope] : [];
+    stormDom.sandbox.window.getComputedStyle = () => ({ position: 'relative' });
+    stormDom.sandbox.window.performance = { now: () => stormNow };
+    stormDom.sandbox.performance = stormDom.sandbox.window.performance;
+    stormDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++stormSeq; stormRaf.set(id, cb); return id; };
+    stormDom.sandbox.window.cancelAnimationFrame = (id) => { stormRaf.delete(id); };
+    const flushStorm = (ms) => {
+        stormNow = ms;
+        const cbs = [...stormRaf.values()];
+        stormRaf.clear();
+        for (const cb of cbs) cb(ms);
+    };
+
+    vm.runInNewContext(runtimeSrc, stormDom.sandbox);
+    const stormApi = stormDom.sandbox.module.exports({});
+    flushStorm(1016);
+    flushStorm(1050);
+
+    assert.equal(stormDom.attrs.get('data-ag-composer-weather'), 'frost-storm', 'Default composerWeather must be frost-storm');
+    const stormOverlay = sScope.children.find(c => c.getAttribute('data-testid') === 'holiday-snow-overlay');
+    assert.ok(stormOverlay, 'Default frost-storm must mount overlay inside composer scope');
+    assert.equal(stormOverlay.getAttribute('data-ob-weather-mode'), 'frost-storm', 'Overlay must expose data-ob-weather-mode="frost-storm"');
+    assert.ok(strokeCount >= 30 && moveToCount > 150 && lineToCount > 150, `frost-storm must stroke slanted rain, 6-point ice-flowers, and frosted ridge (got stroke=${strokeCount}, moveTo=${moveToCount}, lineTo=${lineToCount})`);
+    const idleStrokes = strokeCount;
+
+    // Sending triggers micro-lightning downward zip + ridge impact glow; immediate editor clear within 1200ms must share cooldown
+    gradCount = 0;
+    strokeCount = 0;
+    stormNow = 2000;
+    for (const fn of (stormDom.docListeners.click || [])) fn({ target: sSend });
+    flushStorm(2016);
+    flushStorm(2066);
+    gradCount = 0;
+    strokeCount = 0;
+    flushStorm(2086);
+    assert.equal(gradCount, 1, 'Clicking active send button must trigger a single micro-lightning radial glow on ridge touch');
+    const boltStrokes = strokeCount;
+    assert.ok(boltStrokes >= idleStrokes + 6, `Micro-lightning must add multi-pass bolt, branch, and ridge-sheen strokes (idle=${idleStrokes}, bolt=${boltStrokes})`);
+
+    // Editor clear within 1200ms must NOT double-fire lightning
+    sEditor.textContent = 'hi';
+    stormNow = 2200;
+    for (const fn of (stormDom.docListeners.input || [])) fn({ target: sEditor });
+    sEditor.textContent = '';
+    stormNow = 2300;
+    gradCount = 0;
+    for (const fn of (stormDom.docListeners.input || [])) fn({ target: sEditor });
+    flushStorm(2316);
+    assert.equal(gradCount, 1, 'Cooldown must prevent double-bolt when send also clears the editor (same active bolt = 1 glow)');
+
+    // Switching to off cleanly unmounts; switching back to snow & frost-storm remounts cleanly
+    stormApi.setState({ composerWeather: 'off' });
+    flushStorm(2400);
+    assert.equal(sScope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'composerWeather: off must unmount overlay');
+
+    stormApi.setState({ composerWeather: 'snow' });
+    flushStorm(2450);
+    const backSnow = sScope.children.find(c => c.getAttribute('data-testid') === 'holiday-snow-overlay');
+    assert.equal(backSnow?.getAttribute('data-ob-weather-mode'), 'snow', 'Switching to snow must remount with data-ob-weather-mode="snow"');
+
+    // Reduced motion renders static frost without bolts or rAF loop
+    reducedMedia.matches = true;
+    gradCount = 0;
+    strokeCount = 0;
+    stormRaf.clear();
+    stormApi.setState({ composerWeather: 'frost-storm' });
+    flushStorm(2500);
+    assert.ok(strokeCount > 0, 'prefers-reduced-motion must still render a static frost frame');
+    assert.equal(gradCount, 0, 'prefers-reduced-motion must not render lightning bolts');
+    assert.equal(stormRaf.size, 0, 'prefers-reduced-motion must not schedule continuous rAF loop');
+}
+
+// 4b-ter. Verify sidebar composer-weather row directly below #ag-hub-launcher-btn and Shadow-DOM popover switching
+{
+    const makeWxEl = (tag, init = {}) => {
+        const attrs = new Map(Object.entries(init.attrs || {}));
+        const classes = new Set(init.classes || []);
+        const inline = new Map();
+        const children = [];
+        const listeners = {};
+        let _innerHTML = '';
+        let _textContent = init.textContent !== undefined ? init.textContent : undefined;
+        let _shadow = null;
+        const el = {
+            tagName: tag.toUpperCase(),
+            id: init.id || '',
+            type: '',
+            className: '',
+            _focused: false,
+            parentElement: null,
+            children,
+            isConnected: Boolean(init.isConnected),
+            get textContent() {
+                if (_textContent !== undefined) return _textContent;
+                return children.map(c => c.textContent).join('');
+            },
+            set textContent(v) { _textContent = String(v); },
+            get innerHTML() { return _innerHTML; },
+            set innerHTML(v) { _innerHTML = String(v); },
+            get nextSibling() {
+                if (!el.parentElement) return null;
+                const idx = el.parentElement.children.indexOf(el);
+                return idx >= 0 ? (el.parentElement.children[idx + 1] || null) : null;
+            },
+            get previousElementSibling() {
+                if (!el.parentElement) return null;
+                const idx = el.parentElement.children.indexOf(el);
+                return idx > 0 ? el.parentElement.children[idx - 1] : null;
+            },
+            style: {
+                cssText: '',
+                setProperty: (k, v) => inline.set(k, String(v)),
+                getPropertyValue: (k) => inline.get(k) || '',
+                removeProperty: (k) => inline.delete(k)
+            },
+            classList: {
+                add: (...c) => c.forEach(x => classes.add(x)),
+                remove: (...c) => c.forEach(x => classes.delete(x)),
+                toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+                contains: (c) => classes.has(c) || el.className.split(/\s+/).includes(c)
+            },
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+            hasAttribute(k) { return attrs.has(k); },
+            removeAttribute(k) { attrs.delete(k); },
+            getBoundingClientRect: () => init.rect || { left: 12, top: 200, width: 200, height: 32, right: 212, bottom: 232 },
+            getClientRects: () => [{}],
+            focus() { el._focused = true; },
+            addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+            dispatch(type, ev = {}) { for (const fn of (listeners[type] || [])) fn(ev); },
+            matches: (sel) => sel.split(',').some(s => {
+                const t = s.trim();
+                if (t === '[data-ob-owned]') return attrs.has('data-ob-owned');
+                if (t === '#ag-hub-launcher-btn') return el.id === 'ag-hub-launcher-btn';
+                if (t === 'button') return el.tagName === 'BUTTON';
+                return false;
+            }),
+            closest: (sel) => {
+                let cur = el;
+                while (cur) {
+                    if (sel.includes('agentSidePanelInputBox') && cur.id === 'antigravity.agentSidePanelInputBox') return cur;
+                    if (sel.includes('ag-weather-sidebar-btn') && cur.id === 'ag-weather-sidebar-btn') return cur;
+                    if (sel.includes('ag-weather-popover-host') && cur.id === 'ag-weather-popover-host') return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+            contains(target) {
+                let cur = target;
+                while (cur) { if (cur === el) return true; cur = cur.parentElement; }
+                return false;
+            },
+            appendChild(child) {
+                if (child.parentElement) child.parentElement.removeChild(child);
+                child.parentElement = el;
+                children.push(child);
+                const markConn = (n, val) => { n.isConnected = val; n.children.forEach(c => markConn(c, val)); };
+                markConn(child, Boolean(el.isConnected));
+                return child;
+            },
+            insertBefore(child, ref) {
+                if (!ref) return el.appendChild(child);
+                if (child.parentElement) child.parentElement.removeChild(child);
+                const idx = children.indexOf(ref);
+                if (idx < 0) return el.appendChild(child);
+                child.parentElement = el;
+                children.splice(idx, 0, child);
+                const markConn = (n, val) => { n.isConnected = val; n.children.forEach(c => markConn(c, val)); };
+                markConn(child, Boolean(el.isConnected));
+                return child;
+            },
+            removeChild(child) {
+                const idx = children.indexOf(child);
+                if (idx >= 0) {
+                    children.splice(idx, 1);
+                    child.parentElement = null;
+                    const markConn = (n) => { n.isConnected = false; n.children.forEach(markConn); };
+                    markConn(child);
+                }
+                return child;
+            },
+            remove() {
+                if (el.parentElement) el.parentElement.removeChild(el);
+                else el.isConnected = false;
+            },
+            attachShadow() {
+                let _sHtml = '';
+                const _sListeners = {};
+                _shadow = {
+                    get innerHTML() { return _sHtml; },
+                    set innerHTML(v) { _sHtml = String(v); },
+                    addEventListener(type, fn) { (_sListeners[type] ||= []).push(fn); },
+                    dispatch(type, ev = {}) { for (const fn of (_sListeners[type] || [])) fn(ev); },
+                    querySelector: () => null,
+                    querySelectorAll: () => []
+                };
+                return _shadow;
+            },
+            get shadowRoot() { return _shadow; },
+            getContext: () => ({
+                save() {}, restore() {}, setTransform() {}, clearRect() {},
+                beginPath() {}, closePath() {}, arc() {}, fill() {},
+                moveTo() {}, lineTo() {}, stroke() {},
+                createLinearGradient: () => ({ addColorStop() {} }),
+                createRadialGradient: () => ({ addColorStop() {} })
+            }),
+            querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+            querySelectorAll: (sel) => {
+                const res = [];
+                const parts = sel.split(',').map(s => s.trim());
+                const matchOne = (node) => parts.some(p => {
+                    if (p === 'button') return node.tagName === 'BUTTON';
+                    if (p === '[role="button"]') return node.getAttribute('role') === 'button';
+                    if (p === 'a') return node.tagName === 'A';
+                    if (p === ':scope > .surface-composer-card' || p === '.surface-composer-card') return node.classList.contains('surface-composer-card');
+                    if (p === 'svg') return node.tagName === 'SVG';
+                    return false;
+                });
+                const walk = (node) => { for (const c of node.children) { if (matchOne(c)) res.push(c); walk(c); } };
+                walk(el);
+                return res;
+            }
+        };
+        return el;
+    };
+
+    const wxBody = makeWxEl('body', { isConnected: true });
+    const wxNav = makeWxEl('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, isConnected: true });
+    const wxPlugins = makeWxEl('button', { attrs: { 'data-testid': 'plugins-button' }, textContent: '插件', isConnected: true });
+    const wxHub = makeWxEl('button', { id: 'ag-hub-launcher-btn', textContent: '壁纸', isConnected: true });
+    wxNav.appendChild(wxPlugins);
+    wxNav.appendChild(wxHub);
+    wxBody.appendChild(wxNav);
+
+    const wxScope = makeWxEl('div', { id: 'antigravity.agentSidePanelInputBox', classes: ['surface-composer'], isConnected: true });
+    const wxCard = makeWxEl('div', { classes: ['surface-composer-card'], isConnected: true });
+    wxScope.appendChild(wxCard);
+    wxBody.appendChild(wxScope);
+
+    const wxRaf = new Map();
+    let wxSeq = 0;
+    const wxObservers = [];
+    const wxDom = createDomStub();
+    wxDom.sandbox.document.body = wxBody;
+    wxDom.sandbox.document.createElement = (tag) => makeWxEl(tag);
+    wxDom.sandbox.document.getElementById = (id) => {
+        const findById = (node) => {
+            if (node.id === id) return node;
+            for (const c of node.children) { const r = findById(c); if (r) return r; }
+            return null;
+        };
+        return findById(wxBody);
+    };
+    wxDom.sandbox.document.querySelector = (sel) => {
+        if (sel.includes('sidebar-navigation-items')) return wxNav;
+        return null;
+    };
+    wxDom.sandbox.document.querySelectorAll = (sel) => sel.includes('agentSidePanelInputBox') ? [wxScope] : [];
+    wxDom.sandbox.document.removeEventListener = (type, fn) => {
+        const arr = wxDom.docListeners[type];
+        if (!arr) return;
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+    };
+    wxDom.sandbox.window.removeEventListener = (type, fn) => {
+        const arr = wxDom.winListeners[type];
+        if (!arr) return;
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+    };
+    wxDom.sandbox.window.innerWidth = 1280;
+    wxDom.sandbox.window.innerHeight = 720;
+    wxDom.sandbox.window.getComputedStyle = () => ({ paddingLeft: '10px', paddingRight: '10px', columnGap: '8px', fontSize: '13px', fontWeight: '500', borderRadius: '8px', color: 'rgb(230, 236, 245)' });
+    wxDom.sandbox.window.requestAnimationFrame = (cb) => { const id = ++wxSeq; wxRaf.set(id, cb); return id; };
+    wxDom.sandbox.window.cancelAnimationFrame = (id) => { wxRaf.delete(id); };
+    wxDom.sandbox.MutationObserver = class FakeWxObserver {
+        constructor(cb) { this.cb = cb; this.target = null; wxObservers.push(this); }
+        observe(target) { this.target = target; }
+        disconnect() { this.target = null; }
+    };
+    const flushWx = (ms = 16) => {
+        const cbs = [...wxRaf.values()];
+        wxRaf.clear();
+        for (const cb of cbs) cb(ms);
+    };
+
+    vm.runInNewContext(runtimeSrc, wxDom.sandbox);
+    const wxApi = wxDom.sandbox.module.exports({ locale: 'zh-CN' });
+    flushWx(16);
+
+    const wxBtn = wxNav.children.find(c => c.id === 'ag-weather-sidebar-btn');
+    assert.ok(wxBtn, '#ag-weather-sidebar-btn must mount inside sidebar-navigation-items');
+    assert.equal(wxNav.children.indexOf(wxBtn), wxNav.children.indexOf(wxHub) + 1, 'Weather row must mount immediately after #ag-hub-launcher-btn');
+    assert.equal(wxBtn.getAttribute('translate'), 'no');
+    assert.equal(wxBtn.classList.contains('notranslate'), true);
+    assert.equal(wxBtn.hasAttribute('data-ob-owned'), true);
+    assert.equal(wxBtn.getAttribute('aria-haspopup'), 'menu');
+    assert.equal(wxBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(wxBtn.getAttribute('data-ag-weather-mode'), 'frost-storm');
+    assert.ok(wxBtn.textContent.includes('微气候') && wxBtn.textContent.includes('冰花雷雨'), `Expected zh-CN label & badge, got: ${wxBtn.textContent}`);
+
+    // Clicking button opens Shadow-DOM popover with 3 menuitemradio options
+    wxBtn.dispatch('click', { stopPropagation() {} });
+    const popHost = wxBody.children.find(c => c.id === 'ag-weather-popover-host');
+    assert.ok(popHost && popHost.shadowRoot, 'Clicking weather row must mount #ag-weather-popover-host with shadowRoot');
+    assert.equal(wxBtn.getAttribute('aria-expanded'), 'true');
+    const popHtml = popHost.shadowRoot.innerHTML;
+    assert.equal((popHtml.match(/role="menuitemradio"/g) || []).length, 3, 'Popover must expose 3 menuitemradio options');
+    assert.match(popHtml, /aria-checked="true"[^>]*data-weather-val="frost-storm"/, 'frost-storm must be checked initially');
+
+    // Selecting snow switches composer overlay, updates sidebar badge, persists localStorage, and unmounts popover
+    popHost.shadowRoot.dispatch('click', {
+        stopPropagation() {},
+        target: { closest: (sel) => sel === '[data-weather-val]' ? { getAttribute: () => 'snow' } : null }
+    });
+    flushWx(32);
+    assert.equal(wxBody.children.some(c => c.id === 'ag-weather-popover-host'), false, 'Selecting an option must unmount popover host');
+    assert.equal(wxDom.attrs.get('data-ag-composer-weather'), 'snow');
+    const wxOverlay = wxScope.children.find(c => c.getAttribute('data-testid') === 'holiday-snow-overlay');
+    assert.equal(wxOverlay?.getAttribute('data-ob-weather-mode'), 'snow', 'Composer overlay must update to snow');
+    assert.ok(wxBtn.textContent.includes('冬雪'), `Expected badge 冬雪, got: ${wxBtn.textContent}`);
+    assert.equal(JSON.parse(wxDom.store.get('ag.modernUiStudio.v1')).composerWeather, 'snow', 'Selection must persist in localStorage');
+
+    // Selecting off unmounts overlay and updates badge
+    wxBtn.dispatch('click', { stopPropagation() {} });
+    const popHost2 = wxBody.children.find(c => c.id === 'ag-weather-popover-host');
+    popHost2.shadowRoot.dispatch('click', {
+        stopPropagation() {},
+        target: { closest: (sel) => sel === '[data-weather-val]' ? { getAttribute: () => 'off' } : null }
+    });
+    flushWx(48);
+    assert.equal(wxScope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'Selecting off must unmount composer weather overlay');
+    assert.ok(wxBtn.textContent.includes('关闭'), `Expected badge 关闭, got: ${wxBtn.textContent}`);
+
+    // Re-open and dismiss with Escape
+    wxBtn.dispatch('click', { stopPropagation() {} });
+    assert.ok(wxBody.children.some(c => c.id === 'ag-weather-popover-host'));
+    for (const fn of (wxDom.docListeners.keydown || [])) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(wxBody.children.some(c => c.id === 'ag-weather-popover-host'), false, 'Escape must unmount popover host');
+    assert.equal(wxBtn.getAttribute('aria-expanded'), 'false');
+
+    // native-baseline cleanly unmounts sidebar button; switching back remounts it below #ag-hub-launcher-btn
+    wxApi.setState({ style: 'native-baseline' });
+    assert.equal(wxNav.children.some(c => c.id === 'ag-weather-sidebar-btn'), false, 'native-baseline must unmount sidebar weather button');
+    wxApi.setState({ style: 'liquid-glass' });
+    const wxBtnBack = wxNav.children.find(c => c.id === 'ag-weather-sidebar-btn');
+    assert.ok(wxBtnBack && wxNav.children.indexOf(wxBtnBack) === wxNav.children.indexOf(wxHub) + 1, 'Returning from native-baseline must remount below #ag-hub-launcher-btn');
+
+    // Late-mounted #ag-hub-launcher-btn re-anchors weather row directly beneath it via navObserver -> rAF
+    wxNav.removeChild(wxHub);
+    const wxObs = wxObservers.find(o => o.target === wxNav);
+    assert.ok(wxObs, 'Sidebar weather control must observe nav childList');
+    wxObs.cb([]);
+    flushWx(64);
+    assert.equal(wxNav.children.indexOf(wxBtnBack), wxNav.children.indexOf(wxPlugins) + 1, 'Without hub button, weather row sits right below plugins button');
+    wxNav.insertBefore(wxHub, wxPlugins.nextSibling);
+    wxObs.cb([]);
+    flushWx(80);
+    assert.equal(wxNav.children.indexOf(wxBtnBack), wxNav.children.indexOf(wxHub) + 1, 'Late-mounted hub button must re-anchor weather row directly beneath it');
 }
 
 // 4c. Verify portaled [role="listbox"][data-mention-menu].bg-card sibling in scope gets tagged as command layer without stealing data-ob-primary
@@ -1279,6 +1760,12 @@ for (const stop of [
 const themePlugin = require(path.join(PLUGIN_DIR, 'index.js'));
 assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {} }), /"showSwitcher":false/, 'index.js must default showSwitcher to false');
 assert.match(themePlugin.getPreloadRuntime({ pluginConfig: { showSwitcher: true } }), /"showSwitcher":true/, 'index.js must allow opt-in showSwitcher: true');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {} }), /"composerWeather":"frost-storm"/, 'index.js must default composerWeather to frost-storm');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: { composerWeather: 'snow' } }), /"composerWeather":"snow"/, 'index.js must allow composerWeather: snow');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: { composerWeather: 'off' } }), /"composerWeather":"off"/, 'index.js must allow composerWeather: off');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {} }), /"locale":"zh-CN"/, 'index.js must default locale to zh-CN');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {}, allConfigs: { 'i18n-zh': { locale: 'zh-TW' } } }), /"locale":"zh-TW"/, 'index.js must propagate zh-TW locale');
+assert.match(themePlugin.getPreloadRuntime({ pluginConfig: {}, allConfigs: {}, cliFlags: { NO_I18N: true } }), /"locale":"en"/, 'index.js must propagate en locale when NO_I18N is true');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-theme-v2-'));
 try {
     const distDir = path.join(tmpDir, 'dist');

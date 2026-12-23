@@ -18,10 +18,16 @@ module.exports = {
         const runtimePath = path.join(__dirname, 'studio_runtime.js');
         const runtimeSrc = fs.existsSync(runtimePath) ? fs.readFileSync(runtimePath, 'utf8') : '';
         const cfg = ctx.pluginConfig || {};
+        const i18nCfg = ctx && ctx.allConfigs && ctx.allConfigs['i18n-zh'];
+        const locale = i18nCfg && (i18nCfg.locale === 'zh-TW' || i18nCfg.locale === 'zh-CN')
+            ? i18nCfg.locale
+            : (ctx && ((ctx.cliFlags && ctx.cliFlags.NO_I18N) || (ctx.allConfigs && !i18nCfg)) ? 'en' : 'zh-CN');
         const opts = {
             defaultStyle: cfg.defaultStyle || 'liquid-glass',
             defaultMotion: cfg.defaultMotion || 'fluid',
             showSwitcher: Boolean(cfg.showSwitcher),
+            composerWeather: cfg.composerWeather || 'frost-storm',
+            locale,
             initialWallpaper: false
         };
         return `

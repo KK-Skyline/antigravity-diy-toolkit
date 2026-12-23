@@ -28,7 +28,8 @@
       "defaultStyle": "liquid-glass",
       "defaultMotion": "fluid",
       "showSwitcher": false,
-      "bootSplash": true
+      "bootSplash": true,
+      "composerWeather": "frost-storm"
     }
   }
 }
@@ -42,6 +43,7 @@
 | `defaultMotion` | `enum` | `"fluid"` | `"fluid"`、`"snappy"`、`"playful"`、`"calm"` |
 | `showSwitcher` | `boolean` | `false` | 控制是否挂载 `#ag-ui-studio-host` 悬浮切换器与 `Ctrl+Alt+U` 面板 |
 | `bootSplash` | `boolean` | `true` | 控制是否在 `loadingOverlay.js` 注入冷启动引力光环动画 |
+| `composerWeather` | `enum` | `"frost-storm"` | 输入框上方微气候：`"frost-storm"`（冰花 + 细雨 + 舱顶微电弧，默认）、`"snow"`（原版冬雪）、`"off"`（关闭） |
 
 ### 2.2 通过 `localStorage['ag.modernUiStudio.v1']` 持久化状态
 
@@ -70,7 +72,9 @@
 > 输入舱边框的全部候选方案、现役版本与“边框上方白线”问题的根因和复现，见 [docs/COMPOSER_BORDER_CANDIDATES.md](../../docs/COMPOSER_BORDER_CANDIDATES.md)。
 
 - **Prompt Composer 常驻 8 秒光学巡航边框**：`[data-ob-primary]` 提示词输入舱的光学巡航光斑保持常驻运行（8 秒顺时针等弧长圆角巡航），只要页面处于可见状态、当前样式不是 `native-baseline` 且系统未启用 `prefers-reduced-motion: reduce` 即持续驱动 `--ob-lx` / `--ob-ly`。`[data-ob-primary]` 与 `cursorGlow: false`、窗口失焦暂停（`data-ag-window-inactive="true"`）以及 `aurora-pulse` 聚焦叠层完全解耦。
-- **输入舱上方常驻冬季飘雪动画**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`translate="no"`），复刻 34 颗雪花飘落、圆角积雪脊与打字/清空喷雪粒子效果；通过 `beforeinput` / `MutationObserver` / `keyup` 追踪 Lexical 编辑器文本变化并排除折叠态悬浮胶囊（`.agy-floating-composer-pill` / `[data-mode="collapsed"]`），支持深浅色自适配，空闲上限 ~30fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画。
+- **输入舱上方微气候动画（默认 `frost-storm` 冰花雷雨，可切回 `snow` / `off`）**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`data-ob-weather-mode`、`translate="no"`），排除折叠态悬浮胶囊（`.agy-floating-composer-pill` / `[data-mode="collapsed"]`），支持深浅色自适配，空闲上限 ~30fps、爆发/闪电期间升至 60fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画（无闪电）。左侧栏「壁纸」正下方（无壁纸按钮时紧随「插件」）挂载 `#ag-weather-sidebar-btn`（「微气候」/「微氣候」/ `Weather`），点击弹出 `248px` 宽的 Shadow DOM 小菜单（`#ag-weather-popover-host`）即可热切换并写入 `localStorage`（关闭浮层后移除宿主节点）。
+  - `frost-storm`（默认）：26 条斜向细雨（击中霜脊溅水花与微涟漪）、14 朵旋转六角晶体冰花、凝霜圆角棱脊，以及严格限制在 `124px` 画布内的克制微电弧（干净纤细的 8–10 段弧线、1–2 条轻分叉，每 6–14 秒偶发双闪，零全屏闪白、无 `shadowBlur`）。电弧前 `~60ms` 由上而下划落，触脊带出柔和单点椭圆微光、5–8 颗细微带尾电屑与沿霜脊外扩的纤细光波；打字爆发晶屑，发送或清空编辑区触发一次冰花碎屑 + 微电弧（共享 `1200ms` 冷却防双闪）。
+  - `snow`：完整保留原版 34 颗雪花飘落、圆角积雪脊与打字 5 / 清空 22 喷雪粒子效果。
 - **纯正色相与运行态零白色波纹**：
   - `SHARED OBSIDIAN OPTICS`（`studio.css` 与 `design/deep_obsidian_orbit.html` 同步）已移除斜向白色条纹波与白色核心洗白层，改用纯饱和色相光谱（`#60A5FA` → `#818CF8` → 蓝紫干涉过渡 → `rgba(232, 197, 137, 0.92)` → `rgba(245, 158, 11, 0.78)`）。
   - 抑制宿主运行态白色波纹与泛白扫光（`[data-testid="pending-bubble-pulse"]`、`.animate-shimmer-text` / `.shimmer-text-*`、`.skeleton-shimmer*`、`[data-testid="decision-card-blocking-ring"]`、`.animate-pulse*`、`.animate-unread-ping`、`.animate-download-halo` 等，排除编辑器、终端与 `[data-ob-owned]` 区域），保持控件原有色彩。

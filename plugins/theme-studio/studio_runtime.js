@@ -40,6 +40,45 @@
         { id: 'scifi', label: '科幻' }
     ];
 
+    const COMPOSER_WEATHERS = [
+        { id: 'frost-storm', label: '冰花雷雨' },
+        { id: 'snow', label: '冬雪' },
+        { id: 'off', label: '关闭' }
+    ];
+
+    const WEATHER_I18N = {
+        'zh-CN': {
+            rowLabel: '微气候',
+            title: '输入舱微气候',
+            ariaOpen: '切换输入舱微气候',
+            items: {
+                'frost-storm': { label: '冰花雷雨', desc: '细雨、六角冰花与克制微闪电' },
+                snow: { label: '冬雪', desc: '原版飘雪与顶部积雪' },
+                off: { label: '关闭', desc: '隐藏输入舱上方天气画布' }
+            }
+        },
+        'zh-TW': {
+            rowLabel: '微氣候',
+            title: '輸入艙微氣候',
+            ariaOpen: '切換輸入艙微氣候',
+            items: {
+                'frost-storm': { label: '冰花雷雨', desc: '細雨、六角冰花與克制微閃電' },
+                snow: { label: '冬雪', desc: '原版飄雪與頂部積雪' },
+                off: { label: '關閉', desc: '隱藏輸入艙上方天氣畫布' }
+            }
+        },
+        en: {
+            rowLabel: 'Weather',
+            title: 'Composer Weather',
+            ariaOpen: 'Switch composer weather',
+            items: {
+                'frost-storm': { label: 'Frost Storm', desc: 'Fine rain, ice crystals & micro-arcs' },
+                snow: { label: 'Snow', desc: 'Original snowfall & drift ridge' },
+                off: { label: 'Off', desc: 'Hide composer weather overlay' }
+            }
+        }
+    };
+
 /* BEGIN SHARED OBSIDIAN OPTICS */
 function composerOrbitPoint(width, height, progress) {
     const radius = Math.min(16, width / 2, height / 2);
@@ -286,10 +325,18 @@ function createObsidianOptics(win, doc, configuration) {
             let hostScope = null, hostCard = null;
             let rafId = null, lastTick = 0, lastDraw = 0, startTime = 0;
             let inView = true, lastW = 0, lastDpr = 0;
+            let currentWeather = null;
             let g = { x: 11, y: 96, w: 510 };
             let flakes = [], puffs = [], h = new Float32Array(0), baseH = new Float32Array(0), k = new Float32Array(0);
+            let rain = [], crystals = [], splashes = [], shards = [], ripples = [], bolts = [];
             let lastPuffAt = 0, prevTextLen = 0;
+            let nextBoltIn = 7.5, lastBoltAt = -10000;
             let seed = 0x41475749;
+
+            function activeWeather() {
+                const raw = settings().composerWeather;
+                return COMPOSER_WEATHERS.some(w => w.id === raw) ? raw : 'frost-storm';
+            }
 
             function rng() {
                 seed = (seed + 1831565813) | 0;
@@ -298,7 +345,7 @@ function createObsidianOptics(win, doc, configuration) {
                 return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
             }
 
-            function getPalette() {
+            function getSnowPalette() {
                 const isLight = document.documentElement?.getAttribute?.('data-ag-appearance') === 'light';
                 return isLight ? {
                     flakeRgb: '110,162,218', flakeAlphaScale: 0.85,
@@ -313,9 +360,29 @@ function createObsidianOptics(win, doc, configuration) {
                 };
             }
 
+            function getStormPalette() {
+                const isLight = document.documentElement?.getAttribute?.('data-ag-appearance') === 'light';
+                return isLight ? {
+                    rainRgb: '29,78,216', rainAlphaScale: 0.72,
+                    crystalRgb: '37,99,235', crystalCoreRgb: '224,242,254', crystalAlphaScale: 0.92,
+                    splashRgb: '59,130,246', shardRgb: '29,78,216', rippleRgb: '59,130,246',
+                    ridgeTopRgba: 'rgba(224,242,254,0.86)', ridgeBottomRgba: 'rgba(147,197,253,0.45)',
+                    ridgeStrokeRgba: 'rgba(37,99,235,0.58)', facetRgb: '255,255,255',
+                    boltOuterRgb: '59,130,246', boltMidRgb: '29,78,216', boltCoreRgb: '240,249,255',
+                    glowInnerRgba: 'rgba(59,130,246,0.34)'
+                } : {
+                    rainRgb: '186,230,253', rainAlphaScale: 0.85,
+                    crystalRgb: '186,230,253', crystalCoreRgb: '240,249,255', crystalAlphaScale: 0.96,
+                    splashRgb: '186,230,253', shardRgb: '224,242,254', rippleRgb: '186,230,253',
+                    ridgeTopRgba: 'rgba(224,242,254,0.82)', ridgeBottomRgba: 'rgba(96,165,250,0.28)',
+                    ridgeStrokeRgba: 'rgba(186,230,253,0.68)', facetRgb: '240,249,255',
+                    boltOuterRgb: '96,165,250', boltMidRgb: '186,230,253', boltCoreRgb: '255,255,255',
+                    glowInnerRgba: 'rgba(147,210,253,0.44)'
+                };
+            }
+
             function initGeometry(W) {
                 const canvasW = W + 32;
-                const canvasH = 124;
                 g = { x: 11, y: 96, w: W + 10 };
                 h = new Float32Array(g.w);
                 baseH = new Float32Array(g.w);
@@ -350,6 +417,41 @@ function createObsidianOptics(win, doc, configuration) {
                         if (f.x > canvasW) f.x = rng() * canvasW;
                     }
                 }
+                if (!rain.length) {
+                    for (let i = 0; i < 26; i++) {
+                        rain.push({
+                            x: rng() * canvasW,
+                            y: rng() * g.y,
+                            vy: 240 + rng() * 150,
+                            len: 9 + rng() * 9,
+                            a: 0.22 + rng() * 0.30,
+                            w: 0.65 + rng() * 0.45
+                        });
+                    }
+                } else {
+                    for (const r of rain) {
+                        if (r.x > canvasW) r.x = rng() * canvasW;
+                    }
+                }
+                if (!crystals.length) {
+                    for (let i = 0; i < 14; i++) {
+                        crystals.push({
+                            x: rng() * canvasW,
+                            y: rng() * (g.y - 4),
+                            vy: 14 + rng() * 14,
+                            size: 2.6 + rng() * 2.6,
+                            a: 0.45 + rng() * 0.42,
+                            angle: rng() * Math.PI * 2,
+                            vRot: (rng() - 0.5) * 1.1,
+                            sw: 0.7 + rng() * 1.1,
+                            ph: rng() * 6.28
+                        });
+                    }
+                } else {
+                    for (const c of crystals) {
+                        if (c.x > canvasW) c.x = rng() * canvasW;
+                    }
+                }
             }
 
             function syncCanvasSize() {
@@ -369,15 +471,7 @@ function createObsidianOptics(win, doc, configuration) {
                 return true;
             }
 
-            function stepAndDraw(dt, tSec, palette) {
-                if (!ctx || !canvas || !g.w) return;
-                const dpr = lastDpr || 1;
-                const canvasW = lastW + 32;
-                const canvasH = 124;
-                ctx.save();
-                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                ctx.clearRect(0, 0, canvasW, canvasH);
-
+            function drawRidgeAndPuffs(palette, canvasW, canvasH, dt, tSec) {
                 // Snowflakes
                 for (let i = 0; i < flakes.length; i++) {
                     const f = flakes[i];
@@ -463,23 +557,533 @@ function createObsidianOptics(win, doc, configuration) {
                         ctx.fill();
                     }
                 }
+            }
+
+            function drawCrystal(cx, cy, size, angle, alpha, palette) {
+                if (typeof ctx.beginPath !== 'function' || typeof ctx.moveTo !== 'function' || typeof ctx.lineTo !== 'function') return;
+                ctx.beginPath();
+                const barbAt = size * 0.58;
+                const barbLen = size * 0.36;
+                for (let arm = 0; arm < 6; arm++) {
+                    const a = angle + arm * (Math.PI / 3);
+                    const cosA = Math.cos(a);
+                    const sinA = Math.sin(a);
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(cx + cosA * size, cy + sinA * size);
+                    const bx = cx + cosA * barbAt;
+                    const by = cy + sinA * barbAt;
+                    const aL = a + 0.62;
+                    const aR = a - 0.62;
+                    ctx.moveTo(bx, by);
+                    ctx.lineTo(bx + Math.cos(aL) * barbLen, by + Math.sin(aL) * barbLen);
+                    ctx.moveTo(bx, by);
+                    ctx.lineTo(bx + Math.cos(aR) * barbLen, by + Math.sin(aR) * barbLen);
+                }
+                ctx.strokeStyle = `rgba(${palette.crystalRgb},${alpha.toFixed(3)})`;
+                ctx.lineWidth = size >= 4 ? 0.95 : 0.78;
+                ctx.stroke?.();
+                if (typeof ctx.arc === 'function') {
+                    ctx.fillStyle = `rgba(${palette.crystalCoreRgb},${Math.min(1, alpha * 1.1).toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, Math.max(0.65, size * 0.16), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            function buildBolt(preferCenter) {
+                if (g.w <= 64) return null;
+                const margin = 38;
+                const span = Math.max(20, g.w - margin * 2);
+                const targetIdx = preferCenter
+                    ? Math.round(margin + (0.2 + rng() * 0.6) * span)
+                    : Math.round(margin + rng() * span);
+                const endX = g.x + targetIdx;
+                const endY = g.y + (k[targetIdx] || 0) - (h[targetIdx] || 0);
+                const minStartX = 24;
+                const maxStartX = Math.max(minStartX, lastW + 8);
+                const startX = Math.min(maxStartX, Math.max(minStartX, endX + (rng() - 0.5) * 44));
+                const startY = 14 + rng() * 10;
+                const segs = 8 + Math.floor(rng() * 3);
+                const pts = [{ x: startX, y: startY }];
+                for (let s = 1; s < segs; s++) {
+                    const u = s / segs;
+                    const spread = (1 - Math.abs(u - 0.5) * 1.25) * 14;
+                    pts.push({
+                        x: startX + (endX - startX) * u + (rng() - 0.5) * spread,
+                        y: startY + (endY - startY) * u + (rng() - 0.5) * 3
+                    });
+                }
+                pts.push({ x: endX, y: endY });
+                const branches = [];
+                const branchCount = 1 + (rng() < 0.5 ? 1 : 0);
+                for (let b = 0; b < branchCount; b++) {
+                    const originIdx = 2 + Math.floor(rng() * Math.max(1, segs - 4));
+                    const origin = pts[originIdx];
+                    const dir = rng() < 0.5 ? -1 : 1;
+                    const bSegs = 3 + (rng() < 0.5 ? 1 : 0);
+                    const bPts = [{ x: origin.x, y: origin.y }];
+                    let bx = origin.x;
+                    let by = origin.y;
+                    for (let s = 1; s <= bSegs; s++) {
+                        bx += dir * (7 + rng() * 8);
+                        by += 7 + rng() * 8;
+                        if (by > endY - 2) by = endY - 2;
+                        bPts.push({ x: bx, y: by });
+                    }
+                    branches.push({ pts: bPts, originFrac: originIdx / segs });
+                }
+                return {
+                    pts,
+                    branches,
+                    endX,
+                    endY,
+                    targetIdx,
+                    age: 0,
+                    max: 0.36 + rng() * 0.10
+                };
+            }
+
+            function boltEnvelope(u) {
+                if (u < 0.18) return 0.96;
+                if (u < 0.30) return 0.32;
+                if (u < 0.46) return 0.78;
+                return Math.max(0, (1 - u) / 0.54) * 0.56;
+            }
+
+            function slicePolyline(pts, frac) {
+                if (pts.length < 2 || frac <= 0) return [];
+                if (frac >= 1) return pts;
+                const total = pts.length - 1;
+                const exact = frac * total;
+                const full = Math.floor(exact);
+                const rem = exact - full;
+                const out = pts.slice(0, full + 1);
+                if (full < total && rem > 0.01) {
+                    const a = pts[full];
+                    const b = pts[full + 1];
+                    out.push({ x: a.x + (b.x - a.x) * rem, y: a.y + (b.y - a.y) * rem });
+                }
+                return out;
+            }
+
+            function strokePartialTapered(pts, baseWidth, frac, fadeTop) {
+                const sub = slicePolyline(pts, frac);
+                if (sub.length < 2 || typeof ctx.beginPath !== 'function' || typeof ctx.moveTo !== 'function' || typeof ctx.lineTo !== 'function') return;
+                const prevCap = ctx.lineCap;
+                const prevJoin = ctx.lineJoin;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                if (fadeTop && sub.length >= 3) {
+                    ctx.lineWidth = Math.max(0.5, baseWidth * 0.65);
+                    ctx.beginPath();
+                    ctx.moveTo(sub[0].x, sub[0].y);
+                    ctx.lineTo(sub[1].x, sub[1].y);
+                    ctx.stroke?.();
+                    ctx.lineWidth = Math.max(0.5, baseWidth);
+                    ctx.beginPath();
+                    ctx.moveTo(sub[1].x, sub[1].y);
+                    for (let i = 2; i < sub.length; i++) ctx.lineTo(sub[i].x, sub[i].y);
+                    ctx.stroke?.();
+                } else {
+                    ctx.lineWidth = Math.max(0.5, baseWidth);
+                    ctx.beginPath();
+                    ctx.moveTo(sub[0].x, sub[0].y);
+                    for (let i = 1; i < sub.length; i++) ctx.lineTo(sub[i].x, sub[i].y);
+                    ctx.stroke?.();
+                }
+                if (prevCap !== undefined) ctx.lineCap = prevCap;
+                if (prevJoin !== undefined) ctx.lineJoin = prevJoin;
+            }
+
+            function triggerBolt(force, preferCenter) {
+                if (!enabled || !overlay?.isConnected || reduced.matches || activeWeather() !== 'frost-storm') return false;
+                const now = window.performance?.now?.() ?? Date.now();
+                // Share a 1200ms cooldown so clicking send (which also clears editor) never double-flashes.
+                // 共享 1200ms 冷却时间，避免点击发送同时清空编辑区时连续闪两次。
+                if (!force && now - lastBoltAt < 1200) return false;
+                const bolt = buildBolt(preferCenter);
+                if (!bolt) return false;
+                lastBoltAt = now;
+                nextBoltIn = 6 + rng() * 8;
+                bolts.push(bolt);
+                const sparkCount = 5 + Math.floor(rng() * 3);
+                for (let i = 0; i < sparkCount; i++) {
+                    shards.push({
+                        x: bolt.endX + (rng() - 0.5) * 6,
+                        y: bolt.endY - 1,
+                        vx: (rng() - 0.5) * 64,
+                        vy: -(18 + rng() * 36),
+                        age: 0,
+                        max: 0.42 + rng() * 0.30,
+                        r: 0.7 + rng() * 0.6,
+                        electric: true
+                    });
+                }
+                scheduleLoop();
+                return true;
+            }
+
+            function burstShards(count, retainFactor) {
+                if (!enabled || !overlay?.isConnected || reduced.matches || g.w <= 24) return;
+                for (let i = 0; i < h.length; i++) {
+                    h[i] = Math.max(baseH[i] * 0.5, h[i] * retainFactor);
+                }
+                for (let i = 0; i < count; i++) {
+                    const idx = 12 + Math.floor(rng() * (g.w - 24));
+                    shards.push({
+                        x: g.x + idx,
+                        y: g.y + (k[idx] || 0) - 2,
+                        vx: (rng() - 0.5) * 50,
+                        vy: -(12 + rng() * 32),
+                        age: 0,
+                        max: 0.65 + rng() * 0.55,
+                        r: 0.7 + rng() * 0.9,
+                        electric: false
+                    });
+                }
+                scheduleLoop();
+            }
+
+            function stepAndDrawFrostStorm(dt, tSec, palette, isReduced) {
+                const canvasW = lastW + 32;
+                const canvasH = 124;
+                const slant = 0.16;
+
+                // Ambient restrained micro-lightning timer (disabled under prefers-reduced-motion)
+                let boltGlow = 0;
+                if (!isReduced && dt > 0) {
+                    nextBoltIn -= dt;
+                    if (nextBoltIn <= 0) triggerBolt(false, false);
+                }
+                for (let i = bolts.length - 1; i >= 0; i--) {
+                    const b = bolts[i];
+                    b.age += dt;
+                    if (b.age >= b.max) {
+                        bolts.splice(i, 1);
+                        continue;
+                    }
+                    const env = boltEnvelope(b.age / b.max);
+                    if (env > boltGlow) boltGlow = env;
+                }
+
+                // Slanted fine rain streaks
+                if (typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+                    for (let i = 0; i < rain.length; i++) {
+                        const r = rain[i];
+                        const prevY = r.y;
+                        if (dt > 0) {
+                            const dy = r.vy * dt;
+                            r.y += dy;
+                            r.x += dy * slant;
+                            if (r.x > canvasW + 18) r.x -= canvasW + 24;
+                            const C = Math.round(r.x - g.x);
+                            if (C > 10 && C < g.w - 10) {
+                                const ridgeY = g.y + k[C] - h[C];
+                                if (prevY < ridgeY && r.y >= ridgeY) {
+                                    const drops = 1 + (rng() < 0.45 ? 1 : 0);
+                                    for (let s = 0; s < drops; s++) {
+                                        if (splashes.length < 36) {
+                                            splashes.push({
+                                                x: r.x,
+                                                y: ridgeY - 0.5,
+                                                vx: (rng() - 0.5) * 44,
+                                                vy: -(16 + rng() * 24),
+                                                age: 0,
+                                                max: 0.28 + rng() * 0.22,
+                                                r: 0.65 + rng() * 0.45
+                                            });
+                                        }
+                                    }
+                                    if (ripples.length < 18) {
+                                        ripples.push({ x: r.x, y: ridgeY, age: 0, max: 0.30, w: 3 + rng() * 4 });
+                                    }
+                                    r.y = -r.len - rng() * 24;
+                                    r.x = rng() * canvasW - 12;
+                                    continue;
+                                }
+                            }
+                            if (r.y - r.len > canvasH + 6) {
+                                r.y = -r.len - rng() * 20;
+                                r.x = rng() * canvasW - 12;
+                            }
+                        }
+                        const fade = clamp01(r.y / 24) * clamp01(1 - (r.y - (g.y + 4)) / 18);
+                        const alpha = Math.min(0.85, (r.a + boltGlow * 0.14) * palette.rainAlphaScale * fade);
+                        if (alpha > 0.01) {
+                            ctx.strokeStyle = `rgba(${palette.rainRgb},${alpha.toFixed(3)})`;
+                            ctx.lineWidth = r.w;
+                            ctx.beginPath();
+                            ctx.moveTo(r.x, r.y);
+                            ctx.lineTo(r.x - r.len * slant, r.y - r.len);
+                            ctx.stroke?.();
+                        }
+                    }
+                }
+
+                // Rotating 6-point crystalline ice-flowers
+                for (let i = 0; i < crystals.length; i++) {
+                    const c = crystals[i];
+                    const prevY = c.y;
+                    if (dt > 0) {
+                        c.x += Math.sin(tSec * c.sw + c.ph) * 8 * dt;
+                        c.y += c.vy * dt;
+                        c.angle += c.vRot * dt;
+                        if (c.x < -8) c.x = canvasW + 8;
+                        else if (c.x > canvasW + 8) c.x = -8;
+                        const C = Math.round(c.x - g.x);
+                        if (C > 10 && C < g.w - 10) {
+                            const ridgeY = g.y + k[C] - h[C];
+                            if (prevY < ridgeY && c.y >= ridgeY) {
+                                for (let D = -5; D <= 5; D++) {
+                                    const E = C + D;
+                                    if (E >= 0 && E < g.w) {
+                                        const edge = Math.min(E, g.w - 1 - E);
+                                        const maxH = 5.2 * clamp01((edge - 16) / 22);
+                                        h[E] = Math.min(maxH, h[E] + 0.16 * c.size * Math.exp(-(D * D) / 9));
+                                    }
+                                }
+                                for (let s = 0; s < 2; s++) {
+                                    if (shards.length < 48) {
+                                        shards.push({
+                                            x: c.x,
+                                            y: ridgeY - 1,
+                                            vx: (rng() - 0.5) * 32,
+                                            vy: -(10 + rng() * 18),
+                                            age: 0,
+                                            max: 0.40 + rng() * 0.25,
+                                            r: 0.65 + rng() * 0.55,
+                                            electric: false
+                                        });
+                                    }
+                                }
+                                c.y = -8 - rng() * 12;
+                                c.x = rng() * canvasW;
+                                continue;
+                            }
+                        }
+                        if (c.y > canvasH + 8) {
+                            c.y = -8 - rng() * 12;
+                            c.x = rng() * canvasW;
+                        }
+                    }
+                    const twinkle = 0.78 + 0.22 * Math.sin(tSec * 2.2 + c.ph);
+                    const fade = clamp01(c.y / 22) * clamp01(1 - (c.y - (g.y + 4)) / 18);
+                    const alpha = Math.min(1, (c.a * twinkle + boltGlow * 0.18) * palette.crystalAlphaScale * fade);
+                    if (alpha > 0.02) drawCrystal(c.x, c.y, c.size, c.angle, alpha, palette);
+                }
+
+                // Frosted crystal ridge following composer rounded top
+                if (g.w > 32 && typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+                    ctx.beginPath();
+                    ctx.moveTo(g.x + 16, g.y + k[16] - h[16]);
+                    for (let i = 17; i <= g.w - 16; i++) {
+                        ctx.lineTo(g.x + i, g.y + k[i] - h[i]);
+                    }
+                    for (let i = g.w - 16; i >= 16; i--) {
+                        ctx.lineTo(g.x + i, g.y + k[i] + 0.8);
+                    }
+                    ctx.closePath?.();
+                    if (typeof ctx.createLinearGradient === 'function') {
+                        const grad = ctx.createLinearGradient(0, g.y - 6, 0, g.y + 8);
+                        grad.addColorStop(0, palette.ridgeTopRgba);
+                        grad.addColorStop(1, palette.ridgeBottomRgba);
+                        ctx.fillStyle = grad;
+                    } else {
+                        ctx.fillStyle = palette.ridgeTopRgba;
+                    }
+                    ctx.fill?.();
+                    ctx.strokeStyle = boltGlow > 0.05
+                        ? `rgba(${palette.boltMidRgb},${Math.min(1, 0.58 + boltGlow * 0.42).toFixed(3)})`
+                        : palette.ridgeStrokeRgba;
+                    ctx.lineWidth = 0.85 + boltGlow * 0.4;
+                    ctx.stroke?.();
+
+                    // Subtle prism glint facets along ridge top
+                    for (let i = 28; i < g.w - 28; i += 44) {
+                        const rx = g.x + i;
+                        const ry = g.y + k[i] - h[i];
+                        const glint = 0.25 + 0.25 * Math.sin(tSec * 1.9 + i * 0.13) + boltGlow * 0.45;
+                        ctx.strokeStyle = `rgba(${palette.facetRgb},${Math.min(0.95, glint).toFixed(3)})`;
+                        ctx.lineWidth = 0.8;
+                        ctx.beginPath();
+                        ctx.moveTo(rx - 4, ry + 0.4);
+                        ctx.lineTo(rx + 4, ry - 0.6);
+                        ctx.stroke?.();
+                    }
+                }
+
+                // Impact ripples
+                if (typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+                    for (let i = ripples.length - 1; i >= 0; i--) {
+                        const rp = ripples[i];
+                        rp.age += dt;
+                        if (rp.age >= rp.max) { ripples.splice(i, 1); continue; }
+                        const u = rp.age / rp.max;
+                        const halfW = rp.w * (0.4 + u * 1.4);
+                        ctx.strokeStyle = `rgba(${palette.rippleRgb},${((1 - u) * 0.55).toFixed(3)})`;
+                        ctx.lineWidth = 0.7;
+                        ctx.beginPath();
+                        ctx.moveTo(rp.x - halfW, rp.y);
+                        ctx.lineTo(rp.x + halfW, rp.y);
+                        ctx.stroke?.();
+                    }
+                }
+
+                // Rain splashes
+                for (let i = splashes.length - 1; i >= 0; i--) {
+                    const s = splashes[i];
+                    s.age += dt;
+                    if (s.age >= s.max) { splashes.splice(i, 1); continue; }
+                    s.vy += 120 * dt;
+                    s.x += s.vx * dt;
+                    s.y += s.vy * dt;
+                    const alpha = (1 - s.age / s.max) * 0.72;
+                    if (alpha > 0.01 && typeof ctx.arc === 'function') {
+                        ctx.fillStyle = `rgba(${palette.splashRgb},${alpha.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                        ctx.fill?.();
+                    }
+                }
+
+                // Ice-shards & delicate electric strike spark trails
+                for (let i = shards.length - 1; i >= 0; i--) {
+                    const p = shards[i];
+                    p.age += dt;
+                    if (p.age >= p.max) { shards.splice(i, 1); continue; }
+                    p.vy += (p.electric ? 52 : 76) * dt;
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    const alpha = (1 - p.age / p.max) * (p.electric ? 0.92 : 0.82);
+                    if (alpha <= 0.01) continue;
+                    if (p.electric && typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+                        const prevCap = ctx.lineCap;
+                        ctx.lineCap = 'round';
+                        ctx.strokeStyle = `rgba(${palette.boltCoreRgb},${alpha.toFixed(3)})`;
+                        ctx.lineWidth = 0.85;
+                        ctx.beginPath();
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
+                        ctx.stroke?.();
+                        if (prevCap !== undefined) ctx.lineCap = prevCap;
+                    } else if (typeof ctx.arc === 'function') {
+                        ctx.fillStyle = `rgba(${palette.shardRgb},${alpha.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                        ctx.fill?.();
+                    }
+                }
+
+                // Clean slender micro-lightning with downward zip leader & expanding ridge sheen wave
+                for (let i = 0; i < bolts.length; i++) {
+                    const b = bolts[i];
+                    const u = b.age / b.max;
+                    const env = boltEnvelope(u);
+                    if (env <= 0.02) continue;
+                    const progress = clamp01(u / 0.16);
+
+                    if (progress >= 0.92 && typeof ctx.createRadialGradient === 'function' && typeof ctx.arc === 'function') {
+                        ctx.save?.();
+                        ctx.globalAlpha = env;
+                        if (typeof ctx.translate === 'function' && typeof ctx.scale === 'function') {
+                            ctx.translate(b.endX, b.endY);
+                            ctx.scale(1.65, 0.58);
+                            const rad = ctx.createRadialGradient(0, 0, 1, 0, 0, 36);
+                            rad.addColorStop(0, palette.glowInnerRgba);
+                            rad.addColorStop(1, 'rgba(96,165,250,0)');
+                            ctx.fillStyle = rad;
+                            ctx.beginPath();
+                            ctx.arc(0, 0, 36, 0, Math.PI * 2);
+                            ctx.fill?.();
+                        } else {
+                            const rad = ctx.createRadialGradient(b.endX, b.endY, 1, b.endX, b.endY, 36);
+                            rad.addColorStop(0, palette.glowInnerRgba);
+                            rad.addColorStop(1, 'rgba(96,165,250,0)');
+                            ctx.fillStyle = rad;
+                            ctx.beginPath();
+                            ctx.arc(b.endX, b.endY, 36, 0, Math.PI * 2);
+                            ctx.fill?.();
+                        }
+                        ctx.restore?.();
+                    }
+
+                    // Expanding luminous sheen crest gliding outward along the frosted ridge
+                    if (u >= 0.14 && g.w > 32 && typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+                        const waveU = clamp01((u - 0.14) / 0.76);
+                        const waveAlpha = (1 - waveU) * 0.72;
+                        if (waveAlpha > 0.02) {
+                            const reach = 8 + waveU * 38;
+                            const lo = Math.max(16, Math.round(b.targetIdx - reach));
+                            const hi = Math.min(g.w - 16, Math.round(b.targetIdx + reach));
+                            if (hi > lo) {
+                                const prevCap = ctx.lineCap;
+                                ctx.lineCap = 'round';
+                                ctx.strokeStyle = `rgba(${palette.boltMidRgb},${waveAlpha.toFixed(3)})`;
+                                ctx.lineWidth = 1.4;
+                                ctx.beginPath();
+                                ctx.moveTo(g.x + lo, g.y + (k[lo] || 0) - (h[lo] || 0));
+                                for (let idx = lo + 1; idx <= hi; idx++) {
+                                    ctx.lineTo(g.x + idx, g.y + (k[idx] || 0) - (h[idx] || 0));
+                                }
+                                ctx.stroke?.();
+                                if (prevCap !== undefined) ctx.lineCap = prevCap;
+                            }
+                        }
+                    }
+
+                    const passes = [
+                        { w: 6.4, rgb: palette.boltOuterRgb, a: env * 0.26 },
+                        { w: 2.5, rgb: palette.boltMidRgb, a: env * 0.68 },
+                        { w: 1.05, rgb: palette.boltCoreRgb, a: Math.min(1, env * 0.96) }
+                    ];
+                    for (const pass of passes) {
+                        ctx.strokeStyle = `rgba(${pass.rgb},${pass.a.toFixed(3)})`;
+                        strokePartialTapered(b.pts, pass.w, progress, true);
+                        for (let j = 0; j < b.branches.length; j++) {
+                            const br = b.branches[j];
+                            if (progress > br.originFrac) {
+                                const brFrac = clamp01((progress - br.originFrac) / Math.max(0.08, 1 - br.originFrac));
+                                strokePartialTapered(br.pts, pass.w * 0.62, brFrac, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            function stepAndDraw(dt, tSec) {
+                if (!ctx || !canvas || !g.w) return;
+                const dpr = lastDpr || 1;
+                const canvasW = lastW + 32;
+                const canvasH = 124;
+                const weather = activeWeather();
+                if (weather === 'off') return;
+                ctx.save();
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.clearRect(0, 0, canvasW, canvasH);
+                if (weather === 'snow') {
+                    drawRidgeAndPuffs(getSnowPalette(), canvasW, canvasH, dt, tSec);
+                } else {
+                    stepAndDrawFrostStorm(dt, tSec, getStormPalette(), reduced.matches);
+                }
                 ctx.restore();
             }
 
             let inTick = false;
             function tick(now) {
                 rafId = null;
-                if (inTick || !enabled || !overlay?.isConnected || document.hidden || !inView || reduced.matches) return;
+                if (inTick || !enabled || activeWeather() === 'off' || !overlay?.isConnected || document.hidden || !inView || reduced.matches) return;
                 const ts = typeof now === 'number' ? now : (window.performance?.now?.() ?? Date.now());
                 inTick = true;
                 try {
                     syncCanvasSize();
-                    if (puffs.length || !lastDraw || ts - lastDraw >= 33) {
+                    const activeBurst = puffs.length || splashes.length || shards.length || ripples.length || bolts.length;
+                    const minStep = activeBurst ? 16 : 33;
+                    if (activeBurst || !lastDraw || ts - lastDraw >= minStep) {
                         if (!startTime) startTime = ts;
                         const dt = lastTick ? Math.min(0.05, Math.max(0, (ts - lastTick) / 1000)) : 0.016;
                         lastTick = ts;
                         lastDraw = ts;
-                        stepAndDraw(dt, (ts - startTime) / 1000, getPalette());
+                        stepAndDraw(dt, (ts - startTime) / 1000);
                     }
                 } finally {
                     inTick = false;
@@ -492,14 +1096,15 @@ function createObsidianOptics(win, doc, configuration) {
             }
 
             function scheduleLoop() {
-                if (!enabled || !overlay?.isConnected || document.hidden || !inView) {
+                if (!enabled || activeWeather() === 'off' || !overlay?.isConnected || document.hidden || !inView) {
                     if (rafId !== null) { window.cancelAnimationFrame(rafId); rafId = null; }
                     return;
                 }
                 syncCanvasSize();
                 if (reduced.matches) {
                     if (rafId !== null) { window.cancelAnimationFrame(rafId); rafId = null; }
-                    stepAndDraw(0, 0, getPalette());
+                    bolts = [];
+                    stepAndDraw(0, 0);
                     return;
                 }
                 if (rafId === null) {
@@ -532,20 +1137,40 @@ function createObsidianOptics(win, doc, configuration) {
 
             function onEditorInput(textLen) {
                 if (textLen === prevTextLen) return;
-                const now = performance.now();
-                if (textLen > 0) {
-                    if (now - lastPuffAt >= 90) {
-                        lastPuffAt = now;
-                        puff(5, 0.74);
+                const weather = activeWeather();
+                const now = window.performance?.now?.() ?? Date.now();
+                if (weather === 'snow') {
+                    if (textLen > 0) {
+                        if (now - lastPuffAt >= 90) {
+                            lastPuffAt = now;
+                            puff(5, 0.74);
+                        }
+                    } else if (prevTextLen >= 2) {
+                        puff(22, 0.04);
                     }
-                } else if (prevTextLen >= 2) {
-                    puff(22, 0.04);
+                } else if (weather === 'frost-storm') {
+                    if (textLen > 0) {
+                        if (now - lastPuffAt >= 90) {
+                            lastPuffAt = now;
+                            burstShards(5, 0.78);
+                        }
+                    } else if (prevTextLen >= 2) {
+                        burstShards(18, 0.25);
+                        triggerBolt(false, true);
+                    }
                 }
                 prevTextLen = textLen;
             }
 
+            function onSend() {
+                if (activeWeather() !== 'frost-storm') return;
+                burstShards(14, 0.45);
+                triggerBolt(false, true);
+            }
+
             function sync(nextScope, nextCard) {
-                if (!enabled || !nextScope || !nextCard) {
+                const weather = activeWeather();
+                if (!enabled || weather === 'off' || !nextScope || !nextCard) {
                     unmount();
                     return;
                 }
@@ -561,6 +1186,7 @@ function createObsidianOptics(win, doc, configuration) {
                     overlay = document.createElement('div');
                     overlay.setAttribute('data-testid', 'holiday-snow-overlay');
                     overlay.setAttribute('data-ob-owned', '');
+                    overlay.setAttribute('data-ob-weather-mode', weather);
                     overlay.setAttribute('translate', 'no');
                     overlay.className = 'pointer-events-none absolute inset-0 z-[2]';
                     overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:2;contain:layout;overflow:visible;';
@@ -587,7 +1213,16 @@ function createObsidianOptics(win, doc, configuration) {
                     } else {
                         inView = true;
                     }
+                } else if (currentWeather !== weather) {
+                    puffs = [];
+                    splashes = [];
+                    shards = [];
+                    ripples = [];
+                    bolts = [];
+                    nextBoltIn = 6 + rng() * 8;
+                    overlay.setAttribute('data-ob-weather-mode', weather);
                 }
+                currentWeather = weather;
                 scheduleLoop();
             }
 
@@ -599,13 +1234,18 @@ function createObsidianOptics(win, doc, configuration) {
                 overlay?.remove();
                 overlay = canvas = ctx = hostScope = hostCard = null;
                 puffs = [];
+                splashes = [];
+                shards = [];
+                ripples = [];
+                bolts = [];
                 lastW = 0;
                 lastDpr = 0;
+                currentWeather = null;
             }
 
             document.addEventListener('visibilitychange', scheduleLoop);
             reduced.addEventListener?.('change', scheduleLoop);
-            return { sync, unmount, onEditorInput, refresh: scheduleLoop };
+            return { sync, unmount, onEditorInput, onSend, refresh: scheduleLoop };
         }
         const winterSnow = createHolidaySnowController();
 
@@ -974,6 +1614,11 @@ function createObsidianOptics(win, doc, configuration) {
             }
             if (!composer?.contains(event.target)) return;
             const node = event.target?.closest?.('button, [role="button"], [role="combobox"]');
+            if (node?.matches?.('[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"]') &&
+                !node.disabled && node.getAttribute?.('aria-disabled') !== 'true' &&
+                !node.classList?.contains?.('cursor-not-allowed')) {
+                winterSnow.onSend();
+            }
             if (node && node !== telemetry && (node !== trigger || performance.now() > expiry)) trackInteraction(node);
             else queue();
         }, true);
@@ -1030,6 +1675,7 @@ function createObsidianOptics(win, doc, configuration) {
         const DEFAULTS = {
             style: opts.defaultStyle || 'liquid-glass',
             motion: opts.defaultMotion || 'fluid',
+            composerWeather: COMPOSER_WEATHERS.some(w => w.id === opts.composerWeather) ? opts.composerWeather : 'frost-storm',
             material: 'auto',
             appearance: 'system',
             radiusScale: 1,
@@ -1049,6 +1695,7 @@ function createObsidianOptics(win, doc, configuration) {
                 return {
                     style: STYLES.some(s => s.id === parsed.style) ? parsed.style : DEFAULTS.style,
                     motion: MOTIONS.some(m => m.id === parsed.motion) ? parsed.motion : DEFAULTS.motion,
+                    composerWeather: COMPOSER_WEATHERS.some(w => w.id === parsed.composerWeather) ? parsed.composerWeather : DEFAULTS.composerWeather,
                     material: MATERIALS.some(m => m.id === parsed.material) ? parsed.material : DEFAULTS.material,
                     appearance: APPEARANCES.some(a => a.id === parsed.appearance) ? parsed.appearance : DEFAULTS.appearance,
                     radiusScale: typeof parsed.radiusScale === 'number' ? Math.min(1.4, Math.max(0.5, parsed.radiusScale)) : 1,
@@ -1348,6 +1995,467 @@ function createObsidianOptics(win, doc, configuration) {
             };
         }
         const projectRows = createProjectRowTracker();
+        const weatherLocale = WEATHER_I18N[opts.locale] ? opts.locale : 'zh-CN';
+
+        function createSidebarWeatherControl() {
+            const BTN_ID = 'ag-weather-sidebar-btn';
+            const POPOVER_HOST_ID = 'ag-weather-popover-host';
+            const HUB_BTN_ID = 'ag-hub-launcher-btn';
+            const SIDEBAR_NAV_SELECTOR = '[data-testid="sidebar-navigation-items"]';
+            const PLUGINS_RE = /^(?:插件|外掛|Plugins?)$/i;
+            const AUTOMATIONS_RE = /^(?:自动化|自動化|Automations?)$/i;
+            const NEW_CHAT_RE = /^(?:新建会话|新建对话|新對話|New Conversation|New Session|New Chat)$/i;
+            const loc = WEATHER_I18N[weatherLocale];
+
+            let button = null;
+            let popoverHost = null;
+            let popoverOpen = false;
+            let observedNav = null;
+            let resyncRaf = 0;
+
+            function weatherIconSvg(mode, size) {
+                const sz = size || 16;
+                const common = `width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
+                if (mode === 'frost-storm') {
+                    return `<svg ${common}><path d="M12 3v8M8.5 5l3.5 3 3.5-3M6 12h12M7.5 10l2.5 2-2.5 2M16.5 10L14 12l2.5 2"/><path d="M13 13l-2.5 4h3L11 21"/></svg>`;
+                }
+                if (mode === 'snow') {
+                    return `<svg ${common}><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/></svg>`;
+                }
+                return `<svg ${common}><path d="M4 15.5a4.5 4.5 0 0 1 1.7-8.7A6 6 0 0 1 16.5 6.3 4.2 4.2 0 0 1 19.5 14"/><path d="M3 3l18 18"/></svg>`;
+            }
+
+            function normText(str) {
+                return (str || '').replace(/\(&[a-z]\)|&/gi, '').replace(/\s+/g, ' ').trim();
+            }
+
+            function isVisibleBox(el) {
+                if (!el || el === button || (button && typeof button.contains === 'function' && button.contains(el))) return false;
+                if (typeof el.getBoundingClientRect !== 'function') return false;
+                const r = el.getBoundingClientRect();
+                return Boolean(r && r.width > 0 && r.height > 0);
+            }
+
+            function directChildContaining(container, descendant) {
+                let cur = descendant;
+                while (cur && cur.parentElement && cur.parentElement !== container) {
+                    cur = cur.parentElement;
+                }
+                return cur && cur.parentElement === container ? cur : null;
+            }
+
+            function findSidebarTarget() {
+                if (typeof document.querySelector !== 'function') return null;
+                let nav = document.querySelector(SIDEBAR_NAV_SELECTOR);
+                if (!nav || !isVisibleBox(nav)) {
+                    const sidebar = document.querySelector('.bg-sidebar');
+                    if (!sidebar || typeof sidebar.querySelectorAll !== 'function') return null;
+                    const candidates = Array.from(sidebar.querySelectorAll('button, [role="button"], a') || []);
+                    const anchorBtn = candidates.find(el => {
+                        if (!isVisibleBox(el)) return false;
+                        if (el.id === HUB_BTN_ID) return true;
+                        const tid = typeof el.getAttribute === 'function' ? (el.getAttribute('data-testid') || '') : '';
+                        if (tid === 'plugins-button' || tid === 'automations-button') return true;
+                        const txt = normText(el.textContent);
+                        return PLUGINS_RE.test(txt) || AUTOMATIONS_RE.test(txt);
+                    });
+                    if (!anchorBtn) return null;
+                    let container = anchorBtn.parentElement;
+                    if (container && container !== sidebar && typeof container.querySelectorAll === 'function') {
+                        const siblingBtns = Array.from(container.querySelectorAll('button, [role="button"], a') || [])
+                            .filter(el => el !== button && isVisibleBox(el));
+                        if (siblingBtns.length <= 1 && container.parentElement && container.parentElement !== sidebar) {
+                            container = container.parentElement;
+                        }
+                    }
+                    if (!container || container === document.body) return null;
+                    nav = container;
+                }
+                if (typeof nav.querySelectorAll !== 'function') return null;
+
+                const navBtns = Array.from(nav.querySelectorAll('button, [role="button"], a') || [])
+                    .filter(el => el !== button && isVisibleBox(el));
+                if (!navBtns.length) return null;
+
+                const matchBy = (re, tid) => navBtns.find(el => {
+                    const id = typeof el.getAttribute === 'function' ? (el.getAttribute('data-testid') || '') : '';
+                    return (tid && id === tid) || re.test(normText(el.textContent));
+                });
+
+                const hubBtn = navBtns.find(el => el.id === HUB_BTN_ID);
+                const pluginsBtn = matchBy(PLUGINS_RE, 'plugins-button');
+                const automationsBtn = matchBy(AUTOMATIONS_RE, 'automations-button');
+                const neutralBtn = navBtns.find(el => {
+                    const id = typeof el.getAttribute === 'function' ? (el.getAttribute('data-testid') || '') : '';
+                    return id !== 'new-conversation-button' && !NEW_CHAT_RE.test(normText(el.textContent));
+                });
+
+                const styleRef = pluginsBtn || automationsBtn || hubBtn || neutralBtn || navBtns[0];
+                const anchorForOrder = hubBtn || pluginsBtn || automationsBtn || navBtns[navBtns.length - 1];
+                const insertAfter = directChildContaining(nav, anchorForOrder);
+                if (!insertAfter) return null;
+                const stableAnchor = Boolean(hubBtn || pluginsBtn || automationsBtn);
+                return { nav, styleRef, insertAfter, stableAnchor };
+            }
+
+            function syncMetrics(btn, styleRef) {
+                if (!btn || !btn.style || !styleRef) return;
+                const rect = typeof styleRef.getBoundingClientRect === 'function' ? styleRef.getBoundingClientRect() : null;
+                if (rect && rect.height >= 24 && rect.height <= 44 && typeof btn.style.setProperty === 'function') {
+                    btn.style.setProperty('--ag-wx-height', Math.round(rect.height) + 'px');
+                }
+                const cs = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(styleRef) : null;
+                if (cs && typeof btn.style.setProperty === 'function') {
+                    if (cs.paddingLeft && cs.paddingLeft !== '0px') btn.style.setProperty('--ag-wx-px-l', cs.paddingLeft);
+                    if (cs.paddingRight && cs.paddingRight !== '0px') btn.style.setProperty('--ag-wx-px-r', cs.paddingRight);
+                    if (cs.columnGap && cs.columnGap !== 'normal') btn.style.setProperty('--ag-wx-gap', cs.columnGap);
+                    else if (cs.gap && cs.gap !== 'normal') btn.style.setProperty('--ag-wx-gap', cs.gap);
+                    if (cs.fontSize) btn.style.setProperty('--ag-wx-font-size', cs.fontSize);
+                    if (cs.fontWeight) btn.style.setProperty('--ag-wx-font-weight', cs.fontWeight);
+                    if (cs.borderRadius && cs.borderRadius !== '0px') btn.style.setProperty('--ag-wx-radius', cs.borderRadius);
+                    if (cs.color) btn.style.setProperty('--ag-wx-fg', cs.color);
+                }
+                const refIcon = typeof styleRef.querySelector === 'function' ? styleRef.querySelector('svg') : null;
+                const iconRect = refIcon && typeof refIcon.getBoundingClientRect === 'function' ? refIcon.getBoundingClientRect() : null;
+                if (iconRect && iconRect.width >= 12 && iconRect.width <= 20 && typeof btn.style.setProperty === 'function') {
+                    btn.style.setProperty('--ag-wx-icon-size', Math.round(iconRect.width) + 'px');
+                }
+            }
+
+            function updateButtonView() {
+                if (!button) return;
+                const mode = COMPOSER_WEATHERS.some(w => w.id === state.composerWeather) ? state.composerWeather : 'frost-storm';
+                const item = loc.items[mode] || loc.items['frost-storm'];
+                button.setAttribute('data-ag-weather-mode', mode);
+                button.setAttribute('aria-expanded', popoverOpen ? 'true' : 'false');
+                button.setAttribute('aria-label', `${loc.ariaOpen}: ${item.label}`);
+                button.title = `${loc.title} · ${item.label}`;
+                if (button.__agIcon) button.__agIcon.innerHTML = weatherIconSvg(mode, 16);
+                if (button.__agLabel) button.__agLabel.textContent = loc.rowLabel;
+                if (button.__agBadge) button.__agBadge.textContent = item.label;
+            }
+
+            function onOutsidePointerDown(ev) {
+                if (!popoverOpen) return;
+                const path = ev && typeof ev.composedPath === 'function' ? ev.composedPath() : (ev && ev.target ? [ev.target] : []);
+                if (button && path.includes(button)) return;
+                if (popoverHost && path.includes(popoverHost)) return;
+                closePopover(false);
+            }
+
+            function onGlobalKeyDown(ev) {
+                if (!popoverOpen || !ev) return;
+                if (ev.key === 'Escape') {
+                    if (typeof ev.preventDefault === 'function') ev.preventDefault();
+                    if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                    closePopover(true);
+                }
+            }
+
+            function onWindowDismiss() {
+                if (popoverOpen) closePopover(false);
+            }
+
+            function detachDismissListeners() {
+                if (typeof document.removeEventListener === 'function') {
+                    document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+                    document.removeEventListener('keydown', onGlobalKeyDown, true);
+                }
+                if (typeof window.removeEventListener === 'function') {
+                    window.removeEventListener('resize', onWindowDismiss);
+                    window.removeEventListener('blur', onWindowDismiss);
+                }
+            }
+
+            function closePopover(restoreFocus) {
+                const wasOpen = popoverOpen;
+                popoverOpen = false;
+                detachDismissListeners();
+                if (popoverHost) {
+                    if (typeof popoverHost.remove === 'function') popoverHost.remove();
+                    else if (popoverHost.parentElement && typeof popoverHost.parentElement.removeChild === 'function') {
+                        popoverHost.parentElement.removeChild(popoverHost);
+                    }
+                    popoverHost = null;
+                }
+                updateButtonView();
+                if (wasOpen && restoreFocus && button && button.isConnected && typeof button.focus === 'function') {
+                    button.focus();
+                }
+            }
+
+            function renderPopover() {
+                if (!popoverHost) return;
+                const shadow = popoverHost.shadowRoot || popoverHost.attachShadow({ mode: 'open' });
+                const isLight = detectAppearance() === 'light';
+                const rect = button && typeof button.getBoundingClientRect === 'function'
+                    ? button.getBoundingClientRect()
+                    : { left: 16, right: 220, top: 200, bottom: 232 };
+                const vw = window.innerWidth || 1280;
+                const vh = window.innerHeight || 720;
+                const popW = 248;
+                const popH = 188;
+                let left;
+                let top;
+                if (rect.right + popW + 14 <= vw) {
+                    left = Math.round(rect.right + 10);
+                    top = Math.min(Math.max(8, Math.round(rect.top - 6)), Math.max(8, vh - popH - 8));
+                } else {
+                    left = Math.min(Math.max(8, Math.round(rect.left)), Math.max(8, vw - popW - 8));
+                    top = Math.min(Math.round(rect.bottom + 6), Math.max(8, vh - popH - 8));
+                }
+
+                const bg = isLight ? 'rgba(248, 250, 253, 0.90)' : 'rgba(18, 22, 30, 0.90)';
+                const border = isLight ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.16)';
+                const fg = isLight ? '#181c24' : '#eef2f7';
+                const muted = isLight ? 'rgba(24, 28, 36, 0.62)' : 'rgba(226, 232, 240, 0.66)';
+                const hover = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.08)';
+                const activeBg = isLight ? 'rgba(37, 99, 235, 0.12)' : 'rgba(96, 165, 250, 0.18)';
+                const activeBorder = isLight ? 'rgba(37, 99, 235, 0.34)' : 'rgba(147, 197, 253, 0.42)';
+                const accent = isLight ? '#2563eb' : '#93c5fd';
+                const shadowCss = isLight
+                    ? '0 14px 36px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.72)'
+                    : '0 16px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.10)';
+
+                shadow.innerHTML = `
+<style>
+  :host { all: initial; position: fixed; inset: 0; z-index: 2147483001; pointer-events: none; font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  .menu {
+    pointer-events: auto;
+    position: fixed;
+    left: ${left}px;
+    top: ${top}px;
+    width: ${popW}px;
+    padding: 8px;
+    border-radius: 12px;
+    border: 1px solid ${border};
+    background: ${bg};
+    color: ${fg};
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    box-shadow: ${shadowCss};
+    -webkit-app-region: no-drag;
+  }
+  .hdr {
+    padding: 2px 8px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: ${muted};
+    border-bottom: 1px solid ${border};
+    margin-bottom: 5px;
+  }
+  .opt {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 7px 8px;
+    margin: 2px 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: ${fg};
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .opt:hover, .opt:focus-visible { background: ${hover}; outline: none; }
+  .opt:focus-visible { box-shadow: 0 0 0 2px ${accent}; }
+  .opt.active { background: ${activeBg}; border-color: ${activeBorder}; }
+  .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; display: inline-flex; color: ${fg}; opacity: .9; }
+  .opt.active .ic { color: ${accent}; opacity: 1; }
+  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .lbl { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+  .desc { font-size: 11px; line-height: 1.3; color: ${muted}; }
+  .chk { flex: none; width: 14px; text-align: center; font-size: 12px; font-weight: 700; color: ${accent}; margin-top: 2px; opacity: 0; }
+  .opt.active .chk { opacity: 1; }
+  @media (forced-colors: active) {
+    .menu { border-color: CanvasText; background: Canvas; color: CanvasText; }
+    .opt.active { border-color: Highlight; }
+  }
+</style>
+<div class="menu" id="ag-weather-popover" role="menu" aria-label="${loc.title}">
+  <div class="hdr">${loc.title}</div>
+  ${COMPOSER_WEATHERS.map(w => {
+      const item = loc.items[w.id] || { label: w.label, desc: '' };
+      const active = state.composerWeather === w.id;
+      return `<button type="button" class="opt ${active ? 'active' : ''}" role="menuitemradio" aria-checked="${active ? 'true' : 'false'}" data-weather-val="${w.id}"><span class="ic">${weatherIconSvg(w.id, 15)}</span><span class="meta"><span class="lbl">${item.label}</span><span class="desc">${item.desc}</span></span><span class="chk" aria-hidden="true">✓</span></button>`;
+  }).join('')}
+</div>`;
+
+                if (!shadow.__agWeatherBound && typeof shadow.addEventListener === 'function') {
+                    shadow.__agWeatherBound = true;
+                    shadow.addEventListener('click', (ev) => {
+                        if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                        const target = ev && ev.target && typeof ev.target.closest === 'function'
+                            ? ev.target.closest('[data-weather-val]')
+                            : null;
+                        if (!target) return;
+                        const val = target.getAttribute('data-weather-val');
+                        if (!val || !COMPOSER_WEATHERS.some(w => w.id === val)) return;
+                        state.composerWeather = val;
+                        saveState(state);
+                        playSfx('click');
+                        applyStateToDom();
+                        if (showSwitcher) {
+                            const host = document.getElementById(HOST_ID);
+                            if (host && host.shadowRoot) renderSwitcher(host.shadowRoot);
+                        }
+                        closePopover(true);
+                    });
+                    shadow.addEventListener('keydown', (ev) => {
+                        if (!ev) return;
+                        if (ev.key === 'Escape') {
+                            if (typeof ev.preventDefault === 'function') ev.preventDefault();
+                            if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                            closePopover(true);
+                            return;
+                        }
+                        if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+                        if (typeof shadow.querySelectorAll !== 'function') return;
+                        const items = Array.from(shadow.querySelectorAll('[role="menuitemradio"]') || []);
+                        if (!items.length) return;
+                        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+                        const activeEl = shadow.activeElement;
+                        const curIdx = items.indexOf(activeEl);
+                        const delta = ev.key === 'ArrowDown' ? 1 : -1;
+                        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
+                        if (typeof items[nextIdx].focus === 'function') items[nextIdx].focus();
+                    });
+                }
+            }
+
+            function openPopover() {
+                if (popoverOpen || !button || !button.isConnected) return;
+                const parent = document.body || document.documentElement;
+                if (!parent || typeof document.createElement !== 'function') return;
+                popoverOpen = true;
+                popoverHost = document.createElement('div');
+                popoverHost.id = POPOVER_HOST_ID;
+                popoverHost.className = 'notranslate';
+                popoverHost.setAttribute('translate', 'no');
+                popoverHost.setAttribute('data-ob-owned', '');
+                parent.appendChild(popoverHost);
+                renderPopover();
+                updateButtonView();
+                if (typeof document.addEventListener === 'function') {
+                    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+                    document.addEventListener('keydown', onGlobalKeyDown, true);
+                }
+                if (typeof window.addEventListener === 'function') {
+                    window.addEventListener('resize', onWindowDismiss);
+                    window.addEventListener('blur', onWindowDismiss);
+                }
+                if (popoverHost.shadowRoot && typeof popoverHost.shadowRoot.querySelector === 'function') {
+                    const activeOpt = popoverHost.shadowRoot.querySelector('.opt.active') || popoverHost.shadowRoot.querySelector('.opt');
+                    if (activeOpt && typeof activeOpt.focus === 'function') activeOpt.focus();
+                }
+            }
+
+            function createButton() {
+                const btn = document.createElement('button');
+                btn.id = BTN_ID;
+                btn.type = 'button';
+                btn.className = 'notranslate';
+                btn.setAttribute('translate', 'no');
+                btn.setAttribute('data-ob-owned', '');
+                btn.setAttribute('data-ag-weather-control', 'sidebar');
+                btn.setAttribute('aria-haspopup', 'menu');
+                btn.setAttribute('aria-expanded', 'false');
+                btn.setAttribute('aria-controls', 'ag-weather-popover');
+
+                const iconSpan = document.createElement('span');
+                iconSpan.className = 'ag-weather-icon';
+                const labelSpan = document.createElement('span');
+                labelSpan.className = 'ag-weather-label';
+                const badgeSpan = document.createElement('span');
+                badgeSpan.className = 'ag-weather-badge';
+                btn.appendChild(iconSpan);
+                btn.appendChild(labelSpan);
+                btn.appendChild(badgeSpan);
+                btn.__agIcon = iconSpan;
+                btn.__agLabel = labelSpan;
+                btn.__agBadge = badgeSpan;
+
+                if (typeof btn.addEventListener === 'function') {
+                    btn.addEventListener('click', (ev) => {
+                        if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                        if (popoverOpen) closePopover(true);
+                        else openPopover();
+                    });
+                }
+                return btn;
+            }
+
+            const navObserver = typeof MutationObserver === 'function'
+                ? new MutationObserver(() => {
+                    if (resyncRaf) return;
+                    const schedule = typeof window.requestAnimationFrame === 'function'
+                        ? window.requestAnimationFrame
+                        : (fn) => setTimeout(fn, 16);
+                    resyncRaf = schedule(() => {
+                        resyncRaf = 0;
+                        sync();
+                    });
+                })
+                : null;
+
+            function syncNavObserver(nav) {
+                if (!navObserver) return;
+                if (observedNav && !observedNav.isConnected) observedNav = null;
+                if (nav === observedNav) return;
+                navObserver.disconnect();
+                observedNav = nav || null;
+                if (observedNav) navObserver.observe(observedNav, { childList: true });
+            }
+
+            function removeButton() {
+                closePopover(false);
+                syncNavObserver(null);
+                if (button && button.isConnected) {
+                    if (typeof button.remove === 'function') button.remove();
+                    else if (button.parentElement && typeof button.parentElement.removeChild === 'function') {
+                        button.parentElement.removeChild(button);
+                    }
+                }
+            }
+
+            function sync() {
+                if (state.style === 'native-baseline') {
+                    removeButton();
+                    return;
+                }
+                const target = findSidebarTarget();
+                if (!target) {
+                    removeButton();
+                    return;
+                }
+                const { nav, styleRef, insertAfter, stableAnchor } = target;
+                if (!button) {
+                    button = (typeof document.getElementById === 'function' ? document.getElementById(BTN_ID) : null) || createButton();
+                    if (!button) return;
+                }
+                const needsInsert = button.parentElement !== nav
+                    || (stableAnchor && button.previousElementSibling !== insertAfter);
+                if (needsInsert) {
+                    if (typeof nav.insertBefore === 'function') {
+                        nav.insertBefore(button, insertAfter.nextSibling || null);
+                    } else if (typeof nav.appendChild === 'function') {
+                        nav.appendChild(button);
+                    }
+                }
+                syncMetrics(button, styleRef);
+                updateButtonView();
+                if (popoverOpen) renderPopover();
+                syncNavObserver(nav);
+            }
+
+            return { sync, close: () => closePopover(false) };
+        }
+        const sidebarWeather = createSidebarWeatherControl();
 
         function applyStateToDom() {
             const html = document.documentElement;
@@ -1360,6 +2468,7 @@ function createObsidianOptics(win, doc, configuration) {
 
             html.setAttribute('data-ag-style', state.style);
             html.setAttribute('data-ag-motion', state.motion);
+            html.setAttribute('data-ag-composer-weather', state.composerWeather);
             html.setAttribute('data-ag-material', resolvedMaterial);
             html.setAttribute('data-ag-appearance', resolvedAppearance);
             html.setAttribute('data-ag-aura', state.reactiveAura ? 'on' : 'off');
@@ -1368,6 +2477,7 @@ function createObsidianOptics(win, doc, configuration) {
             html.style.setProperty('--ag-radius-scale', String(state.radiusScale));
             html.style.setProperty('--ag-glass-intensity', String(state.glassIntensity));
             obsidian.refresh();
+            sidebarWeather.sync();
         }
 
         function renderSwitcher(shadow) {
@@ -1490,6 +2600,12 @@ function createObsidianOptics(win, doc, configuration) {
       </div>
     </div>
     <div>
+      <div class="sec-lbl">输入框微气候</div>
+      <div class="seg">
+        ${COMPOSER_WEATHERS.map(w => `<button class="seg-btn ${state.composerWeather === w.id ? 'active' : ''}" data-action="composerWeather" data-val="${w.id}">${w.label}</button>`).join('')}
+      </div>
+    </div>
+    <div>
       <div class="sec-lbl">交互音效</div>
       <div class="seg">
         ${SFX_THEMES.map(s => `<button class="seg-btn ${state.sfxTheme === s.id ? 'active' : ''}" data-action="sfxTheme" data-val="${s.id}">${s.label}</button>`).join('')}
@@ -1518,6 +2634,7 @@ function createObsidianOptics(win, doc, configuration) {
                 else if (action === 'motion' && val) state.motion = val;
                 else if (action === 'material' && val) { state.material = val; useVt = true; }
                 else if (action === 'appearance' && val) { state.appearance = val; useVt = true; }
+                else if (action === 'composerWeather' && val) state.composerWeather = val;
                 else if (action === 'sfxTheme' && val) state.sfxTheme = val;
                 else if (action === 'reset') { state = { ...DEFAULTS, panelOpen: true }; useVt = true; }
                 else return;
@@ -1668,6 +2785,7 @@ function createObsidianOptics(win, doc, configuration) {
             const t = e.target;
             if (!t || !t.closest) return;
             if (t.closest(`#${HOST_ID}`)) return;
+            if (t.closest('#ag-weather-popover-host, #ag-weather-sidebar-btn')) return;
             const sendBtn = t.closest('[data-testid="send-button"]');
             if (sendBtn && !sendBtn.classList.contains('cursor-not-allowed')) {
                 playSfx('send');
@@ -1735,6 +2853,7 @@ function createObsidianOptics(win, doc, configuration) {
 
         const healTimer = setInterval(() => {
             applyStateToDom();
+            sidebarWeather.sync();
             if (showSwitcher) {
                 const host = document.getElementById(HOST_ID);
                 if (!host || !host.isConnected) ensureSwitcherMounted();
