@@ -1,7 +1,7 @@
 # 首次应用壁纸
 
 1. 在 Windows 安装 Antigravity、Steam 和 Wallpaper Engine。在 Steam 创意工坊订阅一张视频或图片壁纸，等 Steam 下载完成。
-2. 下载[工具包 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.2.0) 的源码 ZIP 并解压。打开解压目录，使用 Node.js 22.12.0 或更新版本执行 `npm ci --omit=dev`。
+2. 下载[工具包 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) 的源码 ZIP 并解压。打开解压目录，使用 Node.js 22.12.0 或更新版本执行 `npm ci --omit=dev`。
 3. 完全退出 Antigravity，确认当前客户端归档的来源，然后运行下面的命令。这个步骤会保存当前版本的基线并安装换肤组件。命令中的确认选项代表你确认来源，工具没有验证官方签名。
 
    ```powershell

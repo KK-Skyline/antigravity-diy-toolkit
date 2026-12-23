@@ -14,7 +14,7 @@
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · 部分核验`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
-[下载 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · 动态壁纸缩放与恢复、分区自适应亚克力
+[下载 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · 冰花雷雨微气候、无缝居中黑幕、左栏对比度防闪与 Antigravity 2.43.0 兼容
 
 ## 这是什么
 

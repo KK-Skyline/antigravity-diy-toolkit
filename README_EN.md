@@ -14,7 +14,7 @@ Chinese localization, live wallpapers and readability controls for Antigravity. 
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · partial checks`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
-[Download v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · Smoother wallpaper resizing and resume, plus adaptive acrylic by region
+[Download v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · Frost-storm composer weather, seamless reading curtain, stable sidebar ink & Antigravity 2.43.0 compatibility
 
 ## What this is
 

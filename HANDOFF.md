@@ -1,10 +1,10 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> **v2.2.0 发布基线（2026-12-22）** 为 `496ed2a`。最近一次兼容验证是 **Antigravity 2.43.0**（[docs/VERIFY-2.43.0.md](docs/VERIFY-2.43.0.md)；上一版基线见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)）。`9e3ccab` 已合入第七版原生预览模块（DWM 隐去固定宿主、缩放复用预览、隐藏时暂停、返回后恢复、迟到故障有界重开）；`496ed2a` 已合入分区自适应透明亚克力左栏/输入舱（含进对话后的底部渐隐留空与采样器异常隔离）。视觉观感仍以实际打开对话与缩放窗口复核为准。面向用户的安装、恢复与排障见 [README.md](README.md)，升级诊断见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
+> **v2.3.0 发布目标（2026-12-22）** 为当前 `main`（含 `frost-storm` 微气候、无缝居中 `::before` 阅读黑幕、左栏自适应对比度防闪与 `2.43.0` 验证记录；上一版 `v2.2.0` 发布基线为 `496ed2a`）。最近一次兼容验证是 **Antigravity 2.43.0**（[docs/VERIFY-2.43.0.md](docs/VERIFY-2.43.0.md)；上一版基线见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)）。`9e3ccab` 已合入第七版原生预览模块（DWM 隐去固定宿主、缩放复用预览、隐藏时暂停、返回后恢复、迟到故障有界重开）；`496ed2a` 已合入分区自适应透明亚克力左栏/输入舱（含进对话后的底部渐隐留空与采样器异常隔离）。视觉观感仍以实际打开对话与缩放窗口复核为准。面向用户的安装、恢复与排障见 [README.md](README.md)，升级诊断见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
 
-## [工具包 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.2.0)
+## [工具包 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.3.0)
 
-发布提交 `496ed2a` 已通过 [Windows 和 Ubuntu CI](https://github.com/KK-Skyline/antigravity-diy-toolkit/actions/runs/51108740134)。Antigravity 2.43.0 是客户端兼容性记录，工具包与客户端独立编号。
+上一版 `v2.2.0`（`496ed2a`）已通过 [Windows 和 Ubuntu CI](https://github.com/KK-Skyline/antigravity-diy-toolkit/actions/runs/51108740134)。Antigravity 2.43.0 是客户端兼容性记录，工具包与客户端独立编号。
 
 原版预览仅在 DWM 隐去宿主成功时保持固定尺寸。回退路径仍可能重建，固定尺寸也可能裁边。最小化或隐藏时检查暂停与恢复，单纯失焦仍可播放。可恢复的暂停或设备失效在窗口返回后才上报时，检查 `scheduleReopen` 与 `settleEffective`。可呈现时约 2.05 秒后补发刷新，连续自动重开上限为两次。打开满五分钟后再次故障才重置计数，计时包含隐藏时间。刷新、首帧和持续运动应分别验证。
 
