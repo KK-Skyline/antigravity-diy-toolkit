@@ -1609,7 +1609,8 @@ function createObsidianOptics(win, doc, configuration) {
             if (!enabled) return;
             if (!composer?.isConnected) {
                 queue();
-            } else if (event.target?.closest?.('[data-testid="conversation-row-sidebar"], .agy-sidebar-row, [data-testid="new-conversation-button"], [data-testid="sidebar-navigation-items"]')) {
+            } else if (!event.target?.closest?.('#ag-weather-sidebar-btn, #ag-weather-popover-host') &&
+                event.target?.closest?.('[data-testid="conversation-row-sidebar"], .agy-sidebar-row, [data-testid="new-conversation-button"], [data-testid="sidebar-navigation-items"]')) {
                 setTimeout(queue, 80);
             }
             if (!composer?.contains(event.target)) return;
@@ -1663,7 +1664,14 @@ function createObsidianOptics(win, doc, configuration) {
             if (/(?:^|\s)[/@][^\s/@]*$/.test(text)) trackInteraction(editor, true);
             else queue();
         }, true);
-        return { refresh };
+        function refreshWeather() {
+            if (enabled && scope && composer) {
+                winterSnow.sync(scope, composer);
+                return;
+            }
+            refresh();
+        }
+        return { refresh, refreshWeather };
     }
 
     function initModernUiStudio(options) {
@@ -2011,6 +2019,8 @@ function createObsidianOptics(win, doc, configuration) {
             let popoverHost = null;
             let popoverOpen = false;
             let observedNav = null;
+            let lastStyleRef = null;
+            let lastPopoverKey = '';
             let resyncRaf = 0;
 
             function weatherIconSvg(mode, size) {
@@ -2170,6 +2180,7 @@ function createObsidianOptics(win, doc, configuration) {
             function closePopover(restoreFocus) {
                 const wasOpen = popoverOpen;
                 popoverOpen = false;
+                lastPopoverKey = '';
                 detachDismissListeners();
                 if (popoverHost) {
                     if (typeof popoverHost.remove === 'function') popoverHost.remove();
@@ -2188,6 +2199,9 @@ function createObsidianOptics(win, doc, configuration) {
                 if (!popoverHost) return;
                 const shadow = popoverHost.shadowRoot || popoverHost.attachShadow({ mode: 'open' });
                 const isLight = detectAppearance() === 'light';
+                const popKey = `${isLight ? 'l' : 'd'}:${state.composerWeather}`;
+                if (shadow.__agWeatherBound && lastPopoverKey === popKey) return;
+                lastPopoverKey = popKey;
                 const rect = button && typeof button.getBoundingClientRect === 'function'
                     ? button.getBoundingClientRect()
                     : { left: 16, right: 220, top: 200, bottom: 232 };
@@ -2205,7 +2219,9 @@ function createObsidianOptics(win, doc, configuration) {
                     top = Math.min(Math.round(rect.bottom + 6), Math.max(8, vh - popH - 8));
                 }
 
-                const bg = isLight ? 'rgba(248, 250, 253, 0.90)' : 'rgba(18, 22, 30, 0.90)';
+                // Opaque-leaning surface avoids stacking an extra GPU backdrop-filter pass over animated wallpapers.
+                // 采用近实色高对比面板，避免在动态壁纸上叠加额外的 GPU 模糊采样导致开合卡顿。
+                const bg = isLight ? 'rgba(248, 250, 253, 0.97)' : 'rgba(20, 25, 34, 0.96)';
                 const border = isLight ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.16)';
                 const fg = isLight ? '#181c24' : '#eef2f7';
                 const muted = isLight ? 'rgba(24, 28, 36, 0.62)' : 'rgba(226, 232, 240, 0.66)';
@@ -2232,8 +2248,6 @@ function createObsidianOptics(win, doc, configuration) {
     border: 1px solid ${border};
     background: ${bg};
     color: ${fg};
-    backdrop-filter: blur(20px) saturate(165%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
     box-shadow: ${shadowCss};
     -webkit-app-region: no-drag;
   }
@@ -2296,15 +2310,13 @@ function createObsidianOptics(win, doc, configuration) {
                         if (!target) return;
                         const val = target.getAttribute('data-weather-val');
                         if (!val || !COMPOSER_WEATHERS.some(w => w.id === val)) return;
-                        state.composerWeather = val;
-                        saveState(state);
-                        playSfx('click');
-                        applyStateToDom();
-                        if (showSwitcher) {
-                            const host = document.getElementById(HOST_ID);
-                            if (host && host.shadowRoot) renderSwitcher(host.shadowRoot);
+                        if (val === state.composerWeather) {
+                            closePopover(true);
+                            return;
                         }
                         closePopover(true);
+                        playSfx('click');
+                        applyComposerWeather(val);
                     });
                     shadow.addEventListener('keydown', (ev) => {
                         if (!ev) return;
@@ -2415,12 +2427,17 @@ function createObsidianOptics(win, doc, configuration) {
             function removeButton() {
                 closePopover(false);
                 syncNavObserver(null);
+                lastStyleRef = null;
                 if (button && button.isConnected) {
                     if (typeof button.remove === 'function') button.remove();
                     else if (button.parentElement && typeof button.parentElement.removeChild === 'function') {
                         button.parentElement.removeChild(button);
                     }
                 }
+            }
+
+            if (typeof window.addEventListener === 'function') {
+                window.addEventListener('resize', () => { lastStyleRef = null; });
             }
 
             function sync() {
@@ -2434,9 +2451,11 @@ function createObsidianOptics(win, doc, configuration) {
                     return;
                 }
                 const { nav, styleRef, insertAfter, stableAnchor } = target;
+                let freshBtn = false;
                 if (!button) {
                     button = (typeof document.getElementById === 'function' ? document.getElementById(BTN_ID) : null) || createButton();
                     if (!button) return;
+                    freshBtn = true;
                 }
                 const needsInsert = button.parentElement !== nav
                     || (stableAnchor && button.previousElementSibling !== insertAfter);
@@ -2447,15 +2466,40 @@ function createObsidianOptics(win, doc, configuration) {
                         nav.appendChild(button);
                     }
                 }
-                syncMetrics(button, styleRef);
+                if (freshBtn || styleRef !== lastStyleRef) {
+                    syncMetrics(button, styleRef);
+                    lastStyleRef = styleRef;
+                }
                 updateButtonView();
                 if (popoverOpen) renderPopover();
                 syncNavObserver(nav);
             }
 
-            return { sync, close: () => closePopover(false) };
+            return { sync, updateView: updateButtonView, close: () => closePopover(false) };
         }
         const sidebarWeather = createSidebarWeatherControl();
+
+        function setAttrIfChanged(el, name, value) {
+            if (el.getAttribute?.(name) !== value) el.setAttribute(name, value);
+        }
+
+        function setPropIfChanged(el, name, value) {
+            if (el.style.getPropertyValue?.(name) !== value) el.style.setProperty(name, value);
+        }
+
+        function applyComposerWeather(val) {
+            if (!COMPOSER_WEATHERS.some(w => w.id === val)) return;
+            state.composerWeather = val;
+            saveState(state);
+            const html = document.documentElement;
+            if (html) setAttrIfChanged(html, 'data-ag-composer-weather', state.composerWeather);
+            obsidian.refreshWeather();
+            sidebarWeather.updateView();
+            if (showSwitcher) {
+                const host = document.getElementById(HOST_ID);
+                if (host && host.shadowRoot) renderSwitcher(host.shadowRoot);
+            }
+        }
 
         function applyStateToDom() {
             const html = document.documentElement;
@@ -2466,16 +2510,16 @@ function createObsidianOptics(win, doc, configuration) {
                 ? (detectWallpaperActive() ? 'glass' : 'solid')
                 : state.material;
 
-            html.setAttribute('data-ag-style', state.style);
-            html.setAttribute('data-ag-motion', state.motion);
-            html.setAttribute('data-ag-composer-weather', state.composerWeather);
-            html.setAttribute('data-ag-material', resolvedMaterial);
-            html.setAttribute('data-ag-appearance', resolvedAppearance);
-            html.setAttribute('data-ag-aura', state.reactiveAura ? 'on' : 'off');
-            html.setAttribute('data-ag-cursor-glow', state.cursorGlow ? 'on' : 'off');
-            html.setAttribute('data-ag-agent-state', state.reactiveAura ? agentState : 'idle');
-            html.style.setProperty('--ag-radius-scale', String(state.radiusScale));
-            html.style.setProperty('--ag-glass-intensity', String(state.glassIntensity));
+            setAttrIfChanged(html, 'data-ag-style', state.style);
+            setAttrIfChanged(html, 'data-ag-motion', state.motion);
+            setAttrIfChanged(html, 'data-ag-composer-weather', state.composerWeather);
+            setAttrIfChanged(html, 'data-ag-material', resolvedMaterial);
+            setAttrIfChanged(html, 'data-ag-appearance', resolvedAppearance);
+            setAttrIfChanged(html, 'data-ag-aura', state.reactiveAura ? 'on' : 'off');
+            setAttrIfChanged(html, 'data-ag-cursor-glow', state.cursorGlow ? 'on' : 'off');
+            setAttrIfChanged(html, 'data-ag-agent-state', state.reactiveAura ? agentState : 'idle');
+            setPropIfChanged(html, '--ag-radius-scale', String(state.radiusScale));
+            setPropIfChanged(html, '--ag-glass-intensity', String(state.glassIntensity));
             obsidian.refresh();
             sidebarWeather.sync();
         }
@@ -2844,16 +2888,18 @@ function createObsidianOptics(win, doc, configuration) {
 
         if (opts.bus && typeof opts.bus.on === 'function') {
             opts.bus.on('wallpaper:frame', (frame) => {
-                if (frame?.reset) wallpaperDetected = false;
-                else if (Array.isArray(frame?.bins)) wallpaperDetected = true;
+                let nextDetected = wallpaperDetected;
+                if (frame?.reset) nextDetected = false;
+                else if (Array.isArray(frame?.bins)) nextDetected = true;
                 else return;
+                if (nextDetected === wallpaperDetected) return;
+                wallpaperDetected = nextDetected;
                 if (state.material === 'auto') applyStateToDom();
             });
         }
 
         const healTimer = setInterval(() => {
             applyStateToDom();
-            sidebarWeather.sync();
             if (showSwitcher) {
                 const host = document.getElementById(HOST_ID);
                 if (!host || !host.isConnected) ensureSwitcherMounted();
@@ -2867,7 +2913,13 @@ function createObsidianOptics(win, doc, configuration) {
         return {
             getState: () => ({ ...state }),
             setState: (patch) => {
-                state = { ...state, ...(patch || {}) };
+                const nextPatch = patch || {};
+                const keys = Object.keys(nextPatch);
+                if (keys.length === 1 && keys[0] === 'composerWeather' && COMPOSER_WEATHERS.some(w => w.id === nextPatch.composerWeather)) {
+                    applyComposerWeather(nextPatch.composerWeather);
+                    return;
+                }
+                state = { ...state, ...nextPatch };
                 saveState(state);
                 applyStateToDom();
                 if (showSwitcher) {

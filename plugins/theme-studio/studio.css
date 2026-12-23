@@ -666,25 +666,29 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) .ag-live-dot {
 }
 
 /* Reading Line-Height & Editorial Polish (Never touch code/editor/terminal) */
-/* Feather reading veil out above bottom 156px composer dock without backdrop-root masks. */
-/* 在底部 156px 输入舱区域前渐隐阅读遮罩，不用 mask 避免破坏亚克力采样链。 */
+/* Single continuous vertical reading veil fading out above bottom 148px composer dock (no stepped strips, no backdrop-root mask). */
+/* 单层连续纵向渐隐阅读遮罩，在底部 148px 输入舱区域留空（无分段栅格条纹，不用 mask 避免破坏亚克力采样链）。 */
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-testid="conversation-view"] {
-  background:
-    linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 16%, rgb(2 6 8 / var(--ag-scrim)) 84%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 84%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 84%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 84%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 84%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 16%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 84%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
+  background: linear-gradient(
+    180deg,
+    rgb(2 6 8 / var(--ag-scrim)) 0%,
+    rgb(2 6 8 / var(--ag-scrim)) calc(100% - 236px),
+    rgb(2 6 8 / calc(var(--ag-scrim) * 0.56)) calc(100% - 196px),
+    rgb(2 6 8 / calc(var(--ag-scrim) * 0.18)) calc(100% - 166px),
+    transparent calc(100% - 148px),
+    transparent 100%
+  ) !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"] {
-  background:
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .52) 16%, rgb(245 247 250 / .52) 84%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .43) 16%, rgb(245 247 250 / .43) 84%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .33) 16%, rgb(245 247 250 / .33) 84%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .24) 16%, rgb(245 247 250 / .24) 84%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .15) 16%, rgb(245 247 250 / .15) 84%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(245 247 250 / .06) 16%, rgb(245 247 250 / .06) 84%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
+  background: linear-gradient(
+    180deg,
+    rgb(245 247 250 / .52) 0%,
+    rgb(245 247 250 / .52) calc(100% - 236px),
+    rgb(245 247 250 / .29) calc(100% - 196px),
+    rgb(245 247 250 / .09) calc(100% - 166px),
+    transparent calc(100% - 148px),
+    transparent 100%
+  ) !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) .leading-relaxed.select-text {
   line-height: var(--ag-body-lh);

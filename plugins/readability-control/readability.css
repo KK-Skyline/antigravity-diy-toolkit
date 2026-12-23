@@ -34,14 +34,16 @@ html[data-ag-readability="on"] :is(.monaco-editor, .cm-editor, .xterm) {
 }
 
 /* theme-studio hard-codes the light reading veil; route it through the same control. */
-/* Feather the light veil out above the bottom 156px composer dock without backdrop-root masks. */
-/* 在底部 156px 输入舱区域前渐隐浅色遮罩，避免 mask 阻断亚克力背景模糊。 */
+/* Single continuous vertical light reading veil fading out above bottom 148px composer dock (no stepped strips, no backdrop-root mask). */
+/* 单层连续纵向渐隐浅色遮罩，在底部 148px 输入舱区域留空（无分段栅格条纹，避免 mask 阻断亚克力背景模糊）。 */
 html[data-ag-readability="on"][data-ag-style][data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"] {
-  background:
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) 84%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.82), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.82), transparent) 84%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.64), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.64), transparent) 84%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.46), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.46), transparent) 84%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.28), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.28), transparent) 84%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.12), transparent) 16%, color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.12), transparent) 84%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) 0%,
+    color-mix(in srgb, var(--ag-ground, #f5f7fa) var(--ag-read-scrim-pct), transparent) calc(100% - 236px),
+    color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.56), transparent) calc(100% - 196px),
+    color-mix(in srgb, var(--ag-ground, #f5f7fa) calc(var(--ag-read-scrim-pct) * 0.18), transparent) calc(100% - 166px),
+    transparent calc(100% - 148px),
+    transparent 100%
+  ) !important;
 }

@@ -1426,6 +1426,16 @@ for (const stop of [
     assert.ok(wxBtn.textContent.includes('微气候') && wxBtn.textContent.includes('冰花雷雨'), `Expected zh-CN label & badge, got: ${wxBtn.textContent}`);
 
     // Clicking button opens Shadow-DOM popover with 3 menuitemradio options
+    let computedStyleCalls = 0;
+    let rootPropWrites = 0;
+    const origGetCS = wxDom.sandbox.window.getComputedStyle;
+    wxDom.sandbox.window.getComputedStyle = (...args) => { computedStyleCalls++; return origGetCS(...args); };
+    const origSetProp = wxDom.sandbox.document.documentElement.style.setProperty;
+    wxDom.sandbox.document.documentElement.style.setProperty = (k, v) => {
+        if (k === '--ag-radius-scale' || k === '--ag-glass-intensity') rootPropWrites++;
+        return origSetProp(k, v);
+    };
+
     wxBtn.dispatch('click', { stopPropagation() {} });
     const popHost = wxBody.children.find(c => c.id === 'ag-weather-popover-host');
     assert.ok(popHost && popHost.shadowRoot, 'Clicking weather row must mount #ag-weather-popover-host with shadowRoot');
@@ -1433,13 +1443,28 @@ for (const stop of [
     const popHtml = popHost.shadowRoot.innerHTML;
     assert.equal((popHtml.match(/role="menuitemradio"/g) || []).length, 3, 'Popover must expose 3 menuitemradio options');
     assert.match(popHtml, /aria-checked="true"[^>]*data-weather-val="frost-storm"/, 'frost-storm must be checked initially');
+    assert.doesNotMatch(popHtml, /backdrop-filter:\s*blur/, 'Weather popover must avoid stacking an extra GPU backdrop-filter blur pass');
 
-    // Selecting snow switches composer overlay, updates sidebar badge, persists localStorage, and unmounts popover
+    // Instrument innerHTML writes on open popover to verify option click closes without rebuilding popover DOM
+    let popInnerWrites = 0;
+    const popShadowDesc = Object.getOwnPropertyDescriptor(popHost.shadowRoot, 'innerHTML');
+    Object.defineProperty(popHost.shadowRoot, 'innerHTML', {
+        configurable: true,
+        get: () => popShadowDesc.get.call(popHost.shadowRoot),
+        set: (v) => { popInnerWrites++; popShadowDesc.set.call(popHost.shadowRoot, v); }
+    });
+    computedStyleCalls = 0;
+    rootPropWrites = 0;
+
+    // Selecting snow switches composer overlay, updates sidebar badge, persists localStorage, and unmounts popover with zero thrash
     popHost.shadowRoot.dispatch('click', {
         stopPropagation() {},
         target: { closest: (sel) => sel === '[data-weather-val]' ? { getAttribute: () => 'snow' } : null }
     });
     flushWx(32);
+    assert.equal(popInnerWrites, 0, 'Clicking a weather option must close popover without rewriting popover shadow innerHTML');
+    assert.equal(computedStyleCalls, 0, 'Weather switch fast path must not call getComputedStyle');
+    assert.equal(rootPropWrites, 0, 'Weather switch fast path must not rewrite root --ag-radius-scale/--ag-glass-intensity');
     assert.equal(wxBody.children.some(c => c.id === 'ag-weather-popover-host'), false, 'Selecting an option must unmount popover host');
     assert.equal(wxDom.attrs.get('data-ag-composer-weather'), 'snow');
     const wxOverlay = wxScope.children.find(c => c.getAttribute('data-testid') === 'holiday-snow-overlay');
@@ -1447,16 +1472,47 @@ for (const stop of [
     assert.ok(wxBtn.textContent.includes('冬雪'), `Expected badge 冬雪, got: ${wxBtn.textContent}`);
     assert.equal(JSON.parse(wxDom.store.get('ag.modernUiStudio.v1')).composerWeather, 'snow', 'Selection must persist in localStorage');
 
-    // Selecting off unmounts overlay and updates badge
+    // Selecting off unmounts overlay and updates badge with zero root thrash
     wxBtn.dispatch('click', { stopPropagation() {} });
     const popHost2 = wxBody.children.find(c => c.id === 'ag-weather-popover-host');
+    computedStyleCalls = 0;
+    rootPropWrites = 0;
     popHost2.shadowRoot.dispatch('click', {
         stopPropagation() {},
         target: { closest: (sel) => sel === '[data-weather-val]' ? { getAttribute: () => 'off' } : null }
     });
     flushWx(48);
+    assert.equal(computedStyleCalls, 0, 'Switching to off must not call getComputedStyle');
+    assert.equal(rootPropWrites, 0, 'Switching to off must not rewrite root style properties');
     assert.equal(wxScope.children.some(c => c.getAttribute('data-testid') === 'holiday-snow-overlay'), false, 'Selecting off must unmount composer weather overlay');
     assert.ok(wxBtn.textContent.includes('关闭'), `Expected badge 关闭, got: ${wxBtn.textContent}`);
+
+    // Re-verify wallpaper:frame ignores unchanged active state (no repeated root thrash every 2.5s)
+    {
+        const listeners = {};
+        let frameCsCalls = 0;
+        let framePropWrites = 0;
+        const busDom = createDomStub();
+        busDom.sandbox.window.getComputedStyle = () => { frameCsCalls++; return {}; };
+        const origBusSetProp = busDom.sandbox.document.documentElement.style.setProperty;
+        busDom.sandbox.document.documentElement.style.setProperty = (k, v) => {
+            if (k === '--ag-radius-scale' || k === '--ag-glass-intensity') framePropWrites++;
+            return origBusSetProp(k, v);
+        };
+        const fakeBus = {
+            on(evt, fn) { (listeners[evt] ||= []).push(fn); },
+            emit(evt, data) { for (const fn of (listeners[evt] || [])) fn(data); }
+        };
+        vm.runInNewContext(runtimeSrc, busDom.sandbox);
+        busDom.sandbox.module.exports({ bus: fakeBus });
+        fakeBus.emit('wallpaper:frame', { bins: [1, 2, 3] });
+        frameCsCalls = 0;
+        framePropWrites = 0;
+        fakeBus.emit('wallpaper:frame', { bins: [4, 5, 6] });
+        fakeBus.emit('wallpaper:frame', { bins: [7, 8, 9] });
+        assert.equal(frameCsCalls, 0, 'Unchanged wallpaper:frame emissions must not re-run getComputedStyle');
+        assert.equal(framePropWrites, 0, 'Unchanged wallpaper:frame emissions must not rewrite root CSS vars');
+    }
 
     // Re-open and dismiss with Escape
     wxBtn.dispatch('click', { stopPropagation() {} });

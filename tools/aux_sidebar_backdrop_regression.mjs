@@ -139,6 +139,15 @@ for (const tok of ['--ag-sb-text', '--ag-sb-icon', '--ag-sb-pill-bg', '--ag-sb-f
   assert.ok(adaptiveBlock.includes(tok), `Section 11 must consume ${tok}`);
 }
 assert.match(cleanCss, /\[data-ag-material="glass"\][^\{]*\[data-ob-primary\][\s\S]*?--ag-comp-bg[\s\S]*?backdrop-filter:\s*blur\(var\(--ag-comp-blur,\s*16px\)\)/);
-assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?calc\(100%\s*-\s*236px\)/, 'conversation-view glass scrim must feather out above the bottom composer dock');
+assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?calc\(100%\s*-\s*236px\)/, 'conversation-view glass scrim must use a smooth vertical gradient feathering out above the bottom composer dock');
+for (const [label, sheetPath] of [
+  ['studio.css', path.join(ROOT, 'plugins', 'theme-studio', 'studio.css')],
+  ['theme-acrylic.css', path.join(ROOT, 'theme-acrylic.css')],
+  ['readability.css', path.join(ROOT, 'plugins', 'readability-control', 'readability.css')]
+]) {
+  const sheet = fs.readFileSync(sheetPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(sheet, /\[data-testid="conversation-view"\]\s*\{[\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?transparent\s+calc\(100%\s*-\s*148px\)/, `${label} conversation-view scrim must use a single continuous vertical gradient fading to transparent at bottom 148px`);
+  assert.doesNotMatch(sheet, /center bottom 220px|center bottom 204px|16px no-repeat/, `${label} must not use stepped 16px horizontal louver bands`);
+}
 assert.match(cleanCss, /\[data-ag-material="glass"\]\s+body\s+\.surface-composer:not\(\.agy-floating-composer-pill\):not\(\[data-mode="collapsed"\]\)\s+\.surface-composer-card[\s\S]*?--card:\s*transparent\s*!important;[\s\S]*?--editor:\s*transparent\s*!important;/, 'glass-mode composer rules must cover untracked .surface-composer .surface-composer-card and rebind --card/--editor transparent');
-console.log('adaptive-acrylic-glass: OK (sidebar & composer true acrylic tokens verified)');
+console.log('adaptive-acrylic-glass: OK (sidebar & composer true acrylic tokens + smooth vertical reading veil verified)');

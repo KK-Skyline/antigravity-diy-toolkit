@@ -277,15 +277,17 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
 /* ==================================================================
    主区
    ================================================================== */
-/* 阅读列遮罩：柔和、无边界；底部 156px 留空给输入舱，避免遮罩压暗透明亚克力 */
+/* 阅读列遮罩：单层连续纵向渐隐，无分段栅格条纹；底部 148px 留空给输入舱，避免遮罩压暗透明亚克力 */
 [data-testid="conversation-view"] {
-  background:
-    linear-gradient(90deg, transparent, rgb(2 6 8 / var(--ag-scrim)) 18%, rgb(2 6 8 / var(--ag-scrim)) 82%, transparent) top center / min(1040px, 100%) calc(100% - 236px) no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.82)) 82%, transparent) center bottom 220px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.64)) 82%, transparent) center bottom 204px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.46)) 82%, transparent) center bottom 188px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.28)) 82%, transparent) center bottom 172px / min(1040px, 100%) 16px no-repeat,
-    linear-gradient(90deg, transparent, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 18%, rgb(2 6 8 / calc(var(--ag-scrim) * 0.12)) 82%, transparent) center bottom 156px / min(1040px, 100%) 16px no-repeat !important;
+  background: linear-gradient(
+    180deg,
+    rgb(2 6 8 / var(--ag-scrim)) 0%,
+    rgb(2 6 8 / var(--ag-scrim)) calc(100% - 236px),
+    rgb(2 6 8 / calc(var(--ag-scrim) * 0.56)) calc(100% - 196px),
+    rgb(2 6 8 / calc(var(--ag-scrim) * 0.18)) calc(100% - 166px),
+    transparent calc(100% - 148px),
+    transparent 100%
+  ) !important;
 }
 [data-testid="install-editor"],
 [data-testid="open-editor-single"],
