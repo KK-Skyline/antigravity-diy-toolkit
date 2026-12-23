@@ -139,16 +139,23 @@ for (const tok of ['--ag-sb-text', '--ag-sb-icon', '--ag-sb-pill-bg', '--ag-sb-f
   assert.ok(adaptiveBlock.includes(tok), `Section 11 must consume ${tok}`);
 }
 assert.match(cleanCss, /\[data-ag-material="glass"\][^\{]*\[data-ob-primary\][\s\S]*?--ag-comp-bg[\s\S]*?backdrop-filter:\s*blur\(var\(--ag-comp-blur,\s*16px\)\)/);
-assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?calc\(100%\s*-\s*236px\)/, 'conversation-view glass scrim must use a smooth vertical gradient feathering out above the bottom composer dock');
-assert.match(cleanCss, /\[data-ag-appearance="light"\]\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?transparent\s+calc\(100%\s*-\s*148px\)/, 'studio.css light conversation-view scrim must also use a single continuous vertical gradient fading at bottom 148px');
+assert.match(cleanCss, /--color-foreground:\s*var\(--ag-sb-text,/, 'Section 11 must rebind --color-foreground to --ag-sb-text');
+assert.match(cleanCss, /body\[data-has-browser-hole="true"\][\s\S]*?--ag-sb-text:\s*rgb\(var\(--ag-fg\)\)[\s\S]*?--ag-sb-pill-text:\s*rgb\(var\(--ag-fg\)\)[\s\S]*?--ag-sb-text-shadow:\s*none;/, 'Section 11 must restore safe theme ink and clear text-shadow when browser hole hides wallpaper');
+assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-peek-surface="open"\][\s\S]*?background:\s*var\(--ag-popover-bg,\s*var\(--ag-popover\)\)[\s\S]*?--ag-sb-text:\s*rgb\(var\(--ag-fg\)\)/, 'Section 11 must match peek drawer fill to appearance-aware --ag-popover-bg when resetting ink in glass mode');
+assert.match(cleanCss, /\[data-ag-style="native-baseline"\]\s+\[data-testid="conversation-view"\]::before,[\s\S]*?\[data-ag-material="solid"\]\s+\[data-testid="conversation-view"\]::before\s*\{[\s\S]*?content:\s*none\s*!important;/, 'studio.css must disable conversation-view::before in native-baseline and solid mode');
 for (const [label, sheetPath] of [
   ['studio.css', path.join(ROOT, 'plugins', 'theme-studio', 'studio.css')],
-  ['theme-acrylic.css', path.join(ROOT, 'theme-acrylic.css')],
-  ['readability.css', path.join(ROOT, 'plugins', 'readability-control', 'readability.css')]
+  ['theme-acrylic.css', path.join(ROOT, 'theme-acrylic.css')]
 ]) {
   const sheet = fs.readFileSync(sheetPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(sheet, /\[data-testid="conversation-view"\]\s*\{[\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?transparent\s+calc\(100%\s*-\s*148px\)/, `${label} conversation-view scrim must use a single continuous vertical gradient fading to transparent at bottom 148px`);
+  assert.match(sheet, /\[data-testid="conversation-view"\]\s*\{[\s\S]*?position:\s*relative;[\s\S]*?z-index:\s*0;[\s\S]*?background:\s*none\s*!important;/, `${label} must keep conversation-view itself free of mask-image and background`);
+  assert.match(sheet, /\[data-testid="conversation-view"\]::before\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?z-index:\s*-1;[\s\S]*?linear-gradient\(\s*90deg,[\s\S]*?12%,[\s\S]*?88%,[\s\S]*?min\(1180px,\s*100%\)\s+100%\s+no-repeat;[\s\S]*?mask-image:\s*linear-gradient\(\s*180deg,[\s\S]*?calc\(100%\s*-\s*156px\)[\s\S]*?transparent\s+calc\(100%\s*-\s*88px\)/, `${label} must paint the centered reading curtain on sibling ::before with smooth bottom mask-image fade`);
   assert.doesNotMatch(sheet, /center bottom 220px|center bottom 204px|16px no-repeat/, `${label} must not use stepped 16px horizontal louver bands`);
 }
+const readSheet = fs.readFileSync(path.join(ROOT, 'plugins', 'readability-control', 'readability.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+assert.match(readSheet, /\[data-testid="conversation-view"\]::before\s*\{[\s\S]*?linear-gradient\(\s*90deg,[\s\S]*?12%,[\s\S]*?88%,[\s\S]*?min\(1180px,\s*100%\)\s+100%\s+no-repeat/, 'readability.css must override centered conversation-view::before curtain');
+assert.doesNotMatch(readSheet, /center bottom 220px|center bottom 204px|16px no-repeat/, 'readability.css must not use stepped 16px horizontal louver bands');
+const acrylicSheet = fs.readFileSync(path.join(ROOT, 'theme-acrylic.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+assert.match(acrylicSheet, /\[data-peek-surface="open"\][\s\S]*?--ag-sb-text:\s*rgb\(var\(--ag-fg\)\);/, 'theme-acrylic.css peek mode must restore safe theme ink over dark --ag-popover');
 assert.match(cleanCss, /\[data-ag-material="glass"\]\s+body\s+\.surface-composer:not\(\.agy-floating-composer-pill\):not\(\[data-mode="collapsed"\]\)\s+\.surface-composer-card[\s\S]*?--card:\s*transparent\s*!important;[\s\S]*?--editor:\s*transparent\s*!important;/, 'glass-mode composer rules must cover untracked .surface-composer .surface-composer-card and rebind --card/--editor transparent');
-console.log('adaptive-acrylic-glass: OK (sidebar & composer true acrylic tokens + smooth vertical reading veil verified)');
+console.log('adaptive-acrylic-glass: OK (sidebar & composer true acrylic tokens + seamless centered ::before reading curtain verified)');

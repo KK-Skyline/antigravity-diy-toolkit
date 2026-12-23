@@ -12,7 +12,7 @@ Chinese localization, live wallpapers and readability controls for Antigravity. 
 
 *Concept illustration. The four layers are the wallpaper, vignette, main interface and acrylic surfaces. Press Alt+R for readability controls.*
 
-[`MITNC-1.0`](LICENSE)  [`Windows · 2.42.0 · partial checks`](docs/VERIFY-2.42.0.md)  `Node.js ≥ 22.12`
+[`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · partial checks`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
 [Download v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · Smoother wallpaper resizing and resume, plus adaptive acrylic by region
 
@@ -29,7 +29,7 @@ After installing with `--wallpaper`, open **Wallpaper** in the sidebar to pick a
 
 ## Where the current version stands
 
-**Windows · Antigravity 2.42.0** passed 14/14 anchor checks and three sandbox plugin combinations on December 18. After reinjection, the Chinese interface and one animated scene were observed on a real client. That run did not use CDP. Separate navigation checks on December 19 included a headless round trip between the picker and library. The full suite and individual new translations were not rechecked. [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
+**Windows · Antigravity 2.43.0** passed 14/14 anchor checks and three sandbox plugin combinations on December 22, followed by `--wallpaper --close-app` reinjection and live confirmation of the seamless centered reading curtain, acrylic composer, and stable sidebar text polarity. That run did not use CDP or audit new `2.43.0` UI strings one by one (the community dictionary remains pinned to `v2.42.0`). The prior `2.42.0` record is retained. [2.43.0](docs/VERIFY-2.43.0.md) · [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
 
 Antigravity will keep changing. Run the read-only checks below first, then decide whether to re-inject or repair an anchor.
 

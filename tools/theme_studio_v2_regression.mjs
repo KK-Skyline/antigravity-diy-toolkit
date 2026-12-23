@@ -1513,6 +1513,112 @@ for (const stop of [
         fakeBus.emit('wallpaper:frame', { bins: [7, 8, 9] });
         assert.equal(frameCsCalls, 0, 'Unchanged wallpaper:frame emissions must not re-run getComputedStyle');
         assert.equal(framePropWrites, 0, 'Unchanged wallpaper:frame emissions must not rewrite root CSS vars');
+
+        // reset:true without clear:true must keep material="glass" instead of flashing "solid"
+        fakeBus.emit('wallpaper:frame', { reset: true });
+        assert.equal(busDom.sandbox.document.documentElement.getAttribute('data-ag-material'), 'glass', 'reset without clear must preserve glass material');
+        fakeBus.emit('wallpaper:frame', { reset: true, clear: true });
+        assert.equal(busDom.sandbox.document.documentElement.getAttribute('data-ag-material'), 'solid', 'clear:true must drop material back to solid');
+    }
+
+    // Verify theme-acrylic adaptive polarity lock, EMA smoothing, and debounce against transient bright spikes
+    {
+        const acrylicMod = require(path.join(ROOT, 'plugins', 'theme-acrylic', 'index.js'));
+        const acrylicSrc = acrylicMod.getPreloadRuntime();
+        const props = new Map();
+        const attrs = new Map();
+        const listeners = {};
+        const fakeRoot = {
+            style: {
+                getPropertyValue: (k) => props.get(k) || '',
+                getPropertyPriority: () => '',
+                setProperty: (k, v) => props.set(k, String(v)),
+                removeProperty: (k) => props.delete(k)
+            },
+            getAttribute: (k) => attrs.get(k) ?? null,
+            setAttribute: (k, v) => attrs.set(k, String(v)),
+            removeAttribute: (k) => attrs.delete(k)
+        };
+        const fakeBus = {
+            on(evt, fn) { (listeners[evt] ||= []).push(fn); },
+            emit(evt, data) { for (const fn of (listeners[evt] || [])) fn(data); }
+        };
+        const acCtx = vm.createContext({
+            bus: fakeBus,
+            document: { documentElement: fakeRoot },
+            getComputedStyle: () => ({ getPropertyValue: () => '' }),
+            require: () => { throw new Error('no electron in stub'); },
+            process: { platform: 'linux' }
+        });
+        vm.runInContext(acrylicSrc, acCtx);
+        const parseRgba = (s) => {
+            const m = String(s).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
+        };
+        const relLum = (rgb) => {
+            const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+        };
+
+        // 1. Mid-bright dark-mode frame must stay dark mode with light text (never snap to black)
+        fakeBus.emit('wallpaper:frame', {
+            lum: 0.28,
+            isVideoSample: false,
+            regions: {
+                sidebar: { avgRgb: [148, 148, 148], lum: 0.28, busyness: 0.06, hue: 215, sat: 0.1, hasChroma: false },
+                composer: { avgRgb: [148, 148, 148], lum: 0.28, busyness: 0.06, hue: 215, sat: 0.1, hasChroma: false }
+            }
+        });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'dark', 'mid-bright frame (lum=0.28) must stay dark mode');
+        assert.ok(relLum(parseRgba(props.get('--ag-sb-text'))) > 0.6, `dark mode text must stay light, got ${props.get('--ag-sb-text')}`);
+
+        // 2. Dark baseline followed by bright video frames must enforce BOTH EMA smoothing AND 2-frame debounce
+        fakeBus.emit('wallpaper:frame', { reset: true, clear: true });
+        const darkRegion = { avgRgb: [20, 26, 36], lum: 0.08, busyness: 0.05, hue: 215, sat: 0.2, hasChroma: true };
+        const brightRegion = { avgRgb: [240, 244, 248], lum: 0.85, busyness: 0.05, hue: 215, sat: 0.05, hasChroma: false };
+        fakeBus.emit('wallpaper:frame', { lum: 0.08, isVideoSample: true, regions: { sidebar: darkRegion, composer: darkRegion } });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'dark');
+        // Bright sample #1: EMA = 0.08*0.7 + 0.85*0.3 = 0.311 (< 0.46)
+        fakeBus.emit('wallpaper:frame', { lum: 0.85, isVideoSample: true, regions: { sidebar: brightRegion, composer: brightRegion } });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'dark', 'single bright spike must not flip sidebar to light mode');
+        assert.ok(relLum(parseRgba(props.get('--ag-sb-text'))) > 0.6, 'single bright spike must not turn sidebar text black');
+        // Bright sample #2: EMA = 0.311*0.7 + 0.85*0.3 = 0.4727 (>= 0.46, first frame above threshold -> flipCount = 1)
+        fakeBus.emit('wallpaper:frame', { lum: 0.85, isVideoSample: true, regions: { sidebar: brightRegion, composer: brightRegion } });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'dark', 'first frame crossing EMA threshold must wait for 2-frame debounce');
+        assert.ok(relLum(parseRgba(props.get('--ag-sb-text'))) > 0.6, 'first threshold-crossing frame must keep light text');
+        // Bright sample #3: EMA = 0.4727*0.7 + 0.85*0.3 = 0.5859 (>= 0.46, second consecutive frame -> flip to light)
+        fakeBus.emit('wallpaper:frame', { lum: 0.85, isVideoSample: true, regions: { sidebar: brightRegion, composer: brightRegion } });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'light', 'second consecutive bright frame above threshold must transition to light mode');
+        assert.ok(relLum(parseRgba(props.get('--ag-sb-text'))) < 0.2, `light mode text must be dark, got ${props.get('--ag-sb-text')}`);
+
+        // 3. frame.reset without clear preserves mode; setWallpaperProperty skips identical writes
+        fakeBus.emit('wallpaper:frame', { reset: true });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'light', 'frame.reset without clear must preserve current sidebar mode');
+        fakeBus.emit('wallpaper:frame', { lum: 0.85, isVideoSample: false, regions: { sidebar: brightRegion, composer: brightRegion } });
+        let acPropWrites = 0;
+        const origAcSet = fakeRoot.style.setProperty;
+        fakeRoot.style.setProperty = (k, v) => { acPropWrites++; return origAcSet(k, v); };
+        fakeBus.emit('wallpaper:frame', { lum: 0.85, isVideoSample: false, regions: { sidebar: brightRegion, composer: brightRegion } });
+        assert.equal(acPropWrites, 0, 'identical region palette writes must be skipped');
+        fakeRoot.style.setProperty = origAcSet;
+
+        // 4. Static bright image adapts immediately on frame 1
+        fakeBus.emit('wallpaper:frame', { reset: true, clear: true });
+        fakeBus.emit('wallpaper:frame', {
+            lum: 0.80,
+            isVideoSample: false,
+            regions: {
+                sidebar: { avgRgb: [232, 236, 242], lum: 0.80, busyness: 0.05, hue: 215, sat: 0.05, hasChroma: false },
+                composer: { avgRgb: [232, 236, 242], lum: 0.80, busyness: 0.05, hue: 215, sat: 0.05, hasChroma: false }
+            }
+        });
+        assert.equal(attrs.get('data-ag-sb-mode'), 'light', 'static bright image must adapt immediately to light mode');
+        assert.ok(relLum(parseRgba(props.get('--ag-sb-text'))) < 0.2, 'static bright image text must be dark');
+
+        // 5. clear:true removes mode attributes and tokens
+        fakeBus.emit('wallpaper:frame', { reset: true, clear: true });
+        assert.equal(attrs.get('data-ag-sb-mode'), undefined, 'clear:true must remove data-ag-sb-mode');
+        assert.equal(props.get('--ag-sb-text'), undefined, 'clear:true must clear --ag-sb-text');
     }
 
     // Verify setState({ composerWeather }) immediately updates an open sidebar popover

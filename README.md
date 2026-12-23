@@ -12,7 +12,7 @@
 
 *四层合成示意图，非实机截图。按 Alt+R 可调节可读性。*
 
-[`MITNC-1.0`](LICENSE)  [`Windows · 2.42.0 · 部分核验`](docs/VERIFY-2.42.0.md)  `Node.js ≥ 22.12`
+[`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · 部分核验`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
 [下载 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · 动态壁纸缩放与恢复、分区自适应亚克力
 
@@ -29,7 +29,7 @@
 
 ## 先说说现在的版本边界
 
-**Windows · Antigravity 2.42.0** 的 12 月 18 日记录包括 14/14 个锚点、三种插件组合的沙箱检查，以及重注入后中文界面和一张动态场景恢复的实机观察。该次未开 CDP。12 月 19 日另测了选关与管理页导航，包括无头浏览器往返。没有重跑全量回归，也未逐条检查新增翻译。 [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
+**Windows · Antigravity 2.43.0** 的 12 月 22 日记录包括 14/14 个锚点、三种插件组合的沙箱检查，以及 `--wallpaper --close-app` 重注入后的实机确认（居中黑幕无 16px 栅格、输入舱亚克力正常、左栏文字无黑闪）。该次未开 CDP，也未逐条检查 `2.43.0` 新增翻译（社区词典仍固定在 `v2.42.0`）。上一版 `2.42.0` 记录一并保留。 [2.43.0](docs/VERIFY-2.43.0.md) · [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
 
 Antigravity 以后还会更新。先按下面的自检跑一遍，再决定是重新注入，还是修锚点。
 

@@ -1874,7 +1874,9 @@ function createObsidianOptics(win, doc, configuration) {
             // After a lifecycle frame, old wallpaper DOM can outlive the source.
             // 收到生命周期事件后，旧壁纸 DOM 可能比壁纸源保留得更久。
             if (wallpaperDetected !== null) return wallpaperDetected;
-            if (document.getElementById('ag-wallpaper-video')) return true;
+            if (document.getElementById('ag-wallpaper-video')
+                || document.getElementById('ag-wallpaper-original')
+                || document.getElementById('ag-wallpaper-image')) return true;
             if (document.body && document.body.dataset && document.body.dataset.agWallpaperActive === 'true') return true;
             try {
                 if (document.body && window.getComputedStyle) {
@@ -2915,8 +2917,9 @@ function createObsidianOptics(win, doc, configuration) {
         if (opts.bus && typeof opts.bus.on === 'function') {
             opts.bus.on('wallpaper:frame', (frame) => {
                 let nextDetected = wallpaperDetected;
-                if (frame?.reset) nextDetected = false;
-                else if (Array.isArray(frame?.bins)) nextDetected = true;
+                if (frame?.clear) nextDetected = false;
+                else if (frame?.reset) return;
+                else if (Array.isArray(frame?.bins) || frame?.regions || typeof frame?.lum === 'number') nextDetected = true;
                 else return;
                 if (nextDetected === wallpaperDetected) return;
                 wallpaperDetected = nextDetected;

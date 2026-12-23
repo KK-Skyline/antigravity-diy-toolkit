@@ -56,6 +56,9 @@ module.exports = {
         const current = root.style.getPropertyValue(key);
         const priority = root.style.getPropertyPriority(key);
         const saved = wallpaperProperties.get(key);
+        if (saved && saved.root === root && current === value && !priority) {
+            return;
+        }
         if (!saved || saved.root !== root || current !== saved.applied || priority) {
             wallpaperProperties.set(key, { root, current, priority });
         }
@@ -85,8 +88,11 @@ module.exports = {
         }
     }
 
+    function createRegionState() {
+        return { lum: null, avgRgb: null, busyness: null, mode: null, flipCount: 0 };
+    }
     let adaptBase = null, lumEma = null, accentBins = null, accentSamples = 0;
-    let sbMode = null, compMode = null;
+    let sbState = createRegionState(), compState = createRegionState();
 
     function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
     function srgbLin(c) {
@@ -128,22 +134,60 @@ module.exports = {
             if (r > bestR) { bestR = r; best = cand; }
             if (l === 0 || l === 1) break;
         }
-        const hd = [9, 13, 20], hl = [255, 255, 255];
-        const rd = contrastRatio(hd, bg), rl = contrastRatio(hl, bg);
-        const chosen = preferDark ? (rd >= minRatio || rd >= rl ? hd : hl) : (rl >= minRatio || rl >= rd ? hl : hd);
-        return contrastRatio(chosen, bg) >= bestR ? chosen : best;
+        const extreme = preferDark ? [9, 13, 20] : [255, 255, 255];
+        return contrastRatio(extreme, bg) >= bestR ? extreme : best;
+    }
+
+    function smoothRegion(region, state, isVideoSample) {
+        const rawLum = typeof region.lum === 'number' ? region.lum : 0.08;
+        const rawAvg = Array.isArray(region.avgRgb) ? region.avgRgb : (rawLum >= 0.40 ? [232, 236, 242] : [18, 24, 36]);
+        const rawBusy = typeof region.busyness === 'number' ? region.busyness : 0.05;
+        if (state.lum === null || !isVideoSample) {
+            state.lum = rawLum;
+            state.avgRgb = rawAvg.slice(0, 3);
+            state.busyness = rawBusy;
+        } else {
+            state.lum = state.lum * 0.70 + rawLum * 0.30;
+            state.avgRgb = [0, 1, 2].map(i => Math.round(state.avgRgb[i] * 0.70 + rawAvg[i] * 0.30));
+            state.busyness = state.busyness * 0.70 + rawBusy * 0.30;
+        }
+        if (state.mode === null) {
+            state.mode = state.lum >= 0.40 ? 'light' : 'dark';
+            state.flipCount = 0;
+        } else {
+            const wantLight = state.mode === 'dark' ? state.lum >= 0.46 : state.lum > 0.32;
+            const wantMode = wantLight ? 'light' : 'dark';
+            if (wantMode !== state.mode) {
+                if (isVideoSample) {
+                    state.flipCount++;
+                    if (state.flipCount >= 2) {
+                        state.mode = wantMode;
+                        state.flipCount = 0;
+                    }
+                } else {
+                    state.mode = wantMode;
+                    state.flipCount = 0;
+                }
+            } else {
+                state.flipCount = 0;
+            }
+        }
+        return { ...region, avgRgb: state.avgRgb, lum: state.lum, busyness: state.busyness, resolvedMode: state.mode };
     }
 
     function buildRegionPalette(region, prevMode, prefix, ranges) {
         const lum = typeof region.lum === 'number' ? region.lum : 0.08;
-        const avgRgb = Array.isArray(region.avgRgb) ? region.avgRgb : (lum >= 0.42 ? [232, 236, 242] : [18, 24, 36]);
+        const avgRgb = Array.isArray(region.avgRgb) ? region.avgRgb : (lum >= 0.40 ? [232, 236, 242] : [18, 24, 36]);
         const busyness = typeof region.busyness === 'number' ? region.busyness : 0.05;
-        const isLight = prevMode === 'dark' ? lum >= 0.48 : (prevMode === 'light' ? lum > 0.36 : lum >= 0.42);
+        const isLight = region.resolvedMode
+            ? region.resolvedMode === 'light'
+            : (prevMode === 'dark' ? lum >= 0.46 : (prevMode === 'light' ? lum > 0.32 : lum >= 0.40));
         const mode = isLight ? 'light' : 'dark';
         const H = region.hasChroma ? region.hue : 215;
         const S = region.hasChroma ? clamp(region.sat, 0.16, 0.85) : 0.24;
         const rg = isLight ? ranges.light : ranges.dark;
-        const tintAlpha = clamp(rg.base + Math.min(rg.max - rg.base, busyness * rg.busyScale), rg.min, rg.max);
+        const midBrightLift = (!isLight && lum > 0.20) ? Math.min(0.10, (lum - 0.20) * 0.40) : 0;
+        const tintAlpha = clamp(rg.base + Math.min(rg.max - rg.base, busyness * rg.busyScale + midBrightLift), rg.min, rg.max);
         const tintRgb = isLight ? hsl2rgb(H, clamp(S * 0.42, 0.06, 0.22), 0.96) : hsl2rgb(H, clamp(S * 0.52, 0.08, 0.26), 0.10);
         const composed = alphaBlend(tintRgb, tintAlpha, avgRgb);
 
@@ -165,7 +209,7 @@ module.exports = {
         tokens[prefix + 'icon'] = rgbaStr(iconRgb, 0.95);
         tokens[prefix + 'accent'] = rgbaStr(accentRgb, 1);
         tokens[prefix + 'accent-fg'] = rgbaStr(accentFgRgb, 1);
-        tokens[prefix + 'text-shadow'] = isLight ? '0 1px 1px rgba(255, 255, 255, 0.48)' : '0 1px 2px rgba(0, 0, 0, 0.34)';
+        tokens[prefix + 'text-shadow'] = isLight ? '0 1px 1px rgba(255, 255, 255, 0.48)' : '0 1px 2px rgba(0, 0, 0, 0.42)';
         tokens[prefix + 'border'] = rgbaStr(borderRgb, isLight ? 0.20 : 0.20);
         tokens[prefix + 'inner-rim'] = rgbaStr(rimRgb, isLight ? 0.62 : 0.20);
 
@@ -246,7 +290,7 @@ module.exports = {
     }
 
     const SB_RANGES = {
-        dark: { base: 0.16, min: 0.14, max: 0.24, busyScale: 0.26 },
+        dark: { base: 0.16, min: 0.14, max: 0.28, busyScale: 0.26 },
         light: { base: 0.20, min: 0.17, max: 0.28, busyScale: 0.26 }
     };
     const COMP_RANGES = {
@@ -257,28 +301,33 @@ module.exports = {
     function applyAdaptiveRegions(frame) {
         const root = document.documentElement;
         if (!root) return;
+        const isVideo = Boolean(frame.isVideoSample);
         const fallbackAccent = frame.bins ? accentFromBins(frame.bins) : null;
         const fbHsl = fallbackAccent ? rgb2hsl(fallbackAccent[0], fallbackAccent[1], fallbackAccent[2]) : [215, 0.24, 0.5];
         const fallbackLum = typeof frame.lum === 'number' ? frame.lum : 0.08;
         const fallbackRegion = {
-            avgRgb: fallbackLum >= 0.42 ? [232, 236, 242] : [18, 24, 36],
+            avgRgb: fallbackLum >= 0.40 ? [232, 236, 242] : [18, 24, 36],
             lum: fallbackLum,
             busyness: 0.06,
             hue: fbHsl[0],
             sat: fallbackAccent ? clamp(fbHsl[1], 0.18, 0.78) : 0.24,
             hasChroma: Boolean(fallbackAccent)
         };
-        const sbRegion = (frame.regions && frame.regions.sidebar) || fallbackRegion;
-        const compRegion = (frame.regions && frame.regions.composer) || fallbackRegion;
+        const sbRaw = (frame.regions && frame.regions.sidebar) || fallbackRegion;
+        const compRaw = (frame.regions && frame.regions.composer) || fallbackRegion;
 
-        const sbPal = buildRegionPalette(sbRegion, sbMode, '--ag-sb-', SB_RANGES);
-        sbMode = sbPal.mode;
-        root.setAttribute('data-ag-sb-mode', sbMode);
+        const sbSmoothed = smoothRegion(sbRaw, sbState, isVideo);
+        const sbPal = buildRegionPalette(sbSmoothed, sbState.mode, '--ag-sb-', SB_RANGES);
+        if (root.getAttribute('data-ag-sb-mode') !== sbPal.mode) {
+            root.setAttribute('data-ag-sb-mode', sbPal.mode);
+        }
         for (const [k, v] of Object.entries(sbPal.tokens)) setWallpaperProperty(root, k, v);
 
-        const compPal = buildRegionPalette(compRegion, compMode, '--ag-comp-', COMP_RANGES);
-        compMode = compPal.mode;
-        root.setAttribute('data-ag-comp-mode', compMode);
+        const compSmoothed = smoothRegion(compRaw, compState, isVideo);
+        const compPal = buildRegionPalette(compSmoothed, compState.mode, '--ag-comp-', COMP_RANGES);
+        if (root.getAttribute('data-ag-comp-mode') !== compPal.mode) {
+            root.setAttribute('data-ag-comp-mode', compPal.mode);
+        }
         for (const [k, v] of Object.entries(compPal.tokens)) setWallpaperProperty(root, k, v);
     }
 
@@ -303,12 +352,13 @@ module.exports = {
         if (!frame) return;
         if (frame.reset) {
             accentBins = null; accentSamples = 0; lumEma = null;
+            sbState.flipCount = 0; compState.flipCount = 0;
         }
         if (frame.clear) {
             clearWallpaperProperties();
             adaptBase = null;
-            sbMode = null;
-            compMode = null;
+            sbState = createRegionState();
+            compState = createRegionState();
             if (document.documentElement) {
                 document.documentElement.removeAttribute('data-ag-sb-mode');
                 document.documentElement.removeAttribute('data-ag-comp-mode');

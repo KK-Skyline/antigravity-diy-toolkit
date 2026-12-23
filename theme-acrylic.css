@@ -234,6 +234,10 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
   background: var(--ag-popover) !important;
   -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
   backdrop-filter: blur(24px) saturate(160%) !important;
+  --ag-sb-text: rgb(var(--ag-fg));
+  --ag-sb-text-muted: rgb(var(--ag-fg) / .85);
+  --ag-sb-icon: rgb(var(--ag-fg));
+  color: rgb(var(--ag-fg)) !important;
 }
 /* 左上角的"收起侧栏 / 后退 / 前进"浮层跟着岛一起内移 */
 .absolute.top-0.left-0.z-50.shrink-0:has([data-testid="sidebar-toggle"]),
@@ -277,17 +281,45 @@ body[data-agy-theme] .agy-sheet .agy-titlebar.bg-sidebar {
 /* ==================================================================
    主区
    ================================================================== */
-/* 阅读列遮罩：单层连续纵向渐隐，无分段栅格条纹；底部 148px 留空给输入舱，避免遮罩压暗透明亚克力 */
+/* 阅读列居中黑幕：绘于兄弟伪元素 ::before 并用纵向 mask-image 平滑衔接到输入舱上沿（无 16px 分段栅格，不阻断底部输入舱亚克力采样） */
 [data-testid="conversation-view"] {
+  position: relative;
+  z-index: 0;
+  background: none !important;
+}
+[data-testid="conversation-view"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: linear-gradient(
-    180deg,
-    rgb(2 6 8 / var(--ag-scrim)) 0%,
-    rgb(2 6 8 / var(--ag-scrim)) calc(100% - 236px),
-    rgb(2 6 8 / calc(var(--ag-scrim) * 0.56)) calc(100% - 196px),
-    rgb(2 6 8 / calc(var(--ag-scrim) * 0.18)) calc(100% - 166px),
-    transparent calc(100% - 148px),
+    90deg,
+    transparent 0%,
+    rgb(2 6 8 / var(--ag-scrim)) 12%,
+    rgb(2 6 8 / var(--ag-scrim)) 88%,
     transparent 100%
-  ) !important;
+  ) top center / min(1180px, 100%) 100% no-repeat;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - 156px),
+    rgb(0 0 0 / .72) calc(100% - 134px),
+    rgb(0 0 0 / .36) calc(100% - 116px),
+    rgb(0 0 0 / .10) calc(100% - 100px),
+    transparent calc(100% - 88px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - 156px),
+    rgb(0 0 0 / .72) calc(100% - 134px),
+    rgb(0 0 0 / .36) calc(100% - 116px),
+    rgb(0 0 0 / .10) calc(100% - 100px),
+    transparent calc(100% - 88px),
+    transparent 100%
+  );
 }
 [data-testid="install-editor"],
 [data-testid="open-editor-single"],

@@ -13,7 +13,7 @@
 
 ## 参数与可读性边界
 
-`readability.css` 只在自己的 `html[data-ag-readability="on"]` 作用域内覆写表面与遮罩 token：`--ag-glass-a`、`--ag-glass-bg`、`--ag-glass-bg-hi`、`--ag-scrim`，以及亮色 Studio 正文遮罩的统一入口。普通玻璃底色沿用各主题的 `--ag-surface` 色相、抬升状态沿用 `--ag-surface-hi`（两种亮色主题的抬升色例外回取基础白）；只把 alpha 换成可读性预设。它不写 `--ag-wp-bright`、`--ag-blur-*`、`--ag-sat`、`--ag-glass-intensity`，也不选择壁纸的 `video`、`canvas` 或媒体宿主。主题自身过滤器的计算值应保持不变。浅色玻璃模式下的 `[data-testid="conversation-view"]` 阅读遮罩采用单层连续纵向 `linear-gradient(180deg)` 配合 `color-mix()` 渐隐，在底部 `148px` 输入舱区域留空（消除 16px 分段栅格，不使用 `mask`），避免遮罩压暗透明输入舱。
+`readability.css` 只在自己的 `html[data-ag-readability="on"]` 作用域内覆写表面与遮罩 token：`--ag-glass-a`、`--ag-glass-bg`、`--ag-glass-bg-hi`、`--ag-scrim`，以及亮色 Studio 正文遮罩的统一入口。普通玻璃底色沿用各主题的 `--ag-surface` 色相、抬升状态沿用 `--ag-surface-hi`（两种亮色主题的抬升色例外回取基础白）；只把 alpha 换成可读性预设。它不写 `--ag-wp-bright`、`--ag-blur-*`、`--ag-sat`、`--ag-glass-intensity`，也不选择壁纸的 `video`、`canvas` 或媒体宿主。主题自身过滤器的计算值应保持不变。浅色玻璃模式下的 `[data-testid="conversation-view"]::before` 阅读黑幕居中覆盖 `min(1180px, 100%)`（`12%..88%`）并沿用 `studio.css` 的兄弟伪元素纵向 `mask-image` 在 `calc(100% - 156px)` 至 `calc(100% - 88px)` 平滑渐隐至输入舱上沿（消除 16px 分段栅格，不阻断底部输入舱亚克力采样）。
 
 启用本插件时，可读性层是通用玻璃表面 **alpha** 的最终控制者（70–100%）。但在玻璃模式且系统未开启减弱透明度/高对比度时，左栏与提示词输入舱由 `theme-acrylic` + `theme-studio` 使用按壁纸分区采样的独立自适应令牌（`--ag-sb-*`、`--ag-comp-*`）接管，不跟随 `--ag-glass-bg`；本插件继续控制正文阅读遮罩、代码编辑器底色与其余通用抬升表面。
 

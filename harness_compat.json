@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "lastVerifiedVersion": "2.42.0",
-  "lastVerifiedDate": "2026-12-18",
+  "lastVerifiedVersion": "2.43.0",
+  "lastVerifiedDate": "2026-12-22",
   "changelogUrl": "https://antigravity.google/changelog",
   "hookAnchors": [
     { "id": "preload-exists", "file": "dist/preload.js", "plugin": "core", "required": true, "type": "exists" },
@@ -49,6 +49,12 @@
       "verifiedAt": "2026-12-18",
       "status": "compatible",
       "summary": "Official 2.42.0 asar: 14/14 hook anchors pass, default-i18n / wallpaper-full / skin-only sandbox PASS; re-injected with --confirm-unverified-baseline and launch re-checked (Chinese UI, live wallpaper). No code change; full regression and --cdp runtime probe not run."
+    },
+    {
+      "version": "2.43.0",
+      "verifiedAt": "2026-12-22",
+      "status": "compatible",
+      "summary": "Antigravity 2.43.0: 14/14 hook anchors pass, default-i18n / wallpaper-full / skin-only sandbox PASS; re-injected with --wallpaper --close-app and relaunched cleanly (localized: true). No --cdp runtime probe; new 2.43.0 UI strings not audited entry-by-entry."
     }
   ]
 }

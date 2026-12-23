@@ -666,29 +666,60 @@ html[data-ag-style]:not([data-ag-style="native-baseline"]) .ag-live-dot {
 }
 
 /* Reading Line-Height & Editorial Polish (Never touch code/editor/terminal) */
-/* Single continuous vertical reading veil fading out above bottom 148px composer dock (no stepped strips, no backdrop-root mask). */
-/* 单层连续纵向渐隐阅读遮罩，在底部 148px 输入舱区域留空（无分段栅格条纹，不用 mask 避免破坏亚克力采样链）。 */
+/* Centered reading curtain painted on sibling ::before with smooth bottom mask-image fade into the composer upper rim (no 16px louver bands, never creates a backdrop-root on the composer ancestor). */
+/* 居中阅读黑幕绘于兄弟伪元素 ::before 并以纵向 mask-image 平滑衔接到输入舱上沿（无 16px 分段栅格，不破坏底部输入舱亚克力采样链）。 */
 html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-testid="conversation-view"] {
-  background: linear-gradient(
-    180deg,
-    rgb(2 6 8 / var(--ag-scrim)) 0%,
-    rgb(2 6 8 / var(--ag-scrim)) calc(100% - 236px),
-    rgb(2 6 8 / calc(var(--ag-scrim) * 0.56)) calc(100% - 196px),
-    rgb(2 6 8 / calc(var(--ag-scrim) * 0.18)) calc(100% - 166px),
-    transparent calc(100% - 148px),
-    transparent 100%
-  ) !important;
+  position: relative;
+  z-index: 0;
+  background: none !important;
 }
-html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"] {
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-testid="conversation-view"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: linear-gradient(
-    180deg,
-    rgb(245 247 250 / .52) 0%,
-    rgb(245 247 250 / .52) calc(100% - 236px),
-    rgb(245 247 250 / .29) calc(100% - 196px),
-    rgb(245 247 250 / .09) calc(100% - 166px),
-    transparent calc(100% - 148px),
+    90deg,
+    transparent 0%,
+    rgb(2 6 8 / var(--ag-scrim)) 12%,
+    rgb(2 6 8 / var(--ag-scrim)) 88%,
     transparent 100%
-  ) !important;
+  ) top center / min(1180px, 100%) 100% no-repeat;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - 156px),
+    rgb(0 0 0 / .72) calc(100% - 134px),
+    rgb(0 0 0 / .36) calc(100% - 116px),
+    rgb(0 0 0 / .10) calc(100% - 100px),
+    transparent calc(100% - 88px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - 156px),
+    rgb(0 0 0 / .72) calc(100% - 134px),
+    rgb(0 0 0 / .36) calc(100% - 116px),
+    rgb(0 0 0 / .10) calc(100% - 100px),
+    transparent calc(100% - 88px),
+    transparent 100%
+  );
+}
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="light"][data-ag-material="glass"] [data-testid="conversation-view"]::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(245 247 250 / .52) 12%,
+    rgb(245 247 250 / .52) 88%,
+    transparent 100%
+  ) top center / min(1180px, 100%) 100% no-repeat !important;
+}
+html[data-ag-style="native-baseline"] [data-testid="conversation-view"]::before,
+html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-material="solid"] [data-testid="conversation-view"]::before {
+  content: none !important;
+  display: none !important;
 }
 html[data-ag-style]:not([data-ag-style="native-baseline"]) .leading-relaxed.select-text {
   line-height: var(--ag-body-lh);
@@ -1627,9 +1658,46 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="l
     --ag-section-header-rim: var(--ag-sb-section-border, rgba(255, 255, 255, 0.16));
     --ag-hover-bg: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09));
     --ag-sel-bg: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15));
-    --foreground: var(--ag-sb-text, rgb(var(--ag-fg)));
-    --secondary-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted)));
-    --muted-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted)));
+    --foreground: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+    --color-foreground: var(--ag-sb-text, rgb(var(--ag-fg))) !important;
+    --secondary-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted))) !important;
+    --muted-foreground: var(--ag-sb-text-muted, rgb(var(--ag-fg-muted))) !important;
+  }
+
+  /* Ensure project headers & nested rows follow adaptive sidebar ink in glass mode. */
+  /* 玻璃模式下让项目标题与子会话行同步跟随自适应侧栏墨色，避免被上文高优先级规则覆盖。 */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-testid="project-header"][data-project-card] .text-muted-foreground,
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"]) [data-ag-project-row][data-sidebar-section-id]:not([data-sidebar-row-folder-id]):not([data-sidebar-section-id="main-section-header"]):not([data-sidebar-section-id="section-coordinator"]):not([data-sidebar-section-id="pinned"]):not([data-sidebar-section-id="standalone"]):not([data-sidebar-section-id="all"]):not([data-sidebar-section-id^="convgroup:"]):not([data-sidebar-section-id^="status-"]):not([data-sidebar-section-id^="inbox-"]):not([data-sidebar-section-id^="location-"]) [data-testid="conversation-row-sidebar"] :is(.text-secondary-foreground, .text-muted-foreground) {
+    color: var(--ag-sb-text-muted, rgb(var(--ag-fg))) !important;
+    text-shadow: var(--ag-sb-text-shadow, none);
+  }
+
+  /* When the browser hole hides the wallpaper behind dark fallback surfaces, restore safe theme ink. */
+  /* 内置浏览器挖洞隐藏壁纸并切回实底时，恢复安全的主题前景色，避免亮壁纸残留黑字。 */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] body[data-has-browser-hole="true"] :is(.bg-sidebar:has(> .px-2 [data-testid="new-conversation-button"]), .agy-inset-shell .bg-sidebar:has([data-testid="sidebar-navigation-items"])) {
+    --ag-sb-text: rgb(var(--ag-fg));
+    --ag-sb-text-muted: rgb(var(--ag-fg-muted));
+    --ag-sb-icon: rgb(var(--ag-fg));
+    --ag-sb-pill-text: rgb(var(--ag-fg));
+    --ag-sb-folder-fg: rgb(var(--ag-fg));
+    --ag-sb-tab-selected-text: rgb(var(--ag-fg));
+    --ag-sb-text-shadow: none;
+  }
+
+  /* Match theme-acrylic's peek drawer fill in glass mode using appearance-aware --ag-popover-bg so safe theme ink always has contrast. */
+  /* 玻璃模式下同步覆写 peek 悬停抽屉底色为跟随明暗外观的 --ag-popover-bg，避免亮色主题黑字落到深底或透亮壁纸上。 */
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-peek-surface="open"] .bg-sidebar:has([data-testid="sidebar-navigation-items"]),
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] [data-peek-surface="open"].bg-sidebar:has([data-testid="sidebar-navigation-items"]) {
+    background: var(--ag-popover-bg, var(--ag-popover)) !important;
+    background-color: var(--ag-popover-bg, var(--ag-popover)) !important;
+    --ag-sb-text: rgb(var(--ag-fg));
+    --ag-sb-text-muted: rgb(var(--ag-fg) / .85);
+    --ag-sb-icon: rgb(var(--ag-fg));
+    --ag-sb-pill-text: rgb(var(--ag-fg));
+    --ag-sb-folder-fg: rgb(var(--ag-fg));
+    --ag-sb-tab-selected-text: rgb(var(--ag-fg));
+    --ag-sb-text-shadow: none;
+    color: rgb(var(--ag-fg)) !important;
   }
 
   /* Text, muted labels & icons inside left acrylic sidebar */

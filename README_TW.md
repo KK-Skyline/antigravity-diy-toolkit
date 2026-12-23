@@ -12,7 +12,7 @@
 
 *四層合成示意圖，非實機截圖。按 Alt+R 可調整可讀性。*
 
-[`MITNC-1.0`](LICENSE)  [`Windows · 2.42.0 · 部分核驗`](docs/VERIFY-2.42.0.md)  `Node.js ≥ 22.12`
+[`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · 部分核驗`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
 [下載 v2.2.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.2.0/antigravity-diy-toolkit-v2.2.0.zip) · 動態桌布縮放與恢復、分區自適應壓克力
 
@@ -29,7 +29,7 @@
 
 ## 先說說現在的版本邊界
 
-**Windows · Antigravity 2.42.0** 的 12 月 18 日紀錄包括 14/14 個錨點、三種外掛組合的沙箱檢查，以及重新注入後中文介面和一張動態場景恢復的實機觀察。該次未開 CDP。12 月 19 日另測了選關與管理頁導覽，包括無頭瀏覽器往返。未重跑完整回歸，也未逐條檢查新增翻譯。 [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
+**Windows · Antigravity 2.43.0** 的 12 月 22 日紀錄包括 14/14 個錨點、三種外掛組合的沙箱檢查，以及 `--wallpaper --close-app` 重新注入後的實機確認（置中黑幕無 16px 柵格、輸入艙壓克力正常、左欄文字無黑閃）。該次未開 CDP，也未逐條檢查 `2.43.0` 新增翻譯（社群詞典仍固定在 `v2.42.0`）。上一版 `2.42.0` 紀錄一併保留。 [2.43.0](docs/VERIFY-2.43.0.md) · [2.42.0](docs/VERIFY-2.42.0.md) · [HANDOFF](HANDOFF.md)
 
 Antigravity 以後還會更新。先照下面的自檢跑一遍，再決定要重新注入，還是修錨點。
 
