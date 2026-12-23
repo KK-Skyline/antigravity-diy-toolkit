@@ -1163,16 +1163,17 @@ for (const stop of [
     const boltStrokes = strokeCount;
     assert.ok(boltStrokes >= idleStrokes + 6, `Micro-lightning must add multi-pass bolt, branch, and ridge-sheen strokes (idle=${idleStrokes}, bolt=${boltStrokes})`);
 
-    // Editor clear within 1200ms must NOT double-fire lightning
+    // Editor clear within 1200ms must NOT double-fire lightning (advance past progress >= 0.92 so a rogue second bolt would emit a 2nd glow)
     sEditor.textContent = 'hi';
     stormNow = 2200;
     for (const fn of (stormDom.docListeners.input || [])) fn({ target: sEditor });
     sEditor.textContent = '';
     stormNow = 2300;
-    gradCount = 0;
     for (const fn of (stormDom.docListeners.input || [])) fn({ target: sEditor });
     flushStorm(2316);
-    assert.equal(gradCount, 1, 'Cooldown must prevent double-bolt when send also clears the editor (same active bolt = 1 glow)');
+    gradCount = 0;
+    flushStorm(2366);
+    assert.equal(gradCount, 1, 'Cooldown must prevent double-bolt when send also clears the editor (a second bolt would emit 2 glows by +66ms)');
 
     // Switching to off cleanly unmounts; switching back to snow & frost-storm remounts cleanly
     stormApi.setState({ composerWeather: 'off' });
@@ -1512,6 +1513,60 @@ for (const stop of [
         fakeBus.emit('wallpaper:frame', { bins: [7, 8, 9] });
         assert.equal(frameCsCalls, 0, 'Unchanged wallpaper:frame emissions must not re-run getComputedStyle');
         assert.equal(framePropWrites, 0, 'Unchanged wallpaper:frame emissions must not rewrite root CSS vars');
+    }
+
+    // Verify setState({ composerWeather }) immediately updates an open sidebar popover
+    wxBtn.dispatch('click', { stopPropagation() {} });
+    const popHostOpen = wxBody.children.find(c => c.id === 'ag-weather-popover-host');
+    assert.ok(popHostOpen, 'Popover must be open before external setState test');
+    wxApi.setState({ composerWeather: 'frost-storm' });
+    assert.match(popHostOpen.shadowRoot.innerHTML, /aria-checked="true"[^>]*data-weather-val="frost-storm"/, 'External setState must refresh open popover active state immediately');
+
+    // Verify ArrowDown/ArrowUp keyboard cycling and outside pointerdown dismissal
+    const kbItems = [0, 1, 2].map(() => ({ focused: false, focus() { this.focused = true; } }));
+    popHostOpen.shadowRoot.querySelectorAll = (sel) => sel === '[role="menuitemradio"]' ? kbItems : [];
+    popHostOpen.shadowRoot.activeElement = kbItems[0];
+    popHostOpen.shadowRoot.dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+    assert.equal(kbItems[1].focused, true, 'ArrowDown must move focus to next menuitemradio');
+    popHostOpen.shadowRoot.activeElement = kbItems[0];
+    popHostOpen.shadowRoot.dispatch('keydown', { key: 'ArrowUp', preventDefault() {} });
+    assert.equal(kbItems[2].focused, true, 'ArrowUp from first item must wrap focus to last menuitemradio');
+    for (const fn of (wxDom.docListeners.pointerdown || [])) fn({ target: wxBody, composedPath: () => [wxBody] });
+    assert.equal(wxBody.children.some(c => c.id === 'ag-weather-popover-host'), false, 'Outside pointerdown must close popover');
+
+    // Verify repeated unchanged applyStateToDom/sync does not rewrite the sidebar icon SVG markup
+    let iconWrites = 0;
+    const origIconDesc = Object.getOwnPropertyDescriptor(wxBtn.__agIcon, 'innerHTML');
+    Object.defineProperty(wxBtn.__agIcon, 'innerHTML', {
+        configurable: true,
+        get: () => origIconDesc.get.call(wxBtn.__agIcon),
+        set: (v) => { iconWrites++; origIconDesc.set.call(wxBtn.__agIcon, v); }
+    });
+    wxApi.setState({ cursorGlow: false });
+    assert.equal(iconWrites, 0, 'Unchanged weather mode/open state must not rebuild sidebar SVG icon');
+
+    // Verify zh-TW and en localized sidebar button labels and concise popover descriptions
+    for (const [loc, expectedRow, expectedDesc] of [
+        ['zh-TW', '微氣候', '細雨、六角冰花與克制微閃電'],
+        ['en', 'Weather', 'Rain, ice flowers &amp; micro-arcs']
+    ]) {
+        const lBody = makeWxEl('body', { isConnected: true });
+        const lNav = makeWxEl('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, isConnected: true });
+        lNav.appendChild(makeWxEl('button', { attrs: { 'data-testid': 'plugins-button' }, textContent: 'Plugins', isConnected: true }));
+        lBody.appendChild(lNav);
+        const lDom = createDomStub();
+        lDom.sandbox.document.body = lBody;
+        lDom.sandbox.document.createElement = (tag) => makeWxEl(tag);
+        lDom.sandbox.document.querySelector = (sel) => sel.includes('sidebar-navigation-items') ? lNav : null;
+        lDom.sandbox.document.querySelectorAll = () => [];
+        lDom.sandbox.window.getComputedStyle = () => ({});
+        vm.runInNewContext(runtimeSrc, lDom.sandbox);
+        lDom.sandbox.module.exports({ locale: loc });
+        const lBtn = lNav.children.find(c => c.id === 'ag-weather-sidebar-btn');
+        assert.ok(lBtn && lBtn.textContent.includes(expectedRow), `Locale ${loc} must render row label ${expectedRow}`);
+        lBtn.dispatch('click', { stopPropagation() {} });
+        const lPop = lBody.children.find(c => c.id === 'ag-weather-popover-host');
+        assert.ok(lPop.shadowRoot.innerHTML.includes(expectedDesc.replace('&amp;', '&')), `Locale ${loc} must render concise description`);
     }
 
     // Re-open and dismiss with Escape

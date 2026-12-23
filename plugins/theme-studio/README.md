@@ -50,6 +50,7 @@
 `studio_runtime.js` 会读取并同步 `localStorage['ag.modernUiStudio.v1']` 中的运行时状态对象，并在 `<html>` 写入对应的 `data-ag-*` 属性与 CSS 变量（同时向调用方返回 `getState()` / `setState(patch)` 接口）：
 
 - `style` / `motion`：主题风格与弹簧动效档位
+- `composerWeather`：`frost-storm`（默认）| `snow` | `off`
 - `material`：`auto` | `glass` | `solid`
 - `appearance`：`system` | `dark` | `light`
 - `radiusScale`：圆角倍率（`0.5` – `1.4`，默认 `1`）
@@ -72,7 +73,7 @@
 > 输入舱边框的全部候选方案、现役版本与“边框上方白线”问题的根因和复现，见 [docs/COMPOSER_BORDER_CANDIDATES.md](../../docs/COMPOSER_BORDER_CANDIDATES.md)。
 
 - **Prompt Composer 常驻 8 秒光学巡航边框**：`[data-ob-primary]` 提示词输入舱的光学巡航光斑保持常驻运行（8 秒顺时针等弧长圆角巡航），只要页面处于可见状态、当前样式不是 `native-baseline` 且系统未启用 `prefers-reduced-motion: reduce` 即持续驱动 `--ob-lx` / `--ob-ly`。`[data-ob-primary]` 与 `cursorGlow: false`、窗口失焦暂停（`data-ag-window-inactive="true"`）以及 `aurora-pulse` 聚焦叠层完全解耦。
-- **输入舱上方微气候动画（默认 `frost-storm` 冰花雷雨，可切回 `snow` / `off`）**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`data-ob-weather-mode`、`translate="no"`），排除折叠态悬浮胶囊（`.agy-floating-composer-pill` / `[data-mode="collapsed"]`），支持深浅色自适配，空闲上限 ~30fps、爆发/闪电期间升至 60fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画（无闪电）。左侧栏「壁纸」正下方（无壁纸按钮时紧随「插件」）挂载 `#ag-weather-sidebar-btn`（「微气候」/「微氣候」/ `Weather`），点击弹出 `248px` 宽的近实色 Shadow DOM 小菜单（`#ag-weather-popover-host`，不叠加额外 `backdrop-filter` 模糊），通过 `applyComposerWeather` 快路径热切换并写入 `localStorage`（不触发全页样式/光学重算，关闭浮层后移除宿主节点）。
+- **输入舱上方微气候动画（默认 `frost-storm` 冰花雷雨，可切回 `snow` / `off`）**：`studio_runtime.js` 中的 `createHolidaySnowController()` 会在 `#antigravity.agentSidePanelInputBox` 卡片上方常驻挂载 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px`，`pointer-events: none`、`data-ob-owned`、`data-ob-weather-mode`、`translate="no"`），排除折叠态悬浮胶囊（`.agy-floating-composer-pill` / `[data-mode="collapsed"]`），支持深浅色自适配，空闲上限 ~30fps、爆发/闪电期间升至 60fps，并在 `document.hidden`、离屏（`IntersectionObserver`）与 `prefers-reduced-motion: reduce` 时自动停帧或退化为单帧静画（无闪电）。左侧栏「壁纸」正下方（无壁纸按钮时紧随「插件」）挂载 `#ag-weather-sidebar-btn`（「微气候」/「微氣候」/ `Weather`），点击弹出 `256px` 宽的近实色 Shadow DOM 小菜单（`#ag-weather-popover-host`，不叠加额外 `backdrop-filter` 模糊），通过 `applyComposerWeather` 快路径热切换并写入 `localStorage`（不触发全页样式/光学重算，关闭浮层后移除宿主节点）。
   - `frost-storm`（默认）：26 条斜向细雨（击中霜脊溅水花与微涟漪）、14 朵旋转六角晶体冰花、凝霜圆角棱脊，以及严格限制在 `124px` 画布内的克制微电弧（干净纤细的 8–10 段弧线、1–2 条轻分叉，每 6–14 秒偶发双闪，零全屏闪白、无 `shadowBlur`）。电弧前 `~60ms` 由上而下划落，触脊带出柔和单点椭圆微光、5–8 颗细微带尾电屑与沿霜脊外扩的纤细光波；打字爆发晶屑，发送或清空编辑区触发一次冰花碎屑 + 微电弧（共享 `1200ms` 冷却防双闪）。
   - `snow`：完整保留原版 34 颗雪花飘落、圆角积雪脊与打字 5 / 清空 22 喷雪粒子效果。
 - **纯正色相与运行态零白色波纹**：

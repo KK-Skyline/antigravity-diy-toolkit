@@ -60,6 +60,10 @@ module.exports = function mountLauncher(labels, showShortcut) {
         return cur && cur.parentElement === container ? cur : null;
     }
 
+    function isForeignInjected(el) {
+        return el?.id === 'ag-weather-sidebar-btn' || Boolean(el?.hasAttribute?.('data-ob-owned'));
+    }
+
     function findSidebarTarget() {
         let nav = document.querySelector?.(SIDEBAR_NAV_SELECTOR) || null;
         if (!nav || !isVisibleBox(nav)) {
@@ -67,7 +71,7 @@ module.exports = function mountLauncher(labels, showShortcut) {
             if (!sidebar) return null;
             const btns = Array.from(sidebar.querySelectorAll?.('button, [role="button"], a') || []);
             const anchorBtn = btns.find(el => {
-                if (!isVisibleBox(el)) return false;
+                if (isForeignInjected(el) || !isVisibleBox(el)) return false;
                 const tid = el.getAttribute?.('data-testid') || '';
                 if (tid === 'plugins-button' || tid === 'automations-button') return true;
                 return SIDEBAR_ANCHOR_RE.test(normMenuText(el.textContent));
@@ -76,7 +80,7 @@ module.exports = function mountLauncher(labels, showShortcut) {
             let container = anchorBtn.parentElement;
             if (container && container !== sidebar) {
                 const siblingBtns = Array.from(container.querySelectorAll?.('button, [role="button"], a') || [])
-                    .filter(el => el !== button && isVisibleBox(el));
+                    .filter(el => el !== button && !isForeignInjected(el) && isVisibleBox(el));
                 if (siblingBtns.length <= 1 && container.parentElement && container.parentElement !== sidebar) {
                     container = container.parentElement;
                 }
@@ -86,7 +90,7 @@ module.exports = function mountLauncher(labels, showShortcut) {
         }
 
         const navBtns = Array.from(nav.querySelectorAll?.('button, [role="button"], a') || [])
-            .filter(el => el !== button && isVisibleBox(el));
+            .filter(el => el !== button && !isForeignInjected(el) && isVisibleBox(el));
         if (!navBtns.length) return null;
 
         const matchBy = (re, tid) => navBtns.find(el => {

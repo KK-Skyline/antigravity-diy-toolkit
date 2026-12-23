@@ -45,6 +45,7 @@
         { id: 'snow', label: '冬雪' },
         { id: 'off', label: '关闭' }
     ];
+    const isValidWeather = (v) => COMPOSER_WEATHERS.some(w => w.id === v);
 
     const WEATHER_I18N = {
         'zh-CN': {
@@ -72,7 +73,7 @@
             title: 'Composer Weather',
             ariaOpen: 'Switch composer weather',
             items: {
-                'frost-storm': { label: 'Frost Storm', desc: 'Fine rain, ice crystals & micro-arcs' },
+                'frost-storm': { label: 'Frost Storm', desc: 'Rain, ice flowers & micro-arcs' },
                 snow: { label: 'Snow', desc: 'Original snowfall & drift ridge' },
                 off: { label: 'Off', desc: 'Hide composer weather overlay' }
             }
@@ -335,7 +336,7 @@ function createObsidianOptics(win, doc, configuration) {
 
             function activeWeather() {
                 const raw = settings().composerWeather;
-                return COMPOSER_WEATHERS.some(w => w.id === raw) ? raw : 'frost-storm';
+                return isValidWeather(raw) ? raw : 'frost-storm';
             }
 
             function rng() {
@@ -1076,7 +1077,9 @@ function createObsidianOptics(win, doc, configuration) {
                 inTick = true;
                 try {
                     syncCanvasSize();
-                    const activeBurst = puffs.length || splashes.length || shards.length || ripples.length || bolts.length;
+                    // Exclude ambient rain splashes/ripples so idle frost-storm keeps the ~30fps budget.
+                    // 排除常驻细雨溅水/涟漪，确保空闲态 frost-storm 维持约 30fps 帧率上限。
+                    const activeBurst = puffs.length || shards.length || bolts.length;
                     const minStep = activeBurst ? 16 : 33;
                     if (activeBurst || !lastDraw || ts - lastDraw >= minStep) {
                         if (!startTime) startTime = ts;
@@ -1240,6 +1243,7 @@ function createObsidianOptics(win, doc, configuration) {
                 bolts = [];
                 lastW = 0;
                 lastDpr = 0;
+                prevTextLen = 0;
                 currentWeather = null;
             }
 
@@ -1615,7 +1619,7 @@ function createObsidianOptics(win, doc, configuration) {
             }
             if (!composer?.contains(event.target)) return;
             const node = event.target?.closest?.('button, [role="button"], [role="combobox"]');
-            if (node?.matches?.('[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"]') &&
+            if (node?.matches?.('[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"], button[aria-label="傳送"], button[aria-label="發送"]') &&
                 !node.disabled && node.getAttribute?.('aria-disabled') !== 'true' &&
                 !node.classList?.contains?.('cursor-not-allowed')) {
                 winterSnow.onSend();
@@ -1665,7 +1669,7 @@ function createObsidianOptics(win, doc, configuration) {
             else queue();
         }, true);
         function refreshWeather() {
-            if (enabled && scope && composer) {
+            if (enabled && scope?.isConnected && composer?.isConnected) {
                 winterSnow.sync(scope, composer);
                 return;
             }
@@ -1683,7 +1687,7 @@ function createObsidianOptics(win, doc, configuration) {
         const DEFAULTS = {
             style: opts.defaultStyle || 'liquid-glass',
             motion: opts.defaultMotion || 'fluid',
-            composerWeather: COMPOSER_WEATHERS.some(w => w.id === opts.composerWeather) ? opts.composerWeather : 'frost-storm',
+            composerWeather: isValidWeather(opts.composerWeather) ? opts.composerWeather : 'frost-storm',
             material: 'auto',
             appearance: 'system',
             radiusScale: 1,
@@ -1703,7 +1707,7 @@ function createObsidianOptics(win, doc, configuration) {
                 return {
                     style: STYLES.some(s => s.id === parsed.style) ? parsed.style : DEFAULTS.style,
                     motion: MOTIONS.some(m => m.id === parsed.motion) ? parsed.motion : DEFAULTS.motion,
-                    composerWeather: COMPOSER_WEATHERS.some(w => w.id === parsed.composerWeather) ? parsed.composerWeather : DEFAULTS.composerWeather,
+                    composerWeather: isValidWeather(parsed.composerWeather) ? parsed.composerWeather : DEFAULTS.composerWeather,
                     material: MATERIALS.some(m => m.id === parsed.material) ? parsed.material : DEFAULTS.material,
                     appearance: APPEARANCES.some(a => a.id === parsed.appearance) ? parsed.appearance : DEFAULTS.appearance,
                     radiusScale: typeof parsed.radiusScale === 'number' ? Math.min(1.4, Math.max(0.5, parsed.radiusScale)) : 1,
@@ -2021,6 +2025,7 @@ function createObsidianOptics(win, doc, configuration) {
             let observedNav = null;
             let lastStyleRef = null;
             let lastPopoverKey = '';
+            let lastBtnKey = '';
             let resyncRaf = 0;
 
             function weatherIconSvg(mode, size) {
@@ -2084,7 +2089,7 @@ function createObsidianOptics(win, doc, configuration) {
                 if (typeof nav.querySelectorAll !== 'function') return null;
 
                 const navBtns = Array.from(nav.querySelectorAll('button, [role="button"], a') || [])
-                    .filter(el => el !== button && isVisibleBox(el));
+                    .filter(el => el !== button && !el?.hasAttribute?.('data-ob-owned') && isVisibleBox(el));
                 if (!navBtns.length) return null;
 
                 const matchBy = (re, tid) => navBtns.find(el => {
@@ -2123,7 +2128,6 @@ function createObsidianOptics(win, doc, configuration) {
                     if (cs.fontSize) btn.style.setProperty('--ag-wx-font-size', cs.fontSize);
                     if (cs.fontWeight) btn.style.setProperty('--ag-wx-font-weight', cs.fontWeight);
                     if (cs.borderRadius && cs.borderRadius !== '0px') btn.style.setProperty('--ag-wx-radius', cs.borderRadius);
-                    if (cs.color) btn.style.setProperty('--ag-wx-fg', cs.color);
                 }
                 const refIcon = typeof styleRef.querySelector === 'function' ? styleRef.querySelector('svg') : null;
                 const iconRect = refIcon && typeof refIcon.getBoundingClientRect === 'function' ? refIcon.getBoundingClientRect() : null;
@@ -2134,7 +2138,10 @@ function createObsidianOptics(win, doc, configuration) {
 
             function updateButtonView() {
                 if (!button) return;
-                const mode = COMPOSER_WEATHERS.some(w => w.id === state.composerWeather) ? state.composerWeather : 'frost-storm';
+                const mode = isValidWeather(state.composerWeather) ? state.composerWeather : 'frost-storm';
+                const btnKey = `${mode}:${popoverOpen ? 1 : 0}`;
+                if (btnKey === lastBtnKey) return;
+                lastBtnKey = btnKey;
                 const item = loc.items[mode] || loc.items['frost-storm'];
                 button.setAttribute('data-ag-weather-mode', mode);
                 button.setAttribute('aria-expanded', popoverOpen ? 'true' : 'false');
@@ -2201,13 +2208,14 @@ function createObsidianOptics(win, doc, configuration) {
                 const isLight = detectAppearance() === 'light';
                 const popKey = `${isLight ? 'l' : 'd'}:${state.composerWeather}`;
                 if (shadow.__agWeatherBound && lastPopoverKey === popKey) return;
+                const hadMenuFocus = Boolean(shadow.activeElement && shadow.activeElement !== document.body);
                 lastPopoverKey = popKey;
                 const rect = button && typeof button.getBoundingClientRect === 'function'
                     ? button.getBoundingClientRect()
                     : { left: 16, right: 220, top: 200, bottom: 232 };
                 const vw = window.innerWidth || 1280;
                 const vh = window.innerHeight || 720;
-                const popW = 248;
+                const popW = 256;
                 const popH = 188;
                 let left;
                 let top;
@@ -2309,7 +2317,7 @@ function createObsidianOptics(win, doc, configuration) {
                             : null;
                         if (!target) return;
                         const val = target.getAttribute('data-weather-val');
-                        if (!val || !COMPOSER_WEATHERS.some(w => w.id === val)) return;
+                        if (!val || !isValidWeather(val)) return;
                         if (val === state.composerWeather) {
                             closePopover(true);
                             return;
@@ -2337,6 +2345,10 @@ function createObsidianOptics(win, doc, configuration) {
                         const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
                         if (typeof items[nextIdx].focus === 'function') items[nextIdx].focus();
                     });
+                }
+                if (hadMenuFocus && typeof shadow.querySelector === 'function') {
+                    const activeOpt = shadow.querySelector('.opt.active') || shadow.querySelector('.opt');
+                    if (activeOpt && typeof activeOpt.focus === 'function') activeOpt.focus();
                 }
             }
 
@@ -2428,6 +2440,7 @@ function createObsidianOptics(win, doc, configuration) {
                 closePopover(false);
                 syncNavObserver(null);
                 lastStyleRef = null;
+                lastBtnKey = '';
                 if (button && button.isConnected) {
                     if (typeof button.remove === 'function') button.remove();
                     else if (button.parentElement && typeof button.parentElement.removeChild === 'function') {
@@ -2456,6 +2469,7 @@ function createObsidianOptics(win, doc, configuration) {
                     button = (typeof document.getElementById === 'function' ? document.getElementById(BTN_ID) : null) || createButton();
                     if (!button) return;
                     freshBtn = true;
+                    lastBtnKey = '';
                 }
                 const needsInsert = button.parentElement !== nav
                     || (stableAnchor && button.previousElementSibling !== insertAfter);
@@ -2475,7 +2489,12 @@ function createObsidianOptics(win, doc, configuration) {
                 syncNavObserver(nav);
             }
 
-            return { sync, updateView: updateButtonView, close: () => closePopover(false) };
+            return {
+                sync,
+                updateView: updateButtonView,
+                syncPopover: () => { if (popoverOpen) renderPopover(); },
+                close: () => closePopover(false)
+            };
         }
         const sidebarWeather = createSidebarWeatherControl();
 
@@ -2488,13 +2507,14 @@ function createObsidianOptics(win, doc, configuration) {
         }
 
         function applyComposerWeather(val) {
-            if (!COMPOSER_WEATHERS.some(w => w.id === val)) return;
+            if (!isValidWeather(val)) return;
             state.composerWeather = val;
             saveState(state);
             const html = document.documentElement;
             if (html) setAttrIfChanged(html, 'data-ag-composer-weather', state.composerWeather);
             obsidian.refreshWeather();
             sidebarWeather.updateView();
+            sidebarWeather.syncPopover();
             if (showSwitcher) {
                 const host = document.getElementById(HOST_ID);
                 if (host && host.shadowRoot) renderSwitcher(host.shadowRoot);
@@ -2678,7 +2698,13 @@ function createObsidianOptics(win, doc, configuration) {
                 else if (action === 'motion' && val) state.motion = val;
                 else if (action === 'material' && val) { state.material = val; useVt = true; }
                 else if (action === 'appearance' && val) { state.appearance = val; useVt = true; }
-                else if (action === 'composerWeather' && val) state.composerWeather = val;
+                else if (action === 'composerWeather' && val) {
+                    if (isValidWeather(val)) {
+                        playSfx('click');
+                        applyComposerWeather(val);
+                    }
+                    return;
+                }
                 else if (action === 'sfxTheme' && val) state.sfxTheme = val;
                 else if (action === 'reset') { state = { ...DEFAULTS, panelOpen: true }; useVt = true; }
                 else return;
@@ -2915,7 +2941,7 @@ function createObsidianOptics(win, doc, configuration) {
             setState: (patch) => {
                 const nextPatch = patch || {};
                 const keys = Object.keys(nextPatch);
-                if (keys.length === 1 && keys[0] === 'composerWeather' && COMPOSER_WEATHERS.some(w => w.id === nextPatch.composerWeather)) {
+                if (keys.length === 1 && keys[0] === 'composerWeather' && isValidWeather(nextPatch.composerWeather)) {
                     applyComposerWeather(nextPatch.composerWeather);
                     return;
                 }

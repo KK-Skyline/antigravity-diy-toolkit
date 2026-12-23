@@ -472,6 +472,25 @@ function testRendererPositioning() {
         assert.equal(delayed.body.querySelectorAll('#ag-hub-launcher-btn').length, 1);
     }
 
+    // 4b. Exclude foreign [data-ob-owned] / #ag-weather-sidebar-btn even when plugins & automations are absent
+    {
+        const coexist = runInDom([], { short: '壁纸', open: '打开壁纸选择库', failure: '无法打开壁纸选择库。' }, (makeEl, body) => {
+            const sidebar = makeEl('aside', { className: 'bg-sidebar' });
+            const nav = makeEl('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, _rect: { left: 10, right: 220, top: 40, bottom: 200, width: 210, height: 160 } });
+            const newChat = makeEl('button', { textContent: '新建会话', attrs: { 'data-testid': 'new-conversation-button' }, _rect: { left: 10, right: 220, top: 44, bottom: 76, width: 210, height: 32 }, _computedStyle: { color: 'rgb(240, 244, 248)', fontSize: '13px' } });
+            const weatherBtn = makeEl('button', { id: 'ag-weather-sidebar-btn', textContent: '微气候', attrs: { 'data-ob-owned': '' }, _rect: { left: 10, right: 220, top: 80, bottom: 112, width: 210, height: 32 }, _computedStyle: { color: 'rgb(240, 244, 248)', fontSize: '13px' } });
+            weatherBtn.hasAttribute = (k) => Object.prototype.hasOwnProperty.call(weatherBtn.attrs, k);
+            nav.appendChild(newChat);
+            nav.appendChild(weatherBtn);
+            sidebar.appendChild(nav);
+            body.appendChild(sidebar);
+        });
+        const nav = coexist.body.querySelector('[data-testid="sidebar-navigation-items"]');
+        assert.equal(coexist.button.dataset.agLauncherMode, 'sidebar');
+        assert.equal(nav.children.indexOf(coexist.button), 1, 'launcher must anchor before #ag-weather-sidebar-btn when plugins/automations are absent');
+        assert.equal(nav.children[2].id, 'ag-weather-sidebar-btn', 'weather control must remain after launcher button without observer ping-pong');
+    }
+
     // 5. Legacy non-sidebar topbar fallback: only when NO sidebar shell is present
     const topbarBtn = runInDom([
         { text: '文件', rect: { left: 90, right: 126, top: 4, bottom: 28, width: 36, height: 24 } },

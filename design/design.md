@@ -90,7 +90,7 @@ components:
 
 ## Overview
 
-用于 Antigravity 的提示词输入区。视觉参考以输入舱的 2K 特写 `zoom_2k_composer_closeup.png` 为主，全景 `ref_2560x1440_2k.png` 用于核对输入舱位置和比例。最终动效以本次确认的 8 秒常驻连续巡航、纯正色相无白波纹光谱与输入舱上方冬季飘雪动画为准。设计范围是输入区、内部控件和 P4–P7 附属浮层。当前阶段为前端设计开发：`Modern UI Studio` 配置入口（`#ag-ui-studio-host` 悬浮胶囊与 `Ctrl+Alt+U` 面板）默认隐藏（`showSwitcher: false`，配置细则见 [Theme Studio 说明](../plugins/theme-studio/README.md)），实机输入舱默认不注入占位遥测按钮（`showPlaceholderTelemetry: false`），并显式保留 `Start Voice mode` 的白色胶囊与 `#090C10` 官配黑色图标。样板中的模型与档位、权限选项、吞吐、缓存和上下文读数用于示意。宿主的真实指标与压缩操作待权威数据和能力接口确认后接入。
+用于 Antigravity 的提示词输入区。视觉参考以输入舱的 2K 特写 `zoom_2k_composer_closeup.png` 为主，全景 `ref_2560x1440_2k.png` 用于核对输入舱位置和比例。最终动效以本次确认的 8 秒常驻连续巡航、纯正色相无白波纹光谱与输入舱上方微气候动画（默认 `frost-storm` 冰花雷雨，可切回 `snow` 冬雪或 `off` 关闭）为准。设计范围是输入区、内部控件和 P4–P7 附属浮层。当前阶段为前端设计开发：`Modern UI Studio` 配置入口（`#ag-ui-studio-host` 悬浮胶囊与 `Ctrl+Alt+U` 面板）默认隐藏（`showSwitcher: false`，配置细则见 [Theme Studio 说明](../plugins/theme-studio/README.md)），实机输入舱默认不注入占位遥测按钮（`showPlaceholderTelemetry: false`），并显式保留 `Start Voice mode` 的白色胶囊与 `#090C10` 官配黑色图标。样板中的模型与档位、权限选项、吞吐、缓存和上下文读数用于示意。宿主的真实指标与压缩操作待权威数据和能力接口确认后接入。
 
 [交互样板间](deep_obsidian_orbit.html) · [Theme Studio 样式](../plugins/theme-studio/studio.css) · [Theme Studio 渲染层](../plugins/theme-studio/studio_runtime.js) · [Theme Studio 说明](../plugins/theme-studio/README.md)
 
@@ -139,13 +139,19 @@ components:
 
 在宿主运行态下，同步抑制原生白色波纹与泛白扫光（`[data-testid="pending-bubble-pulse"]`、`.animate-shimmer-text` / `.shimmer-text-*`、`.skeleton-shimmer*`、`[data-testid="decision-card-blocking-ring"]`、`.animate-pulse*`、`.animate-unread-ping`、`.animate-download-halo` 等）以及 `running-items-panel` 旋转叠加框，保留所有图标与文本原有色彩。键盘焦点由独立焦点样式表达。
 
-### 冬季飘雪动画（常驻）
+### 输入舱微气候动画（默认 `frost-storm`，可切 `snow` / `off`）
 
-输入舱卡片上方通过 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px; pointer-events: none`）常驻渲染冬季飘雪与圆角积雪脊：包含 34 颗随风摇曳雪花、雪花落积融合的积雪高度场以及键入/清空时的喷雪粒子（`puff`），按深浅色自动切换雪花与积雪色调，空闲帧率上限约 30fps，并在离屏时由 `IntersectionObserver` 自动停帧。
+输入舱卡片上方通过 `[data-testid="holiday-snow-overlay"]`（`<canvas aria-hidden="true">`，`left: -16px; top: -101px; height: 124px; pointer-events: none`、`data-ob-weather-mode`）渲染微气候动画，左侧栏「壁纸」正下方挂载「微气候」行与 `256px` Shadow DOM 切换浮层（快路径热切换并写入 `localStorage['ag.modernUiStudio.v1']` 的 `composerWeather`）：
+
+- **`frost-storm`（默认，冰花雷雨）**：26 条斜向细雨（击脊溅水花与微涟漪）、14 朵旋转六角晶体冰花、凝霜圆角棱脊，以及严格限制在 `124px` 画布内的克制微电弧（干净纤细的 8–10 段弧线、1–2 条轻分叉，每 6–14 秒偶发双闪，零全屏闪白、无 `shadowBlur`）。电弧前 `~60ms` 由上而下划落，触脊带出柔和单点椭圆微光、5–8 颗带尾电屑与沿霜脊外扩的纤细光波；发送/清空编辑区触发一次晶屑 + 微电弧（共享 `1200ms` 冷却防双闪）。
+- **`snow`（冬雪）**：保留原版 34 颗摇曳雪花、落积融合积雪高度场与键入/清空喷雪粒子（`puff`）。
+- **`off`（关闭）**：卸载画布并停止调度动画帧。
+
+三种模式均按深浅色自适配，空闲上限约 30fps（爆发/闪电期间升至 60fps），并在离屏时由 `IntersectionObserver` 自动停帧。
 
 ### 降级
 
-`prefers-reduced-motion: reduce` 停用巡航和浮层进入动画，冬季飘雪退化为单帧静画，保留静态边框与可操作的控件。页面隐藏（`document.hidden`）或切换到 Theme Studio 的 `native-baseline` 原版对照时，停止调度巡航与飘雪帧；关闭 `cursorGlow` 仅关闭模型胶囊、输入舱浮层与遥测面板的次级光标光效，不中断输入舱主边框巡航。
+`prefers-reduced-motion: reduce` 停用巡航和浮层进入动画，微气候退化为单帧静画（无闪电、无连续 rAF 循环），保留静态边框与可操作的控件。页面隐藏（`document.hidden`）或切换到 Theme Studio 的 `native-baseline` 原版对照时，停止调度巡航与天气帧；关闭 `cursorGlow` 仅关闭模型胶囊、输入舱浮层与遥测面板的次级光标光效，不中断输入舱主边框巡航。
 
 ## 渲染候选
 
@@ -155,6 +161,6 @@ components:
 
 - 将视觉接管限定在真实输入舱与由它打开的附属浮层。侧栏、舞台、对话流、全局设置与现有主题默认值沿用宿主。编辑器、终端、代码块、内置浏览器区域保留原有样式与交互。
 - 保留宿主对附件、模型、权限、语音入口与编辑器的原生操作和语义。共享光学代码在样板间与 Theme Studio 同步维护。
-- 验收时把巡航完整跑一圈，核对四边与圆角的连续性、冬季雪景在输入舱上方正常落雪、运行态无白色波纹与泛白脉冲、`Start Voice mode` 保持白底黑标，并逐一打开 P4–P7 核对遮挡、锚点、选择和关闭行为。
+- 验收时把巡航完整跑一圈，核对四边与圆角的连续性、微气候画布在输入舱上方正常渲染且切换不卡顿、运行态无白色波纹与泛白脉冲、`Start Voice mode` 保持白底黑标，并逐一打开 P4–P7 核对遮挡、锚点、选择和关闭行为。
 - 用 [定向回归](../tools/theme_studio_v2_regression.mjs) 验证共享光学代码、巡航轨迹与停帧，并用 Chromium 检查样板间与宿主 DOM 测试页。历史演示视频与对照图用于核对光效，图中的吞吐、缓存和上下文数值均是设计夹具数据。客户端实机验证在加载部署版本后进行。
 

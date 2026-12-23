@@ -1780,18 +1780,20 @@ html[data-ag-style]:not([data-ag-style="native-baseline"])[data-ag-appearance="l
   pointer-events: none;
   user-select: none;
 }
-html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn:hover {
-  background: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09)) !important;
-}
-html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn[aria-expanded="true"] {
-  background: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15)) !important;
-  border-color: var(--ag-sb-tab-selected-border, rgba(255, 255, 255, 0.22)) !important;
-}
-html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn .ag-weather-badge {
-  background: var(--ag-sb-pill-bg, rgba(255, 255, 255, 0.12)) !important;
-  color: var(--ag-sb-pill-text, var(--ag-sb-text-muted, rgb(var(--ag-fg)))) !important;
-  border: 1px solid var(--ag-sb-pill-border, rgba(255, 255, 255, 0.16));
-  opacity: .92;
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn:hover {
+    background: var(--ag-sb-tab-hover-bg, rgba(255, 255, 255, 0.09)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn[aria-expanded="true"] {
+    background: var(--ag-sb-tab-selected-bg, rgba(255, 255, 255, 0.15)) !important;
+    border-color: var(--ag-sb-tab-selected-border, rgba(255, 255, 255, 0.22)) !important;
+  }
+  html[data-ag-style][data-ag-appearance]:not([data-ag-style="native-baseline"])[data-ag-material="glass"] #ag-weather-sidebar-btn .ag-weather-badge {
+    background: var(--ag-sb-pill-bg, rgba(255, 255, 255, 0.12)) !important;
+    color: var(--ag-sb-pill-text, var(--ag-sb-text-muted, rgb(var(--ag-fg)))) !important;
+    border: 1px solid var(--ag-sb-pill-border, rgba(255, 255, 255, 0.16));
+    opacity: .92;
+  }
 }
 @media (forced-colors: active) {
   #ag-weather-sidebar-btn:hover,

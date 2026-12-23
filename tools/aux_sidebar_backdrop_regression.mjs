@@ -140,6 +140,7 @@ for (const tok of ['--ag-sb-text', '--ag-sb-icon', '--ag-sb-pill-bg', '--ag-sb-f
 }
 assert.match(cleanCss, /\[data-ag-material="glass"\][^\{]*\[data-ob-primary\][\s\S]*?--ag-comp-bg[\s\S]*?backdrop-filter:\s*blur\(var\(--ag-comp-blur,\s*16px\)\)/);
 assert.match(cleanCss, /\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?calc\(100%\s*-\s*236px\)/, 'conversation-view glass scrim must use a smooth vertical gradient feathering out above the bottom composer dock');
+assert.match(cleanCss, /\[data-ag-appearance="light"\]\[data-ag-material="glass"\]\s+\[data-testid="conversation-view"\][\s\S]*?linear-gradient\(\s*180deg,[\s\S]*?transparent\s+calc\(100%\s*-\s*148px\)/, 'studio.css light conversation-view scrim must also use a single continuous vertical gradient fading at bottom 148px');
 for (const [label, sheetPath] of [
   ['studio.css', path.join(ROOT, 'plugins', 'theme-studio', 'studio.css')],
   ['theme-acrylic.css', path.join(ROOT, 'theme-acrylic.css')],
