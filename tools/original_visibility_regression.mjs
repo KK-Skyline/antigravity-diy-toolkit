@@ -447,7 +447,13 @@ test('blur with a not-presentable window waits out backoff until an explicit hid
     assert.equal((await second).type, 'original');
 });
 
-function originalAttemptHarness() {
+function originalAttemptHarness({
+    prepareLocalLookup = async () => new Map(),
+    checkedOriginalSource = (_selected, directories) => {
+        assert.ok(directories instanceof Map, 'source validation receives the prepared drive lookup');
+        return { resourceId: 'resource', projectType: 'original' };
+    }
+} = {}) {
     const closeBegin = source.indexOf('function closeOriginalPlayback(');
     const closeEnd = source.indexOf('// A promoted original', closeBegin);
     const startBegin = source.indexOf('async function startOriginalPlayback(');
@@ -484,7 +490,7 @@ function originalAttemptHarness() {
         { holdsPresentationAttempt: () => true, watchPresentationAttempt: () => ({ on() {}, close() { watcherClosed++; } }) },
         { resourcesPath: '/fixture/resources' }, { existsSync: () => true }, { join: (...parts) => parts.join('/') },
         '/fixture/plugin', { importSharedTexture() {}, sendSharedTexture() {} },
-        () => ({ resourceId: 'resource', projectType: 'original' }),
+        checkedOriginalSource,
         name => {
             if (name === './agWallpaperOriginalSession') return {
                 openOriginalSession(options) {
@@ -505,7 +511,7 @@ function originalAttemptHarness() {
             if (name === './agWallpaperOriginalRuntime') return {};
             throw new Error('Unexpected fixture require: ' + name);
         },
-        () => async () => {}, () => '/fixture/runtime', {}, {}, crypto, error => error?.code || 'Error'
+        () => async () => {}, () => '/fixture/runtime', { prepareLocalLookup }, {}, crypto, error => error?.code || 'Error'
     );
     const owner = {
         effective: true, sender: { isDevToolsOpened: () => false, isDestroyed: () => false }, frame: {},
@@ -521,6 +527,27 @@ function originalAttemptHarness() {
 async function flushMicrotasks() {
     for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 }
+
+test('a drive lookup that finishes after the owner changes cannot open a playback session', async () => {
+    const started = Promise.withResolvers();
+    const lookup = Promise.withResolvers();
+    const fixture = originalAttemptHarness({
+        prepareLocalLookup() {
+            started.resolve();
+            return lookup.promise;
+        },
+        checkedOriginalSource() {
+            assert.fail('a stale owner must not validate the source after the drive lookup');
+        }
+    });
+    const opening = fixture.start();
+    await started.promise;
+    fixture.build.select(undefined);
+    lookup.resolve(new Map());
+    assert.equal(await opening, false);
+    assert.equal(fixture.sessions.length, 0);
+    assert.equal(fixture.owner.originalPlayback, undefined);
+});
 
 test('old transport callbacks and ready results cannot mutate or settle a replacement attempt', async () => {
     const fixture = originalAttemptHarness();
