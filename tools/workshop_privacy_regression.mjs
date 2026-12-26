@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,41 @@ function fixture(t) {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 }
+
+test('a live Windows drive worker leaves its caller directory removable', { skip: process.platform !== 'win32' }, async t => {
+    const directory = fixture(t);
+    const imported = require.resolve('../core/wallpaper_paths');
+    delete require.cache[imported];
+    const checked = require(imported);
+    // Observe the real PowerShell process so an exited worker or fallback cannot pass this test.
+    // 观察真实 PowerShell 进程，避免进程退出或改走备用探测时误判通过。
+    const spawn = t.mock.method(childProcess, 'spawn');
+    const original = process.cwd();
+    try {
+        process.chdir(directory);
+        checked.warmDriveWorker();
+    } finally {
+        process.chdir(original);
+    }
+    const worker = spawn.mock.calls[0].result;
+    try {
+        const lookup = await checked.prepareLocalLookup();
+        assert.equal(checked.hasDriveProbeFailed(lookup), false);
+        assert.ok(worker.pid);
+        assert.equal(worker.killed, false);
+        assert.equal(worker.exitCode, null);
+        assert.equal(worker.signalCode, null);
+        try { fs.rmdirSync(directory); }
+        catch (error) { assert.fail('Removing the caller directory with a live drive worker failed: ' + error.code); }
+    } finally {
+        if (worker.exitCode === null && worker.signalCode === null) {
+            worker.ref();
+            const closed = once(worker, 'close');
+            worker.kill();
+            await closed;
+        }
+    }
+});
 
 test('each Windows lookup reclassifies a drive after its local mapping changes', { skip: process.platform !== 'win32' }, t => {
     const root = fixture(t);

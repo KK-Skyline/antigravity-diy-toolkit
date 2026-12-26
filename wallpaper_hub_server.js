@@ -876,7 +876,6 @@ const server = http.createServer((req, res) => {
                 return;
             }
             let ownsApplyLock = false;
-            let requestId;
             let recorded = false;
             let failedCode;
             const request = { operationId, resourceId, workshopId, requestedAt: Date.now() };
@@ -932,13 +931,18 @@ const server = http.createServer((req, res) => {
                     if (data[name] !== undefined) patch[name] = data[name];
                 }
                 const resource = { id: workshopId, dir: selected.dir, resourceId };
-                requestId = wallpaperState.createRequest({ scope: target.scope, bootstrap: target.bootstrap, config: patch, resource, operationId });
                 const script = path.join(__dirname, 'localization_engine.js');
                 const restartFlag = data.autoRestart === false ? '--no-kill' : '--close-app';
+                const requestId = wallpaperState.createRequest({ scope: target.scope, bootstrap: target.bootstrap, config: patch, resource, operationId });
                 const args = [script, '--wallpaper', '--hub-config-request', requestId, restartFlag];
                 const result = await new Promise(resolve => child_process.execFile(process.execPath, args, {
                     cwd: __dirname, windowsHide: true, shell: false, timeout: APPLY_TIMEOUT_MS
-                }, (error, _stdout, stderr) => resolve({ error, stderr })));
+                }, (error, _stdout, stderr) => resolve({ error, stderr }))).finally(() => {
+                    // The localizer is the last reader. A client can see the response before the route's finally runs.
+                    // 安装器是最后一个读取者。客户端可能在路由的 finally 执行前就收到响应。
+                    try { wallpaperState.removeRequest(requestId); }
+                    catch (error) { recordHubError('CONFIG_REQUEST_CLEANUP_FAILED', error); }
+                });
                 const snapshot = await publicSnapshot(target);
                 const { view: installed } = snapshot;
                 let response = await statusResponse(target, operationId, snapshot);
@@ -987,10 +991,6 @@ const server = http.createServer((req, res) => {
                 }
                 sendJson(res, 500, { success: false, code: 'APPLY_FAILED', error: APPLY_ERRORS.APPLY_FAILED });
             } finally {
-                if (requestId) {
-                    try { wallpaperState.removeRequest(requestId); }
-                    catch (error) { recordHubError('CONFIG_REQUEST_CLEANUP_FAILED', error); }
-                }
                 if (ownsApplyLock) applyInFlight = false;
             }
         }).catch(error => {
