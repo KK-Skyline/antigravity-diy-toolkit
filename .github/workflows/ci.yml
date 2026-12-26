@@ -24,13 +24,6 @@ jobs:
         name: Checkout repository
         uses: actions/checkout@v4
 
-      - &node
-        name: Setup Node.js 22.12.0
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.12.0'
-          cache: npm
-
       - &python
         name: Set up Python for wallpaper previews
         uses: actions/setup-python@v6
@@ -39,11 +32,24 @@ jobs:
 
       - &media
         name: Install image and video dependencies for preview tests
+        id: install_media
+        background: true
         run: 'python -m pip install --only-binary=:all: Pillow==12.3.0 av==18.0.0'
+
+      - &node
+        name: Setup Node.js 22.12.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
 
       - &deps
         name: Install locked dependencies
         run: npm ci --omit=dev
+
+      - &ready
+        name: Wait for image and video dependencies
+        wait: install_media
 
       - name: Run independent Node regressions
         run: >-
@@ -77,10 +83,11 @@ jobs:
         batch: [1, 2, 3]
     steps: &first_apply
       - *checkout
-      - *node
       - *python
       - *media
+      - *node
       - *deps
+      - *ready
       - name: Run first wallpaper application shards
         shell: bash
         env:
