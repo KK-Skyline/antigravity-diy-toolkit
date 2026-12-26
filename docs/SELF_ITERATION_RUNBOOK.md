@@ -111,7 +111,7 @@ node tools/audit_harness_compat.mjs --cdp --json
    gh run view <runId> -R <owner>/<repo> --json jobs
    ```
    必须核对 **`Test (ubuntu-latest, Node 22.12.0)`** 与 **`Test (windows-latest, Node 22.12.0)`** 两个汇总检查的 `conclusion` 均为 `"success"`。每个汇总检查要求对应平台的常规回归和全部首次应用分片成功。排障时查看该平台的 `regressions` 或 `first apply` 任务日志。
-   本地默认运行全套首次应用测试。复现单片时只对 `node --test tools/first_apply_regression.mjs` 设置 `FIRST_APPLY_SHARD=序号/总数`，序号从 1 开始，总数取该平台矩阵长度。三个导入套件仅在第 1 片注册，原版会话测试随常规回归运行。单片通过不能替代完整验证。
+   每个 `first apply` 任务并行运行 3 个独立进程，各自输出 `First apply 序号/总数` 日志组。任一分片失败都会使任务失败。本地默认运行全套首次应用测试。复现单片时只对 `node --test tools/first_apply_regression.mjs` 设置 `FIRST_APPLY_SHARD=序号/总数`，从对应日志组复制这两个数字。三个导入套件仅在第 1 片注册，原版会话测试随常规回归运行。单片通过不能替代完整验证。
 4. 若 CI 失败：通过 `gh run view <runId> -R <owner>/<repo> --log-failed` 排查，**最多允许 1 轮**修复提交；新提交会作废旧 `APPROVE`，必须重新走 Step 5 强模型复审拿到新 SHA 的 `APPROVE` 后再重跑 CI（总计强模型审查上限 ≤ 3 次）；仍失败则保持 Draft PR 并汇报用户。
 5. **仅当**（`Reviewed Commit SHA === HEAD_SHA` 的强模型 `APPROVE` 且双平台 CI 两个汇总检查均为 `"success"`）时执行合入：
    ```bash
