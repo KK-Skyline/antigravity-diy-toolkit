@@ -1,10 +1,8 @@
 # 工程交接与架构备忘（HANDOFF）
 
-> **v2.3.0 发布目标（2026-12-22）** 为当前 `main`（含 `frost-storm` 微气候、无缝居中 `::before` 阅读黑幕、左栏自适应对比度防闪与 `2.43.0` 验证记录；上一版 `v2.2.0` 发布基线为 `496ed2a`）。最近一次兼容验证是 **Antigravity 2.43.0**（[docs/VERIFY-2.43.0.md](docs/VERIFY-2.43.0.md)；上一版基线见 [docs/VERIFY-2.42.0.md](docs/VERIFY-2.42.0.md)）。`9e3ccab` 已合入第七版原生预览模块（DWM 隐去固定宿主、缩放复用预览、隐藏时暂停、返回后恢复、迟到故障有界重开）；`496ed2a` 已合入分区自适应透明亚克力左栏/输入舱（含进对话后的底部渐隐留空与采样器异常隔离）。视觉观感仍以实际打开对话与缩放窗口复核为准。面向用户的安装、恢复与排障见 [README.md](README.md)，升级诊断见 [AGENTS.md](AGENTS.md) 与 [docs/SELF_ITERATION_RUNBOOK.md](docs/SELF_ITERATION_RUNBOOK.md)。
+**交接基线（2026-12-26）**　`main` 的 [`7a497b3`](https://github.com/KK-Skyline/antigravity-diy-toolkit/commit/7a497b3f272bc2121805c50c19ad1a111955fdf2) 已通过 [Ubuntu 和 Windows CI](https://github.com/KK-Skyline/antigravity-diy-toolkit/actions/runs/51983758380)。[工具包 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.3.0) 对应更早的 `652b1c3`。夹具依赖复用 [#7](https://github.com/KK-Skyline/antigravity-diy-toolkit/pull/7) 仍为草稿，七轮对照未显示稳定的整轮提速。
 
-## [工具包 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/tag/v2.3.0)
-
-上一版 `v2.2.0`（`496ed2a`）已通过 [Windows 和 Ubuntu CI](https://github.com/KK-Skyline/antigravity-diy-toolkit/actions/runs/51108740134)。Antigravity 2.43.0 是客户端兼容性记录，工具包与客户端独立编号。
+客户端兼容性单独核验。Windows 上的 [Antigravity 2.43.0 记录](docs/VERIFY-2.43.0.md) 仅覆盖所列场景，历史基线见 [2.42.0](docs/VERIFY-2.42.0.md)。安装与恢复见 [README](README.md)，升级诊断见 [AGENTS.md](AGENTS.md)，双平台检查见[维护手册](docs/SELF_ITERATION_RUNBOOK.md#双平台-ci)。
 
 原版预览仅在 DWM 隐去宿主成功时保持固定尺寸。回退路径仍可能重建，固定尺寸也可能裁边。最小化或隐藏时检查暂停与恢复，单纯失焦仍可播放。可恢复的暂停或设备失效在窗口返回后才上报时，检查 `scheduleReopen` 与 `settleEffective`。可呈现时约 2.05 秒后补发刷新，连续自动重开上限为两次。打开满五分钟后再次故障才重置计数，计时包含隐藏时间。刷新、首帧和持续运动应分别验证。
 
@@ -17,7 +15,7 @@
 | `localization_engine.js` | CLI 安装入口：解析参数、获取事务锁、调用插件编排并写回 `app.asar`（默认 `noKill = true`，运行中重装需传 `--close-app`） |
 | `asar_transaction.mjs` | 安装事务与安全护栏：单实例锁、基线来源确认（`--confirm-unverified-baseline`）、单遍 `inspectArchive` SHA-256 校验、崩溃恢复与外置基线仓库 |
 | `core/asar_fast_patch.mjs` | 内存增量 ASAR 引擎：仅解包 `dist/` 并在内存中重写二进制头部与分块 `integrity.blocks`（单次打包约 2s；设 `AG_DISABLE_FAST_ASAR=1` 可回退全量路径） |
-| `core/host_env.js` / `plugin_loader.js` / `injector.js` | 跨平台安装目录探测、插件清单与配置 Schema 校验、按 `layerOrder` 注入与私有 `__agBus` 错误隔离 |
+| `core/host_env.js` / `core/plugin_loader.js` / `core/injector.js` | 跨平台安装目录探测、插件清单与配置 Schema 校验、按 `layerOrder` 注入与私有 `__agBus` 错误隔离 |
 | `plugins/i18n-zh` | 社区 DOM 引擎负责简繁 UI，主进程仍独立处理菜单、托盘和更新弹窗。运行 `npm run test:localization` 验证。 |
 | `plugins/devtools` | 放开 `dist/debugConsole.js` 门控，并在 `dist/keybindings.js` 兼容 `BaseWindow` 的 `F12` / `Ctrl+Shift+I` |
 | `plugins/wallpaper-engine` | 接通本地 Steam 创意工坊图片、MP4/WebM Range 流（`agWallpaperVideo.js`）与 Windows x64 原版 Scene/Web 预览（第七版 `core/wallpaper_original_capture.node`：DWM 隐去固定宿主、缩放复用预览、最小化或隐藏时暂停与返回后恢复与迟到故障有界重开）；对图片、视频与原版画布执行 `sidebar`/`composer` 双区采样（2.5s），详见 [docs/ORIGINAL_PREVIEW_TRUST.md](docs/ORIGINAL_PREVIEW_TRUST.md) 与 [native-src/README.md](native-src/README.md) |
@@ -27,7 +25,8 @@
 | `plugins/theme-obsidian-blue` | 黑曜石深蓝黑主题，可单独启用或与壁纸叠加 |
 | `plugins/fx-rain` | 场景壁纸三层景深实时雨滴 Canvas（支持 `auto` / `always` / `off`） |
 | `plugins/wallpaper-hub-launcher` | 左侧边栏导航（「新建会话 / 自动化 / 插件」下方）原生同款「壁纸 / 桌布 / Wallpaper」按钮（无侧栏旧版面回退顶栏） + `File` 菜单项 + `Ctrl/Cmd+Alt+W`，按需通过独立进程拉起并探测 `127.0.0.1:3210` |
-| `wallpaper_hub_server.js` | 本地选壁纸服务（`127.0.0.1:3210`）：以用户私有身份密钥验证启动，并校验 Host、Origin 与 CSP。通过私有请求委托安装器在锁内更新用户状态 |
+| `core/wallpaper_paths.js` | Windows 盘符探测进程以 PowerShell 所在目录为工作目录。原版预览复用进程，只共享进行中的探测结果，等待后重验播放归属。改动 `prepareLocalLookup()` 时同步校验[可见性回归](tools/original_visibility_regression.mjs)的异步替身，该套件不在双平台 CI 中。 |
+| `wallpaper_hub_server.js` | 本地选壁纸服务（`127.0.0.1:3210`）：以用户私有身份密钥验证启动，并校验 Host、Origin 与 CSP。委托安装器在锁内更新用户状态。安装器结束后先清理私有请求，再响应客户端。清理失败记为 `CONFIG_REQUEST_CLEANUP_FAILED` |
 | `hub_i18n.js` / `hub_i18n.css` | 壁纸选择库三语词典（`zh-CN` / `zh-TW` / `en`）、语言推导（手动选择 > 安装记录 `uiLocale` > 浏览器 > 英文）与顶栏 `简 / 繁 / EN` 切换器；`npm run test:hub-i18n` 拦截未登记的中文字面量 |
 | `plugins/wallpaper-hub-launcher/labels.js` | 客户端入口按钮、菜单与错误提示的三语文案表 |
 | `core/cli_help.js` | `localization_engine.js --help` 三语帮助（`--lang` / `--tw` / `--only-skin` / 系统语言） |
@@ -62,19 +61,18 @@ body
 │       └── button#ag-hub-launcher-btn  原生侧栏导航入口（插在「新建会话 / 自动化 / 插件」下方，克隆相邻导航项尺寸与配色）
 ```
 
-- **分区采样与自适应对比度**：静态壁纸采样一次，视频与原版画布每 2.5 秒采样一帧（原版采样异常被独立隔离，绝不误拒已出画帧）。`analyzeFrame()` 同时输出全局 `bins`/`lum` 与 `sidebar`/`composer` 双区平均色、亮度、杂乱度和色相；`theme-acrylic` 据此写入 `--ag-sb-*` 与 `--ag-comp-*`（含迟滞 `0.48`/`0.36` 切换深浅极性与 WCAG 对比度钳位）。可在用户私有配置对应安装的 `settings` 中设置 `"accent": "#7dd4cb"` 固定强调色。
+- **分区采样与自适应对比度**：静态壁纸采样一次，视频与原版画布每 2.5 秒采样一帧（原版采样异常被独立隔离，绝不误拒已出画帧）。`analyzeFrame()` 同时输出全局 `bins`/`lum` 与 `sidebar`/`composer` 双区平均色、亮度、杂乱度和色相；`theme-acrylic` 据此写入 `--ag-sb-*` 与 `--ag-comp-*`（极性切换阈值见上表，另做 WCAG 对比度钳位）。可在用户私有配置对应安装的 `settings` 中设置 `"accent": "#7dd4cb"` 固定强调色。
 - **原生侧栏导航挂载与无 `testid` 回退**：`plugins/wallpaper-hub-launcher/renderer.js` 优先挂载到 `[data-testid="sidebar-navigation-items"]` 内的「插件 / 自动化」下方，并通过 `getComputedStyle` 同步相邻中性导航项的行高、内边距、圆角、字号与前景色；若侧栏处于折叠或冷启动延迟阶段则静默等待 `500ms` 轮询到位，仅在无侧栏的旧版面回退至顶栏右侧锚定。
 
 ---
 
 ## 3. 常用开发与调试命令
 
-```bash
-# 只读检测新版本与三模式兼容审计（绝不杀进程或改写实机 app.asar）
-npm run check:update
-npm run audit:harness
+在仓库根目录用 Node.js ≥ 22.12.0 执行 `npm ci --omit=dev`。完整回归还需要能以 `python` 调用的解释器、Pillow 和 PyAV。对齐 [CI 环境](.github/workflows/ci.yml) 时，在独立的 Python 3.12 虚拟环境中执行 `python -m pip install --only-binary=:all: Pillow==12.3.0 av==18.0.0`。
 
-# 全套本地回归验证（test:security 使用独立的临时回环端口）
+以下命令覆盖本地回归，包含 CI 未运行的界面与护栏检查。请先确认未设置 `FIRST_APPLY_SHARD`，否则首次应用只跑[指定分片](docs/FIRST_APPLY.md#本地回归)。保留正在运行的 Hub，安全回归使用临时回环端口。非默认位置的 Chromium 用 `CHROME_PATH` 指定，找不到浏览器时 `test:localization` 会跳过实机浏览器检查。版本与兼容性自检见[维护手册](docs/SELF_ITERATION_RUNBOOK.md#11-本地只读自检所有用户通用)。
+
+```bash
 npm run test:dicts
 npm run test:localization
 npm run test:hub-i18n
@@ -84,10 +82,8 @@ npm run test:aux-sidebar
 npm run test:pre-commit
 node tools/theme_studio_v2_regression.mjs
 npm run test:hub-launcher
-# The first-apply suite covers Windows process ownership, selection, Hub status, HD previews and presentation.
-# 首次应用套件包括 Windows 进程归属、选源、管理页状态、高清预览和出画回归。
 node --test tools/first_apply_regression.mjs tools/original_wallpaper_session_regression.mjs
-node --test tools/original_frozen_frame_regression.mjs tools/original_presentation_regression.mjs tools/original_visibility_regression.mjs tools/original_pause_regression.mjs tools/original_frame_rate_regression.mjs tools/original_native_wiring_regression.mjs tools/original_runtime_inventory_regression.mjs tools/original_stage_codes_regression.mjs
+node --test tools/original_frozen_frame_regression.mjs tools/original_visibility_regression.mjs tools/original_stage_codes_regression.mjs
 npm run test:fast-asar
 npm run test:maintenance
 npm run test:adapt
@@ -95,8 +91,17 @@ npm run test:asar
 npm run test:security
 npm run test:workshop-privacy
 npm run test:desktop-wallpaper-privacy
+```
 
-# CDP 实时检查（需客户端带 --remote-debugging-port=9222 启动）
+**Windows x64 原版预览补充回归**也属于全套验证。以下用例会加载[预编译模块](native-src/README.md)，签名检查需要签名有效的 Node.js，暂停测试的两个 C++ 用例需要 Visual Studio 2022 Build Tools。非 Windows 环境或缺少工具时，明确记录未验证项。双平台 CI 未包含下列四个文件。
+
+```powershell
+node --test tools/original_pause_regression.mjs tools/original_frame_rate_regression.mjs tools/original_native_wiring_regression.mjs tools/original_runtime_inventory_regression.mjs
+```
+
+CDP 实时检查需要客户端带 `--remote-debugging-port=9222` 启动。
+
+```bash
 node tools/agcdp.js eval tools/check-wallpaper.js
 node tools/agcdp.js logs "Antigravity|Wallpaper Hub|error"
 node tools/agcdp.js shot now.png
@@ -112,7 +117,7 @@ node tools/agcdp.js shot now.png
 4. **禁止对 `document.body` 开启高频全子树布局读取**：流式对话每帧都会触发深层 DOM 变更；`renderer.js` 对 `body` 必须保持 `{ childList: true, subtree: false }`，仅对锁定的侧栏导航容器（无侧栏旧版面为顶栏容器）做窄域观察与 `requestAnimationFrame` 合帧，且兼容高分屏 `-6px` 以内的亚像素负 `top`。
 5. **后台节能逻辑不可删**：窗口最小化或隐藏时 Chromium 会暂停静音视频与动画，保留可见性恢复续播逻辑，区分失焦与实际隐藏。
 6. **壁纸画质与多层合成**：视频壁纸使用原生 `<video>`。按 `scene.json` 的 `origin / size / scale`（Y 轴向上）合成场景或提取嵌入视频。只有低清缩略图时，尝试沿用用户私有状态中记录的上次可用壁纸。空白图检测按像素方差判定，避免误伤暗色壁纸。
-7. **Windows 多安装隔离**：安装器只关闭目标安装目录下的 Antigravity 客户端。先核对可执行文件路径，在发出关闭请求和超时强制退出前再次确认进程身份。无法核验时应手动退出目标客户端。不能按映像名批量关闭，也不要结束无关进程树。启动器仍应让 Hub 在客户端重启期间独立运行。只有获得明确授权才能执行运行中重注，重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
+7. **Windows 多安装隔离**：安装器只关闭目标安装目录下的 Antigravity 客户端。先核对可执行文件路径，在发出关闭请求和超时强制退出前再次确认进程身份。无法核验时应手动退出目标客户端。不能按映像名批量关闭，也不要结束无关进程树。进程清单直接从 `$PSHOME` 加载系统 JSON 命令。Hub 与客户端独立运行。只有获得明确授权才能执行运行中重注，重启后用 `node tools/check_harness_update.mjs --json` 核实 `localized: true`。
 8. **严禁向客户端 `resources\` 目录写入备份文件夹**：NSIS 官方升级程序移动旧目录时遇到超长路径（>259 字符，如 `.unpacked` 备份）会报“无法关闭 Antigravity”假错；基线备份必须存放在 `%LOCALAPPDATA%\antigravity2-cn\baselines\`。
 9. **原生窗口控制按钮不是 DOM**：右上角最小化/最大化/关闭色块由 Electron `titleBarOverlay`（或 `2.35+` Insiders 自定义窗口控件开关）控制，需走 `window:set-title-bar-overlay` IPC 拦截而非纯 CSS。
 10. **勿用宽泛 `[class*="backdrop"]` 选择器**：会误伤宿主自带的 `backdrop-blur-*` 组件。

@@ -27,11 +27,19 @@ Windows 上如果安装或双击入口立即退出且没有错误提示，先在
 
 ## 本地回归
 
-从仓库根目录安装锁定依赖后执行。
+按[开发环境说明](../HANDOFF.md#3-常用开发与调试命令)准备 Node.js 和 Python 依赖。在仓库根目录、未设置 `FIRST_APPLY_SHARD` 的终端执行全套首次应用回归。
 
 ```powershell
 node --test tools/first_apply_regression.mjs
 ```
+
+复现 CI 失败时，在同一提交的日志组 `First apply 序号/总数` 复制两个数字。下面用 Bash（Windows 可用 Git Bash）单独复现第 2 片，变量只对这条命令生效。
+
+```bash
+FIRST_APPLY_SHARD=2/15 node --test tools/first_apply_regression.mjs
+```
+
+未指定时默认 `1/1`。[测试入口](../tools/first_apply_regression.mjs)按声明顺序轮流分配顶层用例。第 1 片还导入客户端关闭、Hub 选源和原版出画三个套件。原版会话回归 `tools/original_wallpaper_session_regression.mjs` 在 CI 的常规回归任务中单独运行。复现单片后仍需跑全套。
 
 回归以临时目录模拟干净解压、合成 Steam 库、私有配置和 Antigravity 归档。它使用独立回环端口，从正式 Hub 启动流程取得测试会话。合成安装器只处理夹具创建的归档，测试不会启动实际浏览器或操作日用客户端。
 
