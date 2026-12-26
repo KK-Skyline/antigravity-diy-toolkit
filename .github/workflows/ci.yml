@@ -72,6 +72,11 @@ jobs:
   windows_checks:
     name: Windows regressions
     runs-on: windows-latest
+    # Start Windows PowerShell 5.1 during dependency setup before parallel probes compete for a cold start.
+    # 在安装依赖时启动 Windows PowerShell 5.1，避免并行探测争抢首次冷启动。
+    defaults: &windows_defaults
+      run:
+        shell: powershell
     steps: *checks
 
   ubuntu_apply:
@@ -117,6 +122,7 @@ jobs:
   windows_apply:
     name: Windows first apply ${{ matrix.batch }}
     runs-on: windows-latest
+    defaults: *windows_defaults
     strategy:
       fail-fast: false
       matrix:

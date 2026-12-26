@@ -114,7 +114,10 @@ if ($gracefulFailed) { 'graceful-failed' } else { 'ok' }
 
 function windowsProcessCommand(script, input = {}) {
     const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const prefix = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
+    // Load the inbox JSON cmdlets directly instead of searching every inherited module directory.
+    // 直接加载系统自带的 JSON 命令，避免遍历继承的模块搜索路径。
+    const prefix = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " +
+        'Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1"; ';
     try {
         // Cold Windows PowerShell 5.1 startup on fresh runners can exceed 5s.
         // 全新环境冷启动 Windows PowerShell 5.1 可能超过 5 秒。

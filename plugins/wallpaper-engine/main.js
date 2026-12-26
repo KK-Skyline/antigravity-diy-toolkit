@@ -858,9 +858,8 @@ app.on('browser-window-focus', () => {
     queueMicrotask(onPresentationFocusChange);
 });
 
-function checkedOriginalSource(selected) {
+function checkedOriginalSource(selected, directories) {
     const ext = selected.projectType === 'scene' ? new Set(['.pkg', '.json']) : new Set(['.html', '.htm']);
-    const directories = new Map();
     const directory = localEntry(selected.dir, 'directory', directories);
     const manifest = localFile(selected.dir, 'project.json', undefined, directories);
     const entry = localFile(selected.dir, selected.originalEntry, ext, directories);
@@ -965,7 +964,11 @@ async function startOriginalPlayback(view, selected, deployment, owner, config, 
     const ownerCurrent = () => owner.effective ? effectiveOriginal === owner : presentation === owner;
     const isCurrent = () => ownsAttempt() && ownerCurrent() && available() && !owner.sender.isDevToolsOpened?.();
     if (!isCurrent()) return false;
-    const source = checkedOriginalSource(selected);
+    // Reuse the drive worker, never a previous classification. The owner may change during the probe.
+    // 只复用磁盘探测进程，不复用上次分类。等待期间归属可能发生变化。
+    const directories = await wallpaperPaths.prepareLocalLookup();
+    if (!isCurrent()) return false;
+    const source = checkedOriginalSource(selected, directories);
     if (!source) {
         rejectOriginal(owner, 'RESOURCE_CHANGED');
         return false;
