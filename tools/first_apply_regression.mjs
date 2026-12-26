@@ -7,14 +7,28 @@ import { runInNewContext } from 'node:vm';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test as registerTest } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { createPackage, extractFile, getRawHeader } from '@electron/asar';
 
-import './client_shutdown_regression.mjs';
-import './hub_selection_regression.mjs';
-import './original_presentation_regression.mjs';
+// Node's --test-shard splits files, so distribute this file's top-level cases in declaration order.
+// Node 的 --test-shard 只划分文件，这里按声明顺序轮流分配本文件的顶层用例。
+const shard = process.env.FIRST_APPLY_SHARD ?? '1/1';
+assert.match(shard, /^[1-9]\d*\/[1-9]\d*$/, 'Expected FIRST_APPLY_SHARD=index/total');
+const [index, total] = shard.split('/').map(Number);
+assert.ok(Number.isSafeInteger(total) && index <= total, 'Invalid first-apply shard');
+
+if (index === 1) {
+    await import('./client_shutdown_regression.mjs');
+    await import('./hub_selection_regression.mjs');
+    await import('./original_presentation_regression.mjs');
+}
+
+let cases = 0;
+function test(...args) {
+    if (cases++ % total === index - 1) return registerTest(...args);
+}
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const fixtureFiles = fileURLToPath(new URL('./fixtures/first-apply/', import.meta.url));
@@ -2639,3 +2653,5 @@ test('F06: a quick restore while the source is opening recovers from a late work
         assert.equal(runtime.driver.leases.length, 2);
     });
 });
+
+assert.ok(cases >= total, 'Every first-apply shard must have at least one case');
