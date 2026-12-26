@@ -16,34 +16,33 @@ on:
       - main
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        node: ['22.12.0']
-
-    steps:
-      - name: Checkout repository
+  ubuntu_checks:
+    name: Ubuntu regressions
+    runs-on: ubuntu-latest
+    steps: &checks
+      - &checkout
+        name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js ${{ matrix.node }}
+      - &node
+        name: Setup Node.js 22.12.0
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '22.12.0'
           cache: npm
 
-      - name: Set up Python for wallpaper previews
+      - &python
+        name: Set up Python for wallpaper previews
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - name: Install image and video dependencies for preview tests
+      - &media
+        name: Install image and video dependencies for preview tests
         run: 'python -m pip install --only-binary=:all: Pillow==12.3.0 av==18.0.0'
 
-      - name: Install locked dependencies
+      - &deps
+        name: Install locked dependencies
         run: npm ci --omit=dev
 
       - name: Run independent Node regressions
@@ -59,9 +58,59 @@ jobs:
           tools/wallpaper_hub_launcher_regression.mjs
           tools/fast_asar_regression.mjs
           tools/harness_maintenance_regression.mjs
+          tools/original_wallpaper_session_regression.mjs
 
       - name: Run Workshop privacy regression (Python)
         run: python -B tools/workshop_privacy_regression.py
 
-      - name: Run first wallpaper application and original session regressions
-        run: node --test tools/first_apply_regression.mjs tools/original_wallpaper_session_regression.mjs
+  windows_checks:
+    name: Windows regressions
+    runs-on: windows-latest
+    steps: *checks
+
+  ubuntu_apply:
+    name: Ubuntu first apply ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps: &first_apply
+      - *checkout
+      - *node
+      - *python
+      - *media
+      - *deps
+      - name: Run first wallpaper application shard
+        env:
+          FIRST_APPLY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node --test tools/first_apply_regression.mjs
+
+  windows_apply:
+    name: Windows first apply ${{ matrix.shard }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps: *first_apply
+
+  # Keep the two existing check names and reject failed, skipped or cancelled dependencies.
+  # 保留两个原有检查名，任一依赖失败、跳过或取消都不能通过。
+  ubuntu_result:
+    name: Test (ubuntu-latest, Node 22.12.0)
+    needs: [ubuntu_checks, ubuntu_apply]
+    if: always()
+    runs-on: ubuntu-latest
+    steps: &result
+      - name: Require the regression job and all first-apply shards
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success"
+
+  windows_result:
+    name: Test (windows-latest, Node 22.12.0)
+    needs: [windows_checks, windows_apply]
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *result
