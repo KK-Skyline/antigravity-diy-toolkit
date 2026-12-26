@@ -219,6 +219,12 @@ test('Windows PowerShell runs the inventory and safely handles a missing PID', {
         });
         assert.equal(status, 'ok');
     }
+
+    // A machine with a slow module search path must not need discovery to handle JSON.
+    // 模块搜索路径很慢时，处理 JSON 不应依赖自动发现。
+    const isolated = "$PSModuleAutoLoadingPreference = 'None'; ";
+    assert.deepEqual(JSON.parse(run(scan, isolated + scanSource.replace(candidateSource, '@()'))), []);
+    assert.equal(run(close, isolated + close.args.at(-1), { AG_CLIENT_IDENTITIES: '[]' }), 'ok');
 });
 
 test('macOS still allows the caller to recheck after a process exits during the close request', async () => {

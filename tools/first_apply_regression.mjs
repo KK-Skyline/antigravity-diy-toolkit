@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fork, spawnSync } from 'node:child_process';
+import childProcess, { fork, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -1820,7 +1820,16 @@ async function verifyOriginalPresentation(t, type, revokeAttempt = false, contin
     assert.equal(changed.workshopId, workshopId);
 }
 
-test('F06: the packed original Scene provider joins the Hub and main-process attempt', t => verifyOriginalPresentation(t, 'scene'));
+test('F06: the packed original Scene provider joins the Hub and main-process attempt', async t => {
+    if (process.platform !== 'win32') return verifyOriginalPresentation(t, 'scene');
+    const sync = t.mock.method(childProcess, 'execFileSync');
+    const workers = t.mock.method(childProcess, 'spawn');
+    await verifyOriginalPresentation(t, 'scene');
+    const probes = spy => spy.mock.calls.filter(({ arguments: [, args] }) =>
+        args?.some(arg => arg.includes('[IO.DriveInfo]::GetDrives()')));
+    assert.equal(probes(sync).length, 0, 'source admission must not block the main process on drive discovery');
+    assert.equal(probes(workers).length, 1, 'source admission and staging must share a live drive worker');
+});
 test('F06: the packed original Web provider joins the Hub and main-process attempt', t => verifyOriginalPresentation(t, 'web'));
 test('F06: releasing the durable original attempt stops its driver without a renderer refresh',
     t => verifyOriginalPresentation(t, 'scene', true));
