@@ -69,30 +69,51 @@ jobs:
     steps: *checks
 
   ubuntu_apply:
-    name: Ubuntu first apply ${{ matrix.shard }}
+    name: Ubuntu first apply ${{ matrix.batch }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        batch: [1, 2, 3]
     steps: &first_apply
       - *checkout
       - *node
       - *python
       - *media
       - *deps
-      - name: Run first wallpaper application shard
+      - name: Run first wallpaper application shards
+        shell: bash
         env:
-          FIRST_APPLY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: node --test tools/first_apply_regression.mjs
+          BATCH: ${{ strategy.job-index }}
+          BATCHES: ${{ strategy.job-total }}
+        run: |
+          # Each worker also starts Hub and installer processes. Keep the three TAP streams separate.
+          # 每个进程还会启动管理页和安装器，三个进程的 TAP 报告分开输出。
+          workers=3
+          total=$((BATCHES * workers))
+          pids=()
+          for ((i=0; i<workers; i++)); do
+            shard=$((BATCH * workers + i + 1))
+            FIRST_APPLY_SHARD="$shard/$total" node --test tools/first_apply_regression.mjs > "$RUNNER_TEMP/apply-$shard.tap" 2>&1 &
+            pids+=("$!")
+          done
+          status=0
+          for i in "${!pids[@]}"; do
+            shard=$((BATCH * workers + i + 1))
+            echo "::group::First apply $shard/$total"
+            wait "${pids[$i]}" || status=1
+            cat "$RUNNER_TEMP/apply-$shard.tap"
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   windows_apply:
-    name: Windows first apply ${{ matrix.shard }}
+    name: Windows first apply ${{ matrix.batch }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        batch: [1, 2, 3, 4, 5]
     steps: *first_apply
 
   # Keep the two existing check names and reject failed, skipped or cancelled dependencies.
@@ -101,7 +122,7 @@ jobs:
     name: Test (ubuntu-latest, Node 22.12.0)
     needs: [ubuntu_checks, ubuntu_apply]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps: &result
       - name: Require the regression job and all first-apply shards
         env:
@@ -112,5 +133,5 @@ jobs:
     name: Test (windows-latest, Node 22.12.0)
     needs: [windows_checks, windows_apply]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps: *result
