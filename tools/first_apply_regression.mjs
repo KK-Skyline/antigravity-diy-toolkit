@@ -75,8 +75,13 @@ async function fixture(t, { stock = false, secondImage = false, noPython = false
     };
     for (const directory of [home, toolkit, resources]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     if (restartFailure) fs.writeFileSync(path.join(root, 'host', 'Antigravity.exe'), 'A test marker, never an executable.');
-    const deps = omitRuntimeDeps ? [] : ['node_modules'];
-    for (const entry of ['package.json', 'package-lock.json', ...deps, 'README.md', 'asar_transaction.mjs',
+    // Only installed packages are shared. The Hub and installer modify their own fixture files.
+    // 仅共享已安装的依赖，管理页和安装器各自修改夹具内的副本。
+    if (!omitRuntimeDeps) {
+        fs.symlinkSync(path.join(repository, 'node_modules'), path.join(toolkit, 'node_modules'),
+            process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    for (const entry of ['package.json', 'package-lock.json', 'README.md', 'asar_transaction.mjs',
         'localization_engine.js', 'wallpaper_engine_reader.js', 'wallpaper_config.json', 'wallpaper_hub_server.js',
         'prepare_hd_wallpaper.py', 'extract_scene_pkg.py', 'wallpaper_paths.py', 'hub.js', 'hub.css', 'theme-acrylic.css',
         'hub_i18n.js', 'hub_i18n.css', 'core', 'plugins', 'dicts', 'dicts_tw', 'design']) {
