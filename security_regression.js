@@ -50,6 +50,20 @@ function prepareFixture() {
     fs.writeFileSync(path.join(fixture, 'wallpaper_hub_server.js'),
         source.replace('const PORT = 3210;', 'let PORT = Number(process.env.HUB_TEST_PORT || 0);')
             .replace('server.listen(PORT, HOST, () => {', 'server.listen(PORT, HOST, () => { PORT = server.address().port;'));
+    // Sample at the response boundary inside the fixture, before network timing can hide late cleanup.
+    // 在夹具发送响应的瞬间检查，避免网络时序掩盖过晚的清理。
+    fs.appendFileSync(path.join(fixture, 'wallpaper_hub_server.js'), `
+server.prependListener('request', (req, res) => {
+    if (req.url !== '/api/apply') return;
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+        const directory = ${JSON.stringify(path.dirname(privateConfig))};
+        const pending = fs.existsSync(directory) && fs.readdirSync(directory).some(name => name.startsWith('request-'));
+        this.setHeader('X-Fixture-Pending-Request', String(pending));
+        return writeHead.apply(this, args);
+    };
+});
+`);
     for (const file of ['hub.css', 'hub.js', 'hub_i18n.css', 'hub_i18n.js', 'wallpaper_engine_reader.js']) {
         fs.copyFileSync(path.join(__dirname, file), path.join(fixture, file));
     }
@@ -305,6 +319,7 @@ async function main() {
 
     const result = await apply({ opacity: 0.4, frameRate: 30, autoRestart: false });
     assert.strictEqual(result.status, 202, result.text);
+    assert.strictEqual(result.headers['x-fixture-pending-request'], 'false');
     assert.strictEqual(JSON.parse(result.text).operation?.status, 'prepared');
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(calls, 'utf8').trim()), ['--wallpaper', '--no-kill']);
     assert.strictEqual(candidateSettings(JSON.parse(fs.readFileSync(privateConfig, 'utf8'))).workshopId, '123');
@@ -319,6 +334,7 @@ async function main() {
     const configBeforeFailure = fs.readFileSync(privateConfig);
     const failedApply = await apply({ workshopId: '123', opacity: 0.3, autoRestart: false });
     assert.strictEqual(failedApply.status, 500);
+    assert.strictEqual(failedApply.headers['x-fixture-pending-request'], 'false');
     assert.deepStrictEqual(failureFields(failedApply),
         { success: false, code: 'APPLY_FAILED', error: '应用失败，请查看服务端日志。' });
     assert.doesNotMatch(failedApply.text, /PRIVATE_LOCALIZER_DETAILS|details|stderr|localization_engine/);
@@ -342,6 +358,7 @@ async function main() {
     const configBeforeBusy = fs.readFileSync(privateConfig);
     const crossProcessBusy = await apply({ workshopId: '123', opacity: 0.2, autoRestart: false });
     assert.strictEqual(crossProcessBusy.status, 409);
+    assert.strictEqual(crossProcessBusy.headers['x-fixture-pending-request'], 'false');
     assert.deepStrictEqual(failureFields(crossProcessBusy),
         { success: false, code: 'APPLY_BUSY', error: '已有应用任务正在执行。' });
     assert.deepStrictEqual(fs.readFileSync(privateConfig), configBeforeBusy, 'Busy apply mutated config');

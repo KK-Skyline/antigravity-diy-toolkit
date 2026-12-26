@@ -100,8 +100,11 @@ function startDriveWorker() {
         "$steam = ''; try { $value = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\\Software\\Valve\\Steam', 'SteamPath', $null); " +
         'if ($value -is [string]) { $steam = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($value)) } ' +
         "} catch { $steam = '!' }; [Console]::WriteLine((-join $drives) + '|' + $steam) }";
-    const child = childProcess.spawn(powershellPath(), [...POWERSHELL_ARGS, script], {
-        stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
+    // Windows locks the working directory until the resident worker exits, sometimes after the Hub.
+    // Windows 会锁定工作目录直到常驻进程退出，而它可能比 Hub 更晚退出。
+    const shell = powershellPath();
+    const child = childProcess.spawn(shell, [...POWERSHELL_ARGS, script], {
+        cwd: path.dirname(shell), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
     });
     const lines = readline.createInterface({ input: child.stdout });
     child.unref();

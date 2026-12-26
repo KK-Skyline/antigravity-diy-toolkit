@@ -38,6 +38,8 @@ test('a live Windows drive worker leaves its caller directory removable', { skip
     try {
         const lookup = await checked.prepareLocalLookup();
         assert.equal(checked.hasDriveProbeFailed(lookup), false);
+        assert.ok(worker.pid);
+        assert.equal(worker.killed, false);
         assert.equal(worker.exitCode, null);
         assert.equal(worker.signalCode, null);
         try { fs.rmdirSync(directory); }
