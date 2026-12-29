@@ -622,7 +622,7 @@ cp.execFileSync = (command, args, options) => {
         const isolatedResources = path.join(isolatedInstall, 'resources');
         fs.mkdirSync(isolatedEngine);
         fs.mkdirSync(isolatedResources, { recursive: true });
-        for (const name of ['localization_engine.js', 'asar_transaction.mjs', 'theme-acrylic.css']) {
+        for (const name of ['localization_engine.js', 'asar_transaction.mjs', 'package-lock.json', 'theme-acrylic.css']) {
             fs.copyFileSync(new URL(name, import.meta.url), path.join(isolatedEngine, name));
         }
         fs.cpSync(new URL('./dicts/', import.meta.url), path.join(isolatedEngine, 'dicts'), { recursive: true });

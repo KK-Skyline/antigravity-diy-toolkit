@@ -40,7 +40,7 @@ Antigravity 以后还会更新。先按下面的自检跑一遍，再决定是�
 - **平台范围**：原版 Scene/Web 播放依赖 Windows x64 原生模块和 Wallpaper Engine，兼容性因作品而异。macOS 有汉化、还原脚本和 Hub 入口，不保证原版场景播放。
 - 安装 **Node.js >= 22.12.0**。播放和挑选 Wallpaper Engine 壁纸，需要本机已安装 Wallpaper Engine，并有已经下载到本地的订阅内容。
 - 部分场景壁纸的处理和「超清」静态图会调用本机 Python 脚本，用到时还需要 Pillow；视频高清静帧的处理还会用 PyAV。不需要这些功能的话，可以先把它们放一边。
-- 克隆仓库或下载 ZIP 解压后，在项目根目录安装依赖：
+- 克隆仓库或解压 ZIP 后，在工具包根目录安装依赖。即使上级目录装过相同的包，每份工具包也要单独安装。
 
   ```powershell
   git clone https://github.com/KK-Skyline/antigravity-diy-toolkit.git

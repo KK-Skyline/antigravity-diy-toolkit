@@ -3,6 +3,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { once } = require('node:events');
+const { pathToFileURL } = require('node:url');
 const child_process = require('child_process');
 const { getPrivateRuntimeDir } = require('./core/hub_session');
 const { createWallpaperState, installationKey, wallpaperSettings, NUMBER_RANGES, isFrameRate, OPERATION_ID, RESOURCE_ID } = require('./core/wallpaper_state');
@@ -507,6 +508,25 @@ function restore10(installDir) {
     return true;
 }
 
+function ensureLocalRuntimeDependencies() {
+    // Bare imports can silently use a parent project's packages, including transitive dependencies.
+    // 裸导入可能悄悄使用上级项目的包，间接依赖也会受到影响。
+    const { packages } = require('./package-lock.json');
+    const missing = [];
+    for (const [directory, pkg] of Object.entries(packages)) {
+        if (!directory || pkg.dev || pkg.optional || pkg.devOptional) continue;
+        const manifest = path.join(__dirname, directory, 'package.json');
+        if (!fs.statSync(manifest, { throwIfNoEntry: false })?.isFile()) {
+            missing.push(directory.split('node_modules/').at(-1));
+        }
+    }
+    if (missing.length) {
+        const error = new Error('Missing local runtime dependencies: ' + missing.join(', '));
+        error.code = 'RUNTIME_DEPENDENCIES_MISSING';
+        throw error;
+    }
+}
+
 // ==========================================
 // 入口
 // ==========================================
@@ -607,6 +627,7 @@ async function main() {
     if (scopedInstall && installationKey(resourcesDir) !== scopedInstall) {
         throw new Error('Hub installation no longer matches its registered resources');
     }
+    ensureLocalRuntimeDependencies();
     ensureWritePermission(resourcesDir);
 
     // 3. 根据架构执行
@@ -735,7 +756,10 @@ main().catch(error => {
         console.error('[壁纸应用] ' + applicationCode);
     }
     console.error(`[错误] ${error.code === 'ASAR_BUSY' ? 'ASAR_BUSY: ' : ''}${error.message}`);
-    if (error.code === 'ERR_MODULE_NOT_FOUND' && /^Cannot find package '(?:@electron\/asar|minimatch)'/.test(error.message)) {
+    const missingModule = error.code === 'ERR_MODULE_NOT_FOUND' &&
+        (error.url?.startsWith(pathToFileURL(path.join(__dirname, 'node_modules') + path.sep).href) ||
+            /^Cannot find package '(?:@electron\/asar|minimatch)'/.test(error.message));
+    if (error.code === 'RUNTIME_DEPENDENCIES_MISSING' || missingModule) {
         console.error('[壁纸应用] RUNTIME_DEPENDENCIES_MISSING');
         console.error('[依赖] 请在项目根目录执行 npm ci --omit=dev，然后重试。');
     }

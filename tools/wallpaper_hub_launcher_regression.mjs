@@ -744,7 +744,7 @@ async function testCli() {
     const toolkit = path.join(tmp, 'toolkit');
     fs.mkdirSync(toolkit);
     for (const rel of ['core', 'plugins', 'dicts', 'dicts_tw', 'theme-acrylic.css', 'localization_engine.js',
-        'asar_transaction.mjs', 'plugins.config.example.json']) {
+        'asar_transaction.mjs', 'package-lock.json', 'plugins.config.example.json']) {
         fs.cpSync(path.join(rootDir, rel), path.join(toolkit, rel), { recursive: true });
     }
     fs.symlinkSync(path.join(rootDir, 'node_modules'),

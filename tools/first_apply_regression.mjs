@@ -262,6 +262,39 @@ test('F00: a clean Hub opens the stage page directly with its local scripts', as
 
 test('F00: first installation explains missing local runtime dependencies', async t => {
     const host = await fixture(t, { omitRuntimeDeps: true });
+    const result = await checkMissingRuntimeDependencies(host);
+    assert.match(result.stderr, /@electron\/asar/);
+
+    for (const missing of [null, '@electron/asar', 'minimatch', 'glob']) {
+        await t.test('parent packages cannot supply ' + (missing || 'the entire installation'), async t => {
+            const nested = await fixture(t, { omitRuntimeDeps: true });
+            const parentModules = path.join(nested.root, 'node_modules');
+            fs.cpSync(path.join(repository, 'node_modules'), parentModules, { recursive: true });
+            if (missing) {
+                const omitted = path.join(parentModules, missing);
+                fs.cpSync(parentModules, path.join(nested.toolkit, 'node_modules'), {
+                    recursive: true, filter: source => source !== omitted
+                });
+            }
+            const name = missing || '@electron/asar';
+            const fromToolkit = createRequire(path.join(nested.toolkit, 'asar_transaction.mjs'));
+            assert.ok(fromToolkit.resolve(name).startsWith(path.join(parentModules, name) + path.sep));
+            const result = await checkMissingRuntimeDependencies(nested);
+            assert.ok(result.stderr.includes(name));
+        });
+    }
+
+    await t.test('an installed package with a missing entry file also explains recovery', async t => {
+        const broken = await fixture(t);
+        const entry = createRequire(path.join(broken.toolkit, 'asar_transaction.mjs')).resolve('@electron/asar');
+        assert.ok(entry.startsWith(path.join(broken.toolkit, 'node_modules', '@electron/asar') + path.sep));
+        fs.unlinkSync(entry);
+        const result = await checkMissingRuntimeDependencies(broken);
+        assert.match(result.stderr, /@electron[\\/]asar/);
+    });
+});
+
+async function checkMissingRuntimeDependencies(host) {
     const before = archiveHash(host.live);
     const result = spawnSync(process.execPath, ['--require', shim, path.join(host.toolkit, 'localization_engine.js'),
         '--wallpaper', '--no-kill', '--install-dir', path.dirname(host.resources)], {
@@ -269,7 +302,8 @@ test('F00: first installation explains missing local runtime dependencies', asyn
     });
     assert.equal(result.error?.code, undefined);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /@electron\/asar/);
+    assert.match(result.stderr, /\[壁纸应用\] RUNTIME_DEPENDENCIES_MISSING/);
+    assert.doesNotMatch(result.stderr, /BASELINE_CONSENT_REQUIRED/);
     assert.match(result.stderr, /npm ci --omit=dev/, 'Missing dependencies must explain the project-root install command');
 
     const hub = await openHub(host);
@@ -287,7 +321,8 @@ test('F00: first installation explains missing local runtime dependencies', asyn
     assert.deepEqual(fs.readdirSync(host.resources), ['app.asar']);
     assert.equal(fs.existsSync(host.baselineStore), false);
     assert.equal(installation(host), null);
-});
+    return result;
+}
 
 test('F00: a clean Hub directs users to first installation when baseline consent is missing', async t => {
     const host = await fixture(t, { stock: true });
@@ -295,6 +330,7 @@ test('F00: a clean Hub directs users to first installation when baseline consent
     const hub = await openHub(host);
     const { status, data } = await choose(hub, (await catalog(hub)).wallpapers[0]);
     assert.ok(status >= 400 && data.success === false, 'Apply must refuse an unconfirmed baseline');
+    assert.equal(data.code, 'BASELINE_CONSENT_REQUIRED');
     assert.equal(archiveHash(host.live), original);
     assert.equal(fs.existsSync(host.baselineStore), false);
     assert.equal(installation(host), null);

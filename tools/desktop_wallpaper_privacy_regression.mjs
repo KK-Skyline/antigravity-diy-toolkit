@@ -337,7 +337,7 @@ test('synthetic installation keeps personal media, configuration and launcher pa
         fs.mkdirSync(toolkit);
         fs.mkdirSync(userHome);
         for (const file of ['core', 'plugins', 'dicts', 'dicts_tw', 'localization_engine.js', 'asar_transaction.mjs',
-            'theme-acrylic.css', 'plugins.config.example.json', 'wallpaper_engine_reader.js']) {
+            'theme-acrylic.css', 'package-lock.json', 'plugins.config.example.json', 'wallpaper_engine_reader.js']) {
             fs.cpSync(path.join(repo, file), path.join(toolkit, file), { recursive: true });
         }
         fs.symlinkSync(path.join(repo, 'node_modules'), path.join(toolkit, 'node_modules'),

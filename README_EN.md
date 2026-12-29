@@ -40,7 +40,7 @@ Antigravity will keep changing. Run the read-only checks below first, then decid
 - **Platforms.** Original Scene/Web playback requires the Windows x64 native module and Wallpaper Engine. Compatibility varies by item. The macOS localization scripts, restore scripts and Hub entry do not imply support for native scene playback.
 - **Node.js >= 22.12.0**. Playing and selecting Wallpaper Engine wallpapers requires Wallpaper Engine on the machine and subscribed content already downloaded locally.
 - Some scene-wallpaper processing and "Ultra HD" stills invoke local Python scripts and need Pillow. High-definition stills from video also use PyAV. You can leave these features aside at first if you don't need them.
-- Clone the repository or unpack the ZIP, then install the dependencies from the project root:
+- After cloning the repository or unpacking the ZIP, install dependencies in the root of each toolkit copy, even if a parent directory has the same packages.
 
   ```powershell
   git clone https://github.com/KK-Skyline/antigravity-diy-toolkit.git
