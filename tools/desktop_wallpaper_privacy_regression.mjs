@@ -292,11 +292,16 @@ require('node:child_process').spawn = (_program, args) => {
         localize(['--install-dir', resources, '--hub-config', '{"workshopId":"112233445566778899","blur":3}']);
         const crashShim = path.join(temp, 'installer-crash.cjs');
         fs.writeFileSync(crashShim, `const fs = require('node:fs');
+const scratch = fs.realpathSync.native(require('node:os').tmpdir());
+require('node:assert/strict').ok(scratch === fs.realpathSync.native(__dirname), 'Interrupted installer must use the fixture temp directory');
 const rename = fs.renameSync;
 fs.renameSync = (from, to) => { rename(from, to); if (to === ${JSON.stringify(state.file)} && from.includes('.new-')) process.exit(94); };\n`);
         const interrupted = state.createRequest({ scope: scopeA, config: { workshopId: '404', blur: 12 } });
+        // process.exit(94) skips the installer's finally, so the parent fixture must own the extracted files.
+        // process.exit(94) 会跳过安装器的 finally，解包文件须由父进程随夹具一起清理。
+        const crashEnv = { ...hubEnv, TMPDIR: temp, TEMP: temp, TMP: temp };
         const child = spawnSync(process.execPath, ['--require', crashShim, path.join(toolkit, 'localization_engine.js'),
-            '--wallpaper', '--hub-config-request', interrupted], { cwd: toolkit, env: hubEnv });
+            '--wallpaper', '--hub-config-request', interrupted], { cwd: toolkit, env: crashEnv });
         assert.equal(child.status, 94, child.stderr?.toString());
         state.removeRequest(interrupted);
         const tx = pathToFileURL(path.join(toolkit, 'asar_transaction.mjs')).href;
