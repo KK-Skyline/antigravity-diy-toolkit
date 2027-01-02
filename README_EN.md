@@ -1,10 +1,12 @@
 <a id="top"></a>
 
-# Antigravity DIY Toolkit
+# Antigravity Skin
 
 [简体中文](README.md) · [繁體中文](README_TW.md) · **English**
 
-Chinese localization, live wallpapers and readability controls for Antigravity. Keep the English interface if you only want a new look.
+**Live Wallpapers & Glass UI for Google Antigravity**
+
+Bring live wallpapers and glass UI to Google Antigravity, with Wallpaper Engine support, readability controls and optional Simplified or Traditional Chinese localization. Keep the English interface if you only want a new look.
 
 [Quick start](#quick-start) · [Scripts](#scripts) · [How it works](#how-it-works) · [Command-line options and plugin settings](#command-line-options-and-plugin-settings)
 
@@ -14,7 +16,7 @@ Chinese localization, live wallpapers and readability controls for Antigravity. 
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · partial checks`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
-[Download v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · Frost-storm composer weather, seamless reading curtain, stable sidebar ink & Antigravity 2.43.0 compatibility
+[Download v2.3.0](https://github.com/KK-Skyline/antigravity-skin/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · Frost-storm composer weather, seamless reading curtain, stable sidebar ink & Antigravity 2.43.0 compatibility
 
 ## What this is
 
@@ -43,8 +45,8 @@ Antigravity will keep changing. Run the read-only checks below first, then decid
 - Clone the repository or unpack the ZIP, then install the dependencies from the project root:
 
   ```powershell
-  git clone https://github.com/KK-Skyline/antigravity-diy-toolkit.git
-  cd antigravity-diy-toolkit
+  git clone https://github.com/KK-Skyline/antigravity-skin.git
+  cd antigravity-skin
   npm ci --omit=dev
   ```
 
@@ -241,6 +243,6 @@ People who received an earlier release under the MIT License or PolyForm Noncomm
 - The new wallpaper stage-select page uses Three.js r170 (MIT) for its visuals. Its license and source version travel with the dependency under `design/hub-redesign/vendor/three/`.
 - More sources for the community localization, wallpaper stage and native preview are collected in [project references and design notes](docs/PROJECT_REFERENCES.md) and the [native build notes](native-src/README.md).
 - This repository does not include installation files for Google Antigravity or Wallpaper Engine, and does not claim their names or trademarks. Those rights belong to their respective owners.
-- If something feels off, you spot a missed translation or have an idea, tell me in [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues). A good fix is welcome as a PR, too.
+- If something feels off, you spot a missed translation or have an idea, tell me in [Issues](https://github.com/KK-Skyline/antigravity-skin/issues). A good fix is welcome as a PR, too.
 
 [↑ Back to top](#top)

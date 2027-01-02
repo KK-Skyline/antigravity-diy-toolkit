@@ -1,10 +1,12 @@
 <a id="top"></a>
 
-# Antigravity DIY Toolkit
+# Antigravity Skin
 
 [简体中文](README.md) · **繁體中文** · [English](README_EN.md)
 
-簡繁中文化、動態桌布與可讀性調整。也可以只換膚，保留英文介面。
+**Live Wallpapers & Glass UI for Google Antigravity**
+
+為 Google Antigravity 帶來動態桌布、玻璃換膚與可讀性調整，支援 Wallpaper Engine 和可選簡繁中文化。也可以只換膚，保留英文介面。
 
 [快速開始](#快速開始) · [常用指令碼](#常用指令碼) · [技術路線](#技術路線) · [命令列參數與外掛設定](#命令列參數與外掛設定)
 
@@ -14,7 +16,7 @@
 
 [`MITNC-1.0`](LICENSE)  [`Windows · 2.43.0 · 部分核驗`](docs/VERIFY-2.43.0.md)  `Node.js ≥ 22.12`
 
-[下載 v2.3.0](https://github.com/KK-Skyline/antigravity-diy-toolkit/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · 冰花雷雨微氣候、無縫置中黑幕、左欄對比度防閃與 Antigravity 2.43.0 相容
+[下載 v2.3.0](https://github.com/KK-Skyline/antigravity-skin/releases/download/v2.3.0/antigravity-diy-toolkit-v2.3.0.zip) · 冰花雷雨微氣候、無縫置中黑幕、左欄對比度防閃與 Antigravity 2.43.0 相容
 
 ## 這是什麼
 
@@ -43,8 +45,8 @@ Antigravity 以後還會更新。先照下面的自檢跑一遍，再決定要�
 - 克隆倉庫或下載 ZIP 解壓縮後，在專案根目錄安裝相依套件：
 
   ```powershell
-  git clone https://github.com/KK-Skyline/antigravity-diy-toolkit.git
-  cd antigravity-diy-toolkit
+  git clone https://github.com/KK-Skyline/antigravity-skin.git
+  cd antigravity-skin
   npm ci --omit=dev
   ```
 
@@ -240,6 +242,6 @@ node localization_engine.js --huifu --confirm-unverified-baseline
 - 新桌布選關頁的視覺使用 Three.js r170（MIT）。授權與來源版本隨相依套件一起放在 `design/hub-redesign/vendor/three/`。
 - 社區漢化、桌布選關與原生預覽的更多來源，寫在[專案來源與設計參考](docs/PROJECT_REFERENCES.md)和[原生建置說明](native-src/README.md)裡。
 - 本倉庫不包含 Google Antigravity 或 Wallpaper Engine 的安裝檔案，也不擁有這些名字和商標。相關權利歸各自權利人所有。
-- 用著不順、發現漏翻，或是有想法，歡迎到 [Issues](https://github.com/KK-Skyline/antigravity-diy-toolkit/issues) 說一聲；修得不錯也歡迎提 PR。
+- 用著不順、發現漏翻，或是有想法，歡迎到 [Issues](https://github.com/KK-Skyline/antigravity-skin/issues) 說一聲；修得不錯也歡迎提 PR。
 
 [↑ 回到頂端](#top)
